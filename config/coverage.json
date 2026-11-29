@@ -1,0 +1,301 @@
+{
+  "states": [
+    {
+      "id": "mp",
+      "sourceLabel": "Madhya Pradesh",
+      "names": {
+        "en": "Madhya Pradesh",
+        "hi": "मध्य प्रदेश"
+      }
+    },
+    {
+      "id": "up",
+      "sourceLabel": "Uttar Pradesh",
+      "names": {
+        "en": "Uttar Pradesh",
+        "hi": "उत्तर प्रदेश"
+      }
+    },
+    {
+      "id": "pb",
+      "sourceLabel": "Punjab",
+      "names": {
+        "en": "Punjab",
+        "hi": "पंजाब"
+      }
+    }
+  ],
+  "crops": [
+    {
+      "id": "paddy-common",
+      "sourceLabel": "Paddy(Common)",
+      "names": {
+        "en": "Common paddy",
+        "hi": "साधारण धान"
+      }
+    },
+    {
+      "id": "wheat",
+      "sourceLabel": "Wheat",
+      "names": {
+        "en": "Wheat",
+        "hi": "गेहूँ"
+      }
+    },
+    {
+      "id": "maize",
+      "sourceLabel": "Maize",
+      "names": {
+        "en": "Maize",
+        "hi": "मक्का"
+      }
+    },
+    {
+      "id": "cotton",
+      "sourceLabel": "Cotton",
+      "names": {
+        "en": "Cotton",
+        "hi": "कपास"
+      }
+    },
+    {
+      "id": "bajra",
+      "sourceLabel": "Bajra(Pearl Millet/Cumbu)",
+      "names": {
+        "en": "Pearl millet",
+        "hi": "बाजरा"
+      }
+    },
+    {
+      "id": "potato",
+      "sourceLabel": "Potato",
+      "names": {
+        "en": "Potato",
+        "hi": "आलू"
+      }
+    },
+    {
+      "id": "soybean",
+      "sourceLabel": "Soyabean",
+      "names": {
+        "en": "Soybean",
+        "hi": "सोयाबीन"
+      }
+    },
+    {
+      "id": "paddy-basmati",
+      "sourceLabel": "Paddy(Basmati)",
+      "names": {
+        "en": "Basmati paddy",
+        "hi": "बासमती धान"
+      }
+    },
+    {
+      "id": "onion",
+      "sourceLabel": "Onion",
+      "names": {
+        "en": "Onion",
+        "hi": "प्याज"
+      }
+    },
+    {
+      "id": "tomato",
+      "sourceLabel": "Tomato",
+      "names": {
+        "en": "Tomato",
+        "hi": "टमाटर"
+      }
+    },
+    {
+      "id": "bengal-gram",
+      "sourceLabel": "Bengal Gram(Gram)(Whole)",
+      "names": {
+        "en": "Whole Bengal gram",
+        "hi": "साबुत चना"
+      }
+    },
+    {
+      "id": "mustard",
+      "sourceLabel": "Mustard",
+      "names": {
+        "en": "Mustard",
+        "hi": "सरसों"
+      }
+    },
+    {
+      "id": "ginger-green",
+      "sourceLabel": "Ginger(Green)",
+      "names": {
+        "en": "Green ginger",
+        "hi": "हरी अदरक"
+      }
+    },
+    {
+      "id": "radish",
+      "sourceLabel": "Raddish",
+      "names": {
+        "en": "Radish",
+        "hi": "मूली"
+      }
+    },
+    {
+      "id": "carrot",
+      "sourceLabel": "Carrot",
+      "names": {
+        "en": "Carrot",
+        "hi": "गाजर"
+      }
+    }
+  ],
+  "defaults": {
+    "loadQuintals": 20,
+    "minimumAlertGainInrPerTrip": 1000,
+    "telegramSubscriptionStorage": "cloudflare-d1-free-planned"
+  },
+  "scheduleIST": [
+    "07:15",
+    "17:15"
+  ],
+  "geographySource": "data/snapshots/2026-11-29-district-adjacency.json",
+  "districts": [
+    {
+      "id": "pb-malerkotla",
+      "stateId": "pb",
+      "sourceLabel": "Malerkotla",
+      "names": {
+        "en": "Malerkotla",
+        "hi": "मलेरकोटला"
+      },
+      "anchor": null,
+      "anchorReason": "anchor_unverified"
+    },
+    {
+      "id": "pb-hoshiarpur",
+      "stateId": "pb",
+      "sourceLabel": "Hoshiarpur",
+      "names": {
+        "en": "Hoshiarpur",
+        "hi": "होशियारपुर"
+      },
+      "anchor": null,
+      "anchorReason": "anchor_unverified"
+    },
+    {
+      "id": "pb-gurdaspur",
+      "stateId": "pb",
+      "sourceLabel": "Gurdaspur",
+      "names": {
+        "en": "Gurdaspur",
+        "hi": "गुरदासपुर"
+      },
+      "anchor": null,
+      "anchorReason": "anchor_unverified"
+    }
+  ],
+  "markets": [
+    {
+      "id": "pb-ahmedgarh",
+      "sourceTuple": [
+        "Punjab",
+        "Sangrur",
+        "Ahmedgarh APMC"
+      ],
+      "displayDistrictId": "pb-malerkotla",
+      "names": {
+        "en": "Ahmedgarh",
+        "hi": "अहमदगढ़"
+      },
+      "cropIds": [],
+      "channel": null,
+      "gate": null,
+      "verifiedOn": null,
+      "feePct": null,
+      "feeSource": null,
+      "feeAsOf": null,
+      "reason": "field_verification_pending"
+    },
+    {
+      "id": "pb-tanda-urmur",
+      "sourceTuple": [
+        "Punjab",
+        "Hoshiarpur",
+        "Tanda Urmur APMC"
+      ],
+      "displayDistrictId": "pb-hoshiarpur",
+      "names": {
+        "en": "Tanda Urmur",
+        "hi": "टांडा उड़मुड़"
+      },
+      "cropIds": [],
+      "channel": null,
+      "gate": null,
+      "verifiedOn": null,
+      "feePct": null,
+      "feeSource": null,
+      "feeAsOf": null,
+      "reason": "field_verification_pending"
+    },
+    {
+      "id": "pb-kalanaur",
+      "sourceTuple": [
+        "Punjab",
+        "Gurdaspur",
+        "Kalanaur APMC"
+      ],
+      "displayDistrictId": "pb-gurdaspur",
+      "names": {
+        "en": "Kalanaur",
+        "hi": "कलानौर"
+      },
+      "cropIds": [],
+      "channel": null,
+      "gate": null,
+      "verifiedOn": null,
+      "feePct": null,
+      "feeSource": null,
+      "feeAsOf": null,
+      "reason": "field_verification_pending"
+    }
+  ],
+  "vehicles": [
+    {
+      "id": "tractor-trolley",
+      "names": {
+        "en": "Tractor-trolley",
+        "hi": "ट्रैक्टर-ट्रॉली"
+      },
+      "ratePerVehicleKm": null,
+      "source": null,
+      "asOf": null,
+      "reason": "rate_unverified"
+    },
+    {
+      "id": "pickup",
+      "names": {
+        "en": "Pickup",
+        "hi": "पिकअप"
+      },
+      "ratePerVehicleKm": null,
+      "source": null,
+      "asOf": null,
+      "reason": "rate_unverified"
+    },
+    {
+      "id": "truck",
+      "names": {
+        "en": "Truck",
+        "hi": "ट्रक"
+      },
+      "ratePerVehicleKm": null,
+      "source": null,
+      "asOf": null,
+      "reason": "rate_unverified"
+    }
+  ],
+  "rules": {
+    "validatedRoutes": [],
+    "directionEnabled": false,
+    "deadbandPct": 3,
+    "minDaysPerWeek": 4
+  }
+}

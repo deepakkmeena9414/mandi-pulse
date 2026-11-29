@@ -1,0 +1,57 @@
+{
+  "metadata": {
+    "fetched_at": "2026-11-29T15:30:38Z",
+    "source_updated_at": "2026-11-29T11:00:42Z",
+    "total": 4
+  },
+  "records": [
+    {
+      "state": "Punjab",
+      "district": "Sangrur",
+      "market": "Ahmedgarh APMC",
+      "commodity": "Potato",
+      "variety": "Other",
+      "grade": "Medium",
+      "arrival_date": "29/11/2026",
+      "min_price": 400,
+      "max_price": 415,
+      "modal_price": 415
+    },
+    {
+      "state": "Punjab",
+      "district": "Patiala",
+      "market": "Ghanaur APMC",
+      "commodity": "Potato",
+      "variety": "Other",
+      "grade": "FAQ",
+      "arrival_date": "29/11/2026",
+      "min_price": 800,
+      "max_price": 1000,
+      "modal_price": 900
+    },
+    {
+      "state": "Punjab",
+      "district": "Hoshiarpur",
+      "market": "Tanda Urmur APMC",
+      "commodity": "Raddish",
+      "variety": "Raddish",
+      "grade": "Grade A",
+      "arrival_date": "29/11/2026",
+      "min_price": 1000,
+      "max_price": 1500,
+      "modal_price": 1200
+    },
+    {
+      "state": "Punjab",
+      "district": "Gurdaspur",
+      "market": "Kalanaur APMC",
+      "commodity": "Raddish",
+      "variety": "Raddish",
+      "grade": "Grade A",
+      "arrival_date": "29/11/2026",
+      "min_price": 1700,
+      "max_price": 1700,
+      "modal_price": 1700
+    }
+  ]
+}

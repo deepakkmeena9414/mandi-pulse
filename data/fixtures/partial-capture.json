@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "fetched_at": "2026-11-29T15:30:38Z",
+    "source_updated_at": "2026-11-29T11:00:42Z"
+  },
+  "pages": [
+    {
+      "status": "ok",
+      "total": 2,
+      "offset": "0",
+      "limit": "1000",
+      "count": 1,
+      "updated_date": "2026-11-29T11:00:42Z",
+      "records": [
+        {
+          "state": "Punjab",
+          "district": "Sangrur",
+          "market": "Synthetic APMC",
+          "commodity": "Potato",
+          "variety": "Test lot",
+          "grade": "Medium",
+          "arrival_date": "29/11/2026",
+          "min_price": 100,
+          "max_price": 150,
+          "modal_price": "123.123456789012345678901"
+        }
+      ]
+    }
+  ]
+}
