@@ -21,7 +21,7 @@ concurrency:
   queue: max
 
 jobs:
-  build:
+  revision:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name != 'workflow_run' ||
@@ -29,16 +29,42 @@ jobs:
          (github.event.workflow_run.conclusion == 'success' ||
           github.event.workflow_run.conclusion == 'failure')))
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      current: ${{ steps.check.outputs.current }}
+    steps:
+      - name: Check whether this revision is still on main
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" == "$GITHUB_SHA" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping superseded revision $GITHUB_SHA (main is $head)."
+            echo 'current=false' >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: revision
+    if: needs.revision.outputs.current == 'true'
+    outputs:
+      attempt: ${{ github.run_attempt }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
+      pages: read
     env:
       ARCHIVE_DIR: pipeline/.tmp/deploy/archive
       SITE_DIR: pipeline/.tmp/deploy/site
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
         with:
@@ -54,11 +80,15 @@ jobs:
           BUNDLE: ${{ inputs.bundle }}
         run: python3 -m scripts.ci.releases get-bundle "$SITE_DIR" --name "$BUNDLE"
       - name: Seed data and stage the public files
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ ! -f "$SITE_DIR/data/v1/latest.json" ]]; then
             python3 -m pipeline run --date 2026-11-29 --offline data/snapshots/2026-11-29.json \
               --seed --archive-dir "$ARCHIVE_DIR" --output-dir "$SITE_DIR"
           fi
+          pages_url=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url)
+          python3 -m scripts.ci.releases prepare-deployment "$SITE_DIR" "$pages_url"
           test ! -e web/public/data
           cp -R "$SITE_DIR/data" web/public/data
       - name: Build the Pages site
@@ -72,6 +102,7 @@ jobs:
 
   deploy:
     needs: build
+    if: needs.build.outputs.attempt == github.run_attempt
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

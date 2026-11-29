@@ -9,6 +9,10 @@ on:
         description: IST arrival date (YYYY-MM-DD, blank for today)
         type: string
         required: false
+      recover:
+        description: Rebuild from the archived receipt for arrival_date
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -50,12 +54,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_DATE: ${{ inputs.arrival_date }}
+          RECOVER: ${{ inputs.recover }}
         run: |
+          if [[ "$RECOVER" == true && -z "$REQUESTED_DATE" ]]; then
+            echo 'Archive recovery requires arrival_date (YYYY-MM-DD).' >&2
+            exit 1
+          fi
           target="${REQUESTED_DATE:-$(TZ=Asia/Kolkata date +%F)}"
           python3 -m scripts.ci.releases restore-archive "$ARCHIVE_DIR" "$SITE_DIR" "$target"
           printf 'date=%s\n' "$target" >> "$GITHUB_OUTPUT"
       - name: Collect, screen, archive and publish
         id: collect
+        if: inputs.recover != true
         env:
           # Actions masks repository secrets in logs. An unset secret yields an empty environment value.
           DATA_GOV_IN_API_KEY: ${{ secrets.DATA_GOV_IN_API_KEY }}
@@ -70,11 +80,17 @@ jobs:
             *) exit "$capture_status" ;;
           esac
           printf 'status=%s\n' "$capture_status" >> "$GITHUB_OUTPUT"
+      - name: Rebuild the public bundle from the archived receipt
+        if: inputs.recover == true
+        env:
+          CAPTURE_DATE: ${{ steps.target.outputs.date }}
+        run: python3 -m scripts.ci.releases recover "$ARCHIVE_DIR" "$SITE_DIR" "$CAPTURE_DATE"
       - name: Persist raw revisions and the public bundle
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -m scripts.ci.releases save "$ARCHIVE_DIR" "$SITE_DIR" "$PRIOR_DIR"
       - name: Report the collection result
+        if: steps.collect.outputs.status == '1'
         env:
           STATUS: ${{ steps.collect.outputs.status }}
         run: exit "$STATUS"

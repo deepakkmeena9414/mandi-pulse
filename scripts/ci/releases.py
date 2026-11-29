@@ -5,15 +5,21 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from uuid import uuid4
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
-from pipeline.archive import write_json
-from pipeline.codec import IST, decode, parse_iso_date, read_json, utc_now
+from pipeline.archive import Archive, Receipt, write_json
+from pipeline.codec import IST, ROOT, decode, digest, parse_iso_date, read_json, utc_now
+from pipeline.coverage import Coverage
+from pipeline.publish import publish
 
 VERSION = Path("data/v1")
 HASH = r"[0-9a-f]{64}"
@@ -21,6 +27,7 @@ ARCHIVE_ASSET = re.compile(rf"(\d{{4}}-\d{{2}}-\d{{2}})-(?:({HASH})\.json\.gz|ca
 BUNDLE_ASSET = re.compile(r"bundle-(\d{4}-\d{2})-\d+-\d+\.zip")
 ARCHIVE_TAG = re.compile(r"data-archive-\d{4}-\d{2}")
 PUBLIC_FILE = re.compile(rf"data/v1/(?:latest\.json|health\.json|r/{HASH}/(?:[\w-]+/)*[\w-]+\.(?:json|geojson))")
+DEPLOYMENT_FILES = VERSION / "deployment-files.json"
 
 
 def gh(*args: str) -> bytes:
@@ -77,7 +84,7 @@ class Releases:
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(content)
 
-    def get_bundle(self, site: Path, name: str) -> None:
+    def bundles(self, name: str = "") -> Iterator[dict]:
         match = BUNDLE_ASSET.fullmatch(name)
         if name and not match:
             raise ValueError("Expected a bundle asset name from GitHub Releases")
@@ -86,13 +93,19 @@ class Releases:
             bundles = [asset for filename, asset in self.assets(tag).items()
                        if asset["state"] == "uploaded" and BUNDLE_ASSET.fullmatch(filename)
                        and (not name or filename == name)]
-            if not bundles:
-                continue
-            selected = max(bundles, key=lambda asset: (asset["created_at"], asset["id"]))
-            with TemporaryDirectory() as directory:
-                archive = Path(directory) / "bundle.zip"
-                self.download(selected, archive)
-                unpack(archive, site)
+            yield from sorted(bundles, key=lambda asset: (asset["created_at"], asset["id"]), reverse=True)
+
+    def restore_bundle(self, site: Path, asset: dict) -> None:
+        site.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=site.parent) as directory:
+            archive = Path(directory) / "bundle.zip"
+            self.download(asset, archive)
+            unpack(archive, site)
+
+    def get_bundle(self, site: Path, name: str) -> None:
+        selected = next(self.bundles(name), None)
+        if selected:
+            self.restore_bundle(site, selected)
             if name:
                 health_path = site / VERSION / "health.json"
                 write_json(health_path, {**read_json(health_path), "deploymentNote": "operator_rollback"})
@@ -119,11 +132,87 @@ class Releases:
         with ThreadPoolExecutor(max_workers=6) as pool:
             list(pool.map(lambda transfer: self.download(*transfer), transfers))
 
+    def prepare_deployment(self, site: Path, pages_url: str) -> None:
+        active = validate(site)
+        releases = site / VERSION / "r"
+        cache_key = uuid4().hex
+
+        def served_file(path: Path | str) -> bytes:
+            request = Request(f"{pages_url.rstrip('/')}/{path}?deployment={cache_key}",
+                              headers={"Cache-Control": "no-cache"})
+            with urlopen(request, timeout=20) as response:
+                return response.read()
+
+        def served_json(path: Path) -> dict | None:
+            try:
+                return decode(served_file(path))
+            except HTTPError as error:
+                error.close()
+                if error.code != 404:
+                    raise
+                return None
+
+        deployed = served_json(DEPLOYMENT_FILES)
+        if deployed is not None:
+            live = deployed["releaseId"]
+            indexed = deployed["releases"]
+            if live not in indexed or len(indexed) > 2:
+                raise ValueError("Invalid Pages deployment file index")
+            keep = {active, live} if active != live else set(indexed)
+            for release in keep - {active}:
+                paths = indexed[release]
+                base = f"{VERSION}/r/{release}/"
+                if (not re.fullmatch(HASH, release) or f"{base}manifest.json" not in paths
+                        or any(not path.startswith(base) or not PUBLIC_FILE.fullmatch(path) for path in paths)):
+                    raise ValueError("Invalid immutable shard path in Pages deployment file index")
+
+                missing = [path for path in paths if not (site / path).is_file()]
+                if missing:
+                    def restore(path: str) -> None:
+                        data = served_file(path)
+                        if decode(data)["releaseId"] != release:
+                            raise ValueError("Retained shard has the wrong release ID")
+                        destination = site / path
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        destination.write_bytes(data)
+
+                    with ThreadPoolExecutor(max_workers=6) as pool:
+                        list(pool.map(restore, missing))
+        else:
+            # Deployments built before the index can still be recovered from stored bundles.
+            manifest = served_json(VERSION / "latest.json")
+            keep = {path.name for path in releases.iterdir()}
+            if manifest is not None and manifest["releaseId"] != active:
+                live = manifest["releaseId"]
+                if not re.fullmatch(HASH, live):
+                    raise ValueError("Invalid served release ID")
+                keep = {active, live}
+                if not (releases / live).is_dir():
+                    with TemporaryDirectory(dir=site.parent) as directory:
+                        for asset in self.bundles():
+                            previous = Path(directory) / "previous"
+                            self.restore_bundle(previous, asset)
+                            retained = previous / VERSION / "r" / live
+                            if retained.is_dir():
+                                shutil.move(retained, releases / live)
+                                break
+                            shutil.rmtree(previous)
+                    if not (releases / live).is_dir():
+                        raise ValueError("Served release unavailable in stored bundles")
+
+        for directory in releases.iterdir():
+            if directory.name not in keep:
+                shutil.rmtree(directory)
+        files = {release: sorted(path.relative_to(site).as_posix()
+                                 for path in (releases / release).rglob("*") if path.is_file())
+                 for release in keep}
+        write_json(site / DEPLOYMENT_FILES, {"releaseId": active, "releases": files})
+
     def save(self, archive: Path, site: Path, previous: Path, bundle_name: str) -> None:
         match = BUNDLE_ASSET.fullmatch(bundle_name)
         if not match:
             raise ValueError("Invalid bundle asset name")
-        with TemporaryDirectory() as directory:
+        with TemporaryDirectory(dir=site.parent) as directory:
             staging = Path(directory)
             bundle = staging / bundle_name
             pack(site, previous, bundle)
@@ -148,6 +237,20 @@ class Releases:
             print(f"Stored {bundle_name}")
             health = read_json(site / VERSION / "health.json")
             print(f"Attempt {health['targetDate']}: {health['status']}; next slot {health['nextAttemptAt']}")
+
+
+def recover(archive: Path, site: Path, target: date) -> None:
+    directory = archive / target.isoformat()
+    receipts = (Receipt(directory, read_json(path)) for path in (directory / "captures").glob("*.json"))
+    receipt = max((item for item in receipts if item.metadata.get("captureKind") != "seed"),
+                  key=lambda item: (item.fetched_at, digest(item.metadata)), default=None)
+    if receipt is None:
+        raise ValueError(f"No archived live capture receipt for {target}")
+    if receipt.day != target:
+        raise ValueError("Archived capture receipt has the wrong date")
+    coverage = Coverage(ROOT)
+    receipt.screened(coverage)
+    publish(Archive(archive), site, coverage, receipt.fetched_at, receipt)
 
 
 def validate(site: Path) -> str:
@@ -211,17 +314,29 @@ def main() -> None:
     restore.add_argument("archive", type=Path)
     restore.add_argument("site", type=Path)
     restore.add_argument("date", type=parse_iso_date)
+    recovery = commands.add_parser("recover")
+    recovery.add_argument("archive", type=Path)
+    recovery.add_argument("site", type=Path)
+    recovery.add_argument("date", type=parse_iso_date)
+    deployment = commands.add_parser("prepare-deployment")
+    deployment.add_argument("site", type=Path)
+    deployment.add_argument("pages_url")
     save = commands.add_parser("save")
     save.add_argument("archive", type=Path)
     save.add_argument("site", type=Path)
     save.add_argument("previous", type=Path)
     args = parser.parse_args()
     try:
+        if args.command == "recover":
+            recover(args.archive, args.site, args.date)
+            return
         releases = Releases()
         if args.command == "get-bundle":
             releases.get_bundle(args.site, args.name)
         elif args.command == "restore-archive":
             releases.restore_archive(args.archive, args.site, args.date)
+        elif args.command == "prepare-deployment":
+            releases.prepare_deployment(args.site, args.pages_url)
         else:
             month = utc_now().astimezone(IST).strftime("%Y-%m")
             name = f"bundle-{month}-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}.zip"
