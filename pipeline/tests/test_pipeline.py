@@ -1,0 +1,384 @@
+import gzip
+import io
+import os
+import socket
+import tempfile
+import unittest
+from copy import deepcopy
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from email.message import Message
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
+
+from pipeline import archive, collect
+from pipeline.__main__ import main, run
+from pipeline.codec import IST, ROOT, decode, encode, read_json
+from pipeline.collect import CaptureError, collect_pages, read_capture
+from pipeline.coverage import Coverage
+from pipeline.screen import screen
+
+FIXTURES = ROOT / "data/fixtures"
+DAY = date(2026, 11, 29)
+FETCHED = datetime(2026, 11, 29, 15, 30, 38, tzinfo=timezone.utc)
+
+
+def setUpModule():
+    # Every network path, including accidental DNS or direct socket use, fails offline.
+    for attribute in ("socket", "create_connection", "getaddrinfo", "gethostbyname",
+                      "gethostbyname_ex", "gethostbyaddr", "getnameinfo"):
+        guard = patch.object(socket, attribute, side_effect=AssertionError("Network disabled in tests"))
+        guard.start()
+        unittest.addModuleCleanup(guard.stop)
+
+
+def fixture(name):
+    return FIXTURES / f"{name}.json"
+
+
+class CollectionTests(unittest.TestCase):
+    def page(self, offset=0, total=1, updated="2026-11-29T11:00:42Z", rows=None, **fields):
+        if rows is None:
+            rows = read_json(fixture("punjab-markets"))["records"][:1]
+        return {"status": "ok", "offset": offset, "total": total, "count": len(rows),
+                "updated_date": updated, "limit": "1000", "records": rows, **fields}
+
+    def test_scripted_empty_partial_and_drift(self):
+        for name, status, reason, expected, received in (
+            ("empty-capture", "empty", "no_rows", 0, 0),
+            ("empty-page", "partial", "empty_page", 2, 1),
+            ("offset-drift", "partial", "offset_drift", 2, 1),
+            ("partial-capture", "partial", "fixture_pages_exhausted", 2, 1),
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(CaptureError, reason) as error:
+                read_capture(fixture(name), DAY)
+            self.assertEqual((error.exception.status, error.exception.expected, error.exception.received),
+                             (status, expected, received))
+            self.assertEqual(error.exception.attempted_at, FETCHED)
+
+    def test_rollover_restarts_and_discards_first_prefix(self):
+        first, second, third = read_json(fixture("punjab-markets"))["records"][:3]
+        for changed in ({"updated": "2026-11-29T13:00:00Z"}, {"total": 3}):
+            with self.subTest(changed=changed):
+                calls = []
+                pages = iter((
+                    self.page(total=2, rows=[first]),
+                    self.page(1, **({"total": 2} | changed)),
+                    self.page(total=2, rows=[second]),
+                    self.page(1, 2, rows=[third]),
+                ))
+
+                def fetch(offset):
+                    calls.append(offset)
+                    return next(pages)
+
+                capture = collect_pages(DAY, fetch, now=lambda: FETCHED)
+                self.assertEqual(calls, [0, 1, 0, 1])
+                self.assertEqual(capture.records, [second, third])
+
+    def test_repeated_rollover_stays_partial(self):
+        pages = iter([self.page(total=2), self.page(1, 3)] * 2)
+        with self.assertRaisesRegex(CaptureError, "source_rollover") as error:
+            collect_pages(DAY, lambda _: next(pages))
+        self.assertEqual(error.exception.status, "partial")
+
+    def test_http_200_body_error_and_mismatched_count(self):
+        for body, reason in (
+            ({"status": "error", "message": '{"status":400}'}, "api_body_error"),
+            (self.page() | {"count": 0}, "page_count_mismatch"),
+            (self.page(total=2) | {"limit": "1"}, "page_cap_or_budget"),
+            (self.page(total=2, updated=None), "missing_source_version"),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(CaptureError, reason):
+                collect_pages(DAY, lambda _: body)
+
+    def test_wrong_arrival_date_restarts_then_fails(self):
+        rows = read_json(fixture("punjab-markets"))["records"][:1]
+        rows[0]["arrival_date"] = "28/11/2026"
+        with self.assertRaisesRegex(CaptureError, "arrival_date_drift"):
+            collect_pages(DAY, lambda _: self.page(rows=rows))
+
+    @patch("pipeline.collect.time.sleep")
+    @patch("pipeline.collect.time.monotonic", return_value=0)
+    def test_429_retry_after_and_exact_query(self, _monotonic, sleep):
+        key = "synthetic-key-for-retry"
+        pages = collect.LivePages(key, DAY)
+        headers = Message()
+        headers["Retry-After"] = "45"
+        response = io.BytesIO(encode(self.page()))
+        response.status = 200
+        throttled = HTTPError("https://example.invalid", 429, "Rate limit", headers, None)
+        with patch.object(pages.opener, "open", side_effect=[throttled, response]) as request:
+            capture = collect_pages(DAY, pages, now=lambda: FETCHED)
+        query = parse_qs(urlsplit(request.call_args.args[0].full_url).query)
+        self.assertEqual(query, {
+            "api-key": [key], "format": ["json"], "limit": ["1000"], "offset": ["0"],
+            "filters[arrival_date.keyword]": ["29/11/2026"],
+        })
+        self.assertEqual(capture.request_count, 2)
+        self.assertEqual(sleep.call_args.args, (45,))
+
+    @patch("pipeline.collect.time.sleep")
+    def test_network_and_server_errors_retry(self, _sleep):
+        pages = collect.LivePages("synthetic-key-for-server-test", DAY)
+        response = io.BytesIO(encode(self.page()))
+        response.status = 200
+        unavailable = HTTPError("https://example.invalid", 503, "Unavailable", None, None)
+        with patch.object(pages.opener, "open", side_effect=[TimeoutError(), unavailable, response]):
+            capture = collect_pages(DAY, pages, now=lambda: FETCHED)
+        self.assertEqual(capture.request_count, 3)
+
+    @patch("pipeline.collect.time.sleep")
+    def test_credential_echo_is_rejected_without_exposing_key(self, _sleep):
+        key = "synthetic-private-key"
+        pages = collect.LivePages(key, DAY)
+        response = io.BytesIO(encode(self.page(message=key)))
+        response.status = 200
+        with patch.object(pages.opener, "open", return_value=response):
+            with self.assertRaisesRegex(CaptureError, "^credential_in_response$"):
+                collect_pages(DAY, pages)
+
+    def test_key_env_precedes_dotenv(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".env").write_text('export DATA_GOV_IN_API_KEY="fixture-local"\n')
+            with patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(collect.load_key(root), "fixture-local")
+            with patch.dict(os.environ, {"DATA_GOV_IN_API_KEY": "fixture-env"}, clear=True):
+                self.assertEqual(collect.load_key(root), "fixture-env")
+
+
+class CoverageAndScreeningTests(unittest.TestCase):
+    def setUp(self):
+        self.config = Coverage(ROOT)
+
+    def test_exact_scope_and_owner_defaults(self):
+        self.assertEqual((len(self.config.states), len(self.config.crops), len(self.config.pairs)), (3, 15, 45))
+        self.assertEqual(self.config.pair("Punjab", "Raddish"), ("pb", "radish"))
+        self.assertIsNone(self.config.pair("Punjab", "Radish"))
+        self.assertEqual(self.config.defaults["loadQuintals"], 20)
+        self.assertEqual(self.config.defaults["minimumAlertGainInrPerTrip"], 1000)
+
+    def test_coverage_change_and_dangling_reference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = read_json(ROOT / "config/coverage.json")
+            geography = root / config["geographySource"]
+            geography.parent.mkdir(parents=True)
+            geography.write_bytes((ROOT / config["geographySource"]).read_bytes())
+            path = root / "config/coverage.json"
+            path.parent.mkdir()
+            next(row for row in config["states"] if row["id"] == "pb")["enabled"] = False
+            path.write_bytes(encode(config))
+            reduced = Coverage(root)
+            self.assertEqual(len(reduced.pairs), 30)
+            self.assertFalse(reduced.markets)
+            with patch("pipeline.__main__.ROOT", root):
+                manifest = run(DAY, fixture("punjab-markets"), root / "archive", root / "site")
+            release = root / "site" / manifest["basePath"]
+            self.assertEqual(len(list((release / "quotes").rglob("*.json"))), 30)
+            self.assertEqual(len(read_json(release / "health.json")["coverage"]), 30)
+            self.assertEqual(len(read_json(release / "catalogue.json")["states"]), 2)
+            config["crops"][0]["stateIds"] = ["nonexistent"]
+            path.write_bytes(encode(config))
+            with self.assertRaisesRegex(ValueError, "unknown state"):
+                Coverage(root)
+
+    def test_screening_counts_overlap_and_exact_decimal(self):
+        raw = read_capture(fixture("screening-adversarial"), DAY).records
+        cleaned = screen(raw, DAY, self.config)
+        quality = cleaned.quality
+        self.assertEqual((quality["raw"], quality["screened"], quality["excluded"]), (11, 3, 8))
+        self.assertEqual((quality["exactDuplicates"], quality["quarantined"]), (2, 6))
+        self.assertEqual((quality["conflictingKeys"], quality["rowsOnConflictingKeys"]), (1, 3))
+        self.assertEqual(quality["excluded"], quality["exactDuplicates"] + quality["quarantined"])
+        self.assertEqual(cleaned.quarantine[2]["reasons"],
+                         ["negative_price", "impossible_range", "modal_below_100"])
+        self.assertEqual(cleaned.quotes[0].prices[1], Decimal("123.123456789012345678901"))
+        self.assertIn("potato", cleaned.review["unknownCropLabels"])
+        self.assertIn(["Potato", "potato"], cleaned.review["cropSpellingCandidates"])
+
+    def test_patti_precisions_are_never_converted(self):
+        capture = read_capture(fixture("patti-low-prices"), DAY)
+        result = screen(capture.records, DAY, self.config)
+        self.assertEqual(len(capture.records), 9)
+        self.assertFalse(result.quotes)
+        self.assertEqual(result.quality["reasons"], {"modal_below_100": 9})
+        self.assertEqual(sum(row["modal_price"] == Decimal("0.01") for row in capture.records), 4)
+
+    def test_strict_calendar_dates_and_invalid_prices(self):
+        sample = read_capture(fixture("punjab-markets"), DAY).records[0]
+        rows = [dict(sample, arrival_date=value) for value in ("9/11/2026", "31/11/2026", "2026-11-29", "28/11/2026")]
+        rows.extend([dict(sample, grade="X", modal_price=True), dict(sample, grade="X")])
+        screened = screen(rows, DAY, self.config)
+        self.assertEqual(screened.quality["reasons"], {
+            "invalid_arrival_date": 3, "wrong_arrival_date": 1,
+            "conflicting_business_key": 2, "invalid_price": 1,
+        })
+        self.assertEqual(datetime(2026, 11, 28, 18, 30, tzinfo=timezone.utc).astimezone(IST).date(), DAY)
+
+
+class PublishTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.archive = self.root / "archive"
+        self.site = self.root / "site"
+        self.stable = self.site / "data/v1"
+
+    def publish(self, name="punjab-markets", target=DAY):
+        return run(target, fixture(name), self.archive, self.site)
+
+    def test_sunday_golden_reproduces_understand(self):
+        manifest = run(DAY, ROOT / "data/snapshots/2026-11-29.json", self.archive, self.site)
+        health = read_json(self.stable / "health.json")
+        self.assertEqual((health["quality"]["raw"], health["quality"]["screened"]), (7995, 7967))
+        self.assertEqual(health["quality"]["reasons"], {"modal_below_100": 28})
+        self.assertEqual(sum(row["matchedQuotes"] for row in health["coverage"]), 415)
+        self.assertEqual(sum(row["groups"] for row in health["coverage"]), 53)
+        self.assertEqual([
+            sum(row["positiveLocalPairs"] for row in health["coverage"] if row["stateId"] == state)
+            for state in ("mp", "up", "pb")
+        ], [450, 197, 3])
+        self.assertIsNone(manifest["sourceUpdatedAt"])  # The exploratory archive omitted this envelope field.
+        release = self.site / manifest["basePath"]
+        self.assertEqual(read_json(self.site / manifest["cataloguePath"])["releaseId"], manifest["releaseId"])
+        self.assertEqual(read_json(release / "manifest.json"), manifest)
+        self.assertTrue(all(read_json(path)["releaseId"] == manifest["releaseId"]
+                            for path in release.rglob("*.json")))
+        raw = self.archive / DAY.isoformat() / f"{manifest['captureSha256']}.json.gz"
+        self.assertEqual(decode(gzip.decompress(raw.read_bytes())),
+                         read_json(ROOT / "data/snapshots/2026-11-29.json")["records"])
+
+    def test_ahmedgarh_keeps_raw_identity_and_corrected_display_district(self):
+        manifest = self.publish()
+        release = self.site / manifest["basePath"]
+        market = next(m for m in read_json(release / "markets/pb.json")["markets"] if m["id"] == "pb-ahmedgarh")
+        self.assertEqual(market["sourceTuple"], ["Punjab", "Sangrur", "Ahmedgarh APMC"])
+        self.assertEqual(market["displayDistrictId"], "pb-malerkotla")
+        self.assertIsNone(market["gate"])
+        potato = read_json(release / "quotes/pb/potato.json")["quotes"]
+        self.assertCountEqual([q["grade"] for q in potato], ["Medium", "FAQ"])
+        health = read_json(self.stable / "health.json")
+        stats = next(row for row in health["coverage"] if (row["stateId"], row["cropId"]) == ("pb", "potato"))
+        self.assertEqual((stats["groups"], stats["matchedQuotes"], stats["positiveLocalPairs"]), (0, 0, 0))
+        radish = read_json(release / "quotes/pb/radish.json")["quotes"]
+        self.assertEqual({q["marketId"]: q["modal"] for q in radish}, {"pb-kalanaur": 1700, "pb-tanda-urmur": 1200})
+        self.assertEqual(read_json(release / "quotes/mp/radish.json")["quotes"], [])
+
+    def test_empty_first_run_has_health_only(self):
+        with self.assertRaises(CaptureError):
+            self.publish("empty-capture")
+        health = read_json(self.stable / "health.json")
+        self.assertEqual(health["status"], "empty")
+        self.assertIsNone(health["lastComplete"])
+        self.assertFalse((self.stable / "latest.json").exists())
+        self.assertFalse(list(self.archive.rglob("*.json.gz")))
+
+    def test_partial_capture_keeps_last_good_pointer_and_quality(self):
+        complete = self.publish()
+        latest = (self.stable / "latest.json").read_bytes()
+        for name in ("offset-drift", "partial-capture", "empty-page", "empty-capture"):
+            with self.subTest(name=name), self.assertRaises(CaptureError):
+                self.publish(name)
+            health = read_json(self.stable / "health.json")
+            self.assertEqual(health["lastComplete"]["releaseId"], complete["releaseId"])
+            self.assertEqual(health["qualityReleaseId"], complete["releaseId"])
+            self.assertEqual((self.stable / "latest.json").read_bytes(), latest)
+            self.assertEqual(len(list(self.archive.rglob("*.json.gz"))), 1)
+
+    def test_later_failed_day_is_a_gap_in_health(self):
+        complete = self.publish()
+        with self.assertRaises(CaptureError):
+            self.publish("empty-capture", target=date(2026, 11, 30))
+        health = read_json(self.stable / "health.json")
+        self.assertEqual(health["missingDates"][-1], "2026-11-30")
+        self.assertNotIn("2026-11-29", health["missingDates"])
+        self.assertEqual(health["lastComplete"]["releaseId"], complete["releaseId"])
+
+    def test_archive_and_public_prices_preserve_raw_representation(self):
+        manifest = self.publish("screening-adversarial")
+        raw = self.archive / DAY.isoformat() / f"{manifest['captureSha256']}.json.gz"
+        public = self.site / manifest["basePath"] / "quotes/pb/potato.json"
+        expected = "123.123456789012345678901"
+        original = read_json(fixture("screening-adversarial"))["records"]
+        self.assertEqual(decode(gzip.decompress(raw.read_bytes())), original)
+        self.assertEqual(original[0]["modal_price"], expected)
+        quotes = read_json(public)["quotes"]
+        precise = next(row for row in quotes if row["variety"] == "Test lot")
+        self.assertEqual(precise["modal"], Decimal(expected))
+        self.assertIn(f'"modal":{expected}', public.read_text())
+
+    def test_interrupted_pointer_keeps_prior_bundle_and_reports_failure(self):
+        previous = self.publish()
+        pointer = (self.stable / "latest.json").read_bytes()
+
+        def interrupted(path, value):
+            if path.name == "latest.json":
+                raise OSError("Synthetic pointer write failure")
+            archive.write_json(path, value)
+
+        with patch("pipeline.publish.write_json", side_effect=interrupted):
+            with self.assertRaisesRegex(CaptureError, "archive_or_publish_failed"):
+                self.publish("screening-adversarial")
+        self.assertEqual((self.stable / "latest.json").read_bytes(), pointer)
+        self.assertEqual(read_json(self.site / previous["cataloguePath"])["releaseId"], previous["releaseId"])
+        health = read_json(self.stable / "health.json")
+        self.assertEqual((health["status"], health["lastComplete"]["releaseId"]), ("failed", previous["releaseId"]))
+
+    def test_correction_replaces_one_date_and_older_replay_cannot_revert_it(self):
+        previous = self.publish()
+        day_30 = date(2026, 11, 30)
+        original = read_json(fixture("punjab-markets"))
+        next_day = deepcopy(original)
+        next_day["metadata"]["fetched_at"] = "2026-11-30T02:00:00Z"
+        for row in next_day["records"]:
+            row["arrival_date"] = "30/11/2026"
+        path = self.root / "next.json"
+        path.write_bytes(encode(next_day))
+        run(day_30, path, self.archive, self.site)
+        corrected = deepcopy(original)
+        corrected["metadata"]["fetched_at"] = "2026-11-29T16:00:00Z"
+        radish = next(row for row in corrected["records"] if row["market"] == "Tanda Urmur APMC")
+        radish["modal_price"] = 1300
+        path = self.root / "corrected.json"
+        path.write_bytes(encode(corrected))
+        release = run(DAY, path, self.archive, self.site)
+        self.assertEqual(release["arrivalDate"], "2026-11-30")
+        history = read_json(self.site / release["basePath"] / "history/pb/radish/pb-tanda-urmur.json")
+        days = history["series"][0]["days"]
+        self.assertEqual(len(days), 30)
+        self.assertEqual([row["modal"] for row in days[:-2]], [None] * 28)
+        self.assertEqual([(row["date"], row["modal"]) for row in days[-2:]],
+                         [("2026-11-29", 1300), ("2026-11-30", 1200)])
+        self.assertEqual(self.publish()["releaseId"], release["releaseId"])
+        self.assertTrue((self.site / previous["basePath"]).is_dir())
+        self.assertEqual(len(list((self.archive / DAY.isoformat()).glob("*.json.gz"))), 2)
+
+    def test_two_independent_runs_produce_identical_bytes(self):
+        trees = []
+        for work in (self.root / "one", self.root / "two"):
+            run(DAY, fixture("punjab-markets"), work / "archive", work / "site")
+            trees.append({path.relative_to(work): path.read_bytes() for path in work.rglob("*") if path.is_file()})
+        self.assertEqual(trees[0], trees[1])
+        good = self.publish()
+        self.assertEqual(self.publish(), good)
+        self.assertEqual(len(list(self.archive.rglob("*.json.gz"))), 1)
+        for _ in range(2):
+            with self.assertRaises(CaptureError):
+                self.publish("partial-capture")
+            health = (self.stable / "health.json").read_bytes()
+            if _ == 0:
+                first_failure = health
+            else:
+                self.assertEqual(health, first_failure)
+
+    def test_cli_offline(self):
+        argv = ["pipeline", "run", "--date", DAY.isoformat(), "--offline", str(fixture("punjab-markets")),
+                "--archive-dir", str(self.archive), "--output-dir", str(self.site)]
+        with patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertEqual(main(), 0)
+        self.assertIn(read_json(self.stable / "latest.json")["releaseId"], output.getvalue())

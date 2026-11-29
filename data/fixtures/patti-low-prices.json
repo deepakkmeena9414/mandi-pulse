@@ -1,0 +1,117 @@
+{
+  "metadata": {
+    "fetched_at": "2026-11-29T15:30:38Z",
+    "source_updated_at": "2026-11-29T11:00:42Z",
+    "total": 9
+  },
+  "records": [
+    {
+      "state": "Punjab",
+      "district": "Tarntaran",
+      "market": "Patti APMC",
+      "commodity": "Green Chilli",
+      "variety": "Other",
+      "grade": "Local",
+      "arrival_date": "29/11/2026",
+      "min_price": 0.01,
+      "max_price": 0.01,
+      "modal_price": 0.01
+    },
+    {
+      "state": "Punjab",
+      "district": "Tarntaran",
+      "market": "Patti APMC",
+      "commodity": "Onion",
+      "variety": "Other",
+      "grade": "Non-FAQ",
+      "arrival_date": "29/11/2026",
+      "min_price": 0.01,
+      "max_price": 0.01,
+      "modal_price": 0.01
+    },
+    {
+      "state": "Punjab",
+      "district": "Tarntaran",
+      "market": "Patti APMC",
+      "commodity": "Raddish",
+      "variety": "Raddish",
+      "grade": "Local",
+      "arrival_date": "29/11/2026",
+      "min_price": 1,
+      "max_price": 1,
+      "modal_price": 1
+    },
+    {
+      "state": "Punjab",
+      "district": "Tarntaran",
+      "market": "Patti APMC",
+      "commodity": "Potato",
+      "variety": "Potato",
+      "grade": "Local",
+      "arrival_date": "29/11/2026",
+      "min_price": 0.01,
+      "max_price": 0.01,
+      "modal_price": 0.01
+    },
+    {
+      "state": "Punjab",
+      "district": "Tarntaran",
+      "market": "Patti APMC",
+      "commodity": "Tomato",
+      "variety": "Other",
+      "grade": "Local",
+      "arrival_date": "29/11/2026",
+      "min_price": 0.01,
+      "max_price": 0.01,
+      "modal_price": 0.01
+    },
+    {
+      "state": "Punjab",
+      "district": "Tarntaran",
+      "market": "Patti APMC",
+      "commodity": "Cauliflower",
+      "variety": "Other",
+      "grade": "Local",
+      "arrival_date": "29/11/2026",
+      "min_price": 2.6,
+      "max_price": 2.6,
+      "modal_price": 2.6
+    },
+    {
+      "state": "Punjab",
+      "district": "Tarntaran",
+      "market": "Patti APMC",
+      "commodity": "Garlic",
+      "variety": "Other",
+      "grade": "Local",
+      "arrival_date": "29/11/2026",
+      "min_price": 1,
+      "max_price": 1,
+      "modal_price": 1
+    },
+    {
+      "state": "Punjab",
+      "district": "Tarntaran",
+      "market": "Patti APMC",
+      "commodity": "Carrot",
+      "variety": "Other",
+      "grade": "Local",
+      "arrival_date": "29/11/2026",
+      "min_price": 1.8,
+      "max_price": 1.8,
+      "modal_price": 1.8
+    },
+    {
+      "state": "Punjab",
+      "district": "Tarntaran",
+      "market": "Patti APMC",
+      "commodity": "Spinach",
+      "variety": "Other",
+      "grade": "Local",
+      "arrival_date": "29/11/2026",
+      "min_price": 5.9,
+      "max_price": 5.9,
+      "modal_price": 5.9
+    }
+  ]
+}

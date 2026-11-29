@@ -1,0 +1,141 @@
+{
+  "metadata": {
+    "fetched_at": "2026-11-29T15:30:38Z",
+    "source_updated_at": "2026-11-29T11:00:42Z",
+    "total": 11
+  },
+  "records": [
+    {
+      "state": "Punjab",
+      "district": "Sangrur",
+      "market": "Synthetic APMC",
+      "commodity": "Potato",
+      "variety": "Test lot",
+      "grade": "Medium",
+      "arrival_date": "29/11/2026",
+      "min_price": 100,
+      "max_price": 150,
+      "modal_price": "123.123456789012345678901"
+    },
+    {
+      "state": "Punjab",
+      "district": "Sangrur",
+      "market": "Synthetic APMC",
+      "commodity": "Potato",
+      "variety": "Test lot",
+      "grade": "Medium",
+      "arrival_date": "29/11/2026",
+      "min_price": 100,
+      "max_price": 150,
+      "modal_price": "123.123456789012345678901"
+    },
+    {
+      "state": "Punjab",
+      "district": "Sangrur",
+      "market": "Synthetic APMC",
+      "commodity": "Potato",
+      "variety": "Conflicting lot",
+      "grade": "Medium",
+      "arrival_date": "29/11/2026",
+      "min_price": 100,
+      "max_price": 150,
+      "modal_price": "123.123456789012345678901"
+    },
+    {
+      "state": "Punjab",
+      "district": "Sangrur",
+      "market": "Synthetic APMC",
+      "commodity": "Potato",
+      "variety": "Conflicting lot",
+      "grade": "Medium",
+      "arrival_date": "29/11/2026",
+      "min_price": 100,
+      "max_price": 150,
+      "modal_price": "124.01"
+    },
+    {
+      "state": "Punjab",
+      "district": "Sangrur",
+      "market": "Synthetic APMC",
+      "commodity": "Potato",
+      "variety": "Conflicting lot",
+      "grade": "Medium",
+      "arrival_date": "29/11/2026",
+      "min_price": 100,
+      "max_price": 150,
+      "modal_price": "123.123456789012345678901"
+    },
+    {
+      "state": "Punjab",
+      "district": "Sangrur",
+      "market": "Synthetic APMC",
+      "commodity": "Potato",
+      "variety": "Negative and inverted",
+      "grade": "Medium",
+      "arrival_date": "29/11/2026",
+      "min_price": 200,
+      "max_price": 150,
+      "modal_price": -1
+    },
+    {
+      "state": "Punjab",
+      "district": "Sangrur",
+      "market": "Synthetic APMC",
+      "commodity": "Potato",
+      "variety": "Zero",
+      "grade": "Medium",
+      "arrival_date": "29/11/2026",
+      "min_price": 0,
+      "max_price": 150,
+      "modal_price": 0
+    },
+    {
+      "state": "Punjab",
+      "district": "Sangrur",
+      "market": " ",
+      "commodity": "Potato",
+      "variety": "Missing market",
+      "grade": "Medium",
+      "arrival_date": "29/11/2026",
+      "min_price": 100,
+      "max_price": 150,
+      "modal_price": "123.123456789012345678901"
+    },
+    {
+      "state": "Punjab",
+      "district": "Sangrur",
+      "market": "Synthetic APMC",
+      "commodity": "Potato",
+      "variety": "Missing price",
+      "grade": "Medium",
+      "arrival_date": "29/11/2026",
+      "min_price": 100,
+      "max_price": null,
+      "modal_price": "123.123456789012345678901"
+    },
+    {
+      "state": "Punjab",
+      "district": "Sangrur",
+      "market": "Synthetic APMC",
+      "commodity": "Potato",
+      "variety": "Flat threshold",
+      "grade": "Medium",
+      "arrival_date": "29/11/2026",
+      "min_price": 100,
+      "max_price": 100,
+      "modal_price": 100
+    },
+    {
+      "state": "Punjab",
+      "district": "Sangrur",
+      "market": "Synthetic APMC",
+      "commodity": "potato",
+      "variety": "Unknown crop",
+      "grade": "Medium",
+      "arrival_date": "29/11/2026",
+      "min_price": 100,
+      "max_price": 150,
+      "modal_price": "123.123456789012345678901"
+    }
+  ]
+}
