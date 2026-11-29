@@ -1,0 +1,43 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { expect, it, vi } from 'vitest'
+import { release } from '../../fixtures/nov-29'
+import { en } from '../i18n/en'
+import { formatters } from '../lib/format'
+import { loadHistory } from '../lib/published'
+import { MandiDetail } from './MandiDetail'
+
+vi.mock('../lib/published', () => ({ loadHistory: vi.fn() }))
+vi.mock('./HistoryChart', () => { throw new Error('Chart module unavailable') })
+
+it('keeps the current quote and dated price table when the lazy chart chunk rejects', async () => {
+  const market = release.markets.pb!.markets[0]!
+  const quote = release.quotes[0]!.quotes[0]!
+  const date = release.manifest.arrivalDate
+  vi.mocked(loadHistory).mockResolvedValue({
+    schemaVersion: 1, releaseId: release.manifest.releaseId, marketId: market.id, cropId: 'radish', stateId: 'pb',
+    throughDate: date,
+    series: [{ variety: quote.variety, grade: quote.grade, days: [{ date, min: quote.min, modal: quote.modal, max: quote.max }] }],
+  })
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.createElement('div')
+  const root = createRoot(host, { onCaughtError: () => {} })
+  try {
+    await act(async () => root.render(<MandiDetail
+      release={release} district={release.catalogue.districts[0]!} cropId="radish" market={market} quote={quote}
+      estimate={undefined} origin="" feeSource="" currentDate={date} language="en" format={formatters('en')} t={en}
+    />))
+    await vi.waitFor(() => expect(host.querySelector('[role="status"]')?.textContent).toBe('Price chart unavailable.'))
+    expect(host.querySelector('h1')?.textContent).toBe('Tanda Urmur')
+    expect(host.querySelector('.metrics-grid')?.textContent).toContain('₹1,200')
+    const table = host.querySelector('details')!
+    act(() => table.querySelector('summary')!.click())
+    expect(table.open).toBe(true)
+    expect(table.querySelector('time')?.dateTime).toBe(date)
+    expect(table.querySelector('tbody')?.textContent).toContain('₹1,200')
+  } finally {
+    act(() => root.unmount())
+    vi.unstubAllGlobals()
+  }
+})

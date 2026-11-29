@@ -1,4 +1,4 @@
-import type { Coordinates, FixtureRelease, Market, Quote } from '../src/lib/contracts'
+import type { Coordinates, ReleaseBundle, Market, Quote } from '../src/lib/contracts'
 
 const revision = { schemaVersion: 1, releaseId: 'fixture-2026-11-29' } as const
 const arrivalDate = '2026-11-29'
@@ -36,13 +36,13 @@ function polygon(districtId: string, west: number, south: number, east: number, 
   } as const
 }
 
-export const release: FixtureRelease = {
+export const release: ReleaseBundle = {
   manifest: {
     ...revision, arrivalDate, fetchedAt: '2026-11-29T12:10:00Z', sourceUpdatedAt: null,
     configRevision: 'illustrative-1', cataloguePath: `${basePath}catalogue.json`, basePath,
   },
   catalogue: {
-    ...revision, boundaryPath: `${basePath}boundaries.json`, rulesPath: `${basePath}rules.json`,
+    ...revision, boundaryPath: 'boundaries.geojson', rulesPath: 'rules.json',
     states: [{ id: 'pb', sourceLabel: 'Punjab', names: { en: 'Punjab', hi: 'पंजाब' } }],
     crops: [
       { id: 'radish', sourceLabel: 'Raddish', names: { en: 'Radish', hi: 'मूली' }, stateIds: ['pb'] },

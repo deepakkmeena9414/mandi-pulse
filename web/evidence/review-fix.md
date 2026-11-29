@@ -13,3 +13,17 @@ Token counters are the latest available snapshot when this entry was written.
 | Start (IST) | Stage | Model | Effort | Input | Cached input | Output | Reasoning |
 |---|---|---|---|---:|---:|---:|---:|
 | 2026-11-29 22:22:49 | Review fix | gpt-6.2-sol | medium | 1,977,135 | 1,906,688 | 15,203 | 4,553 |
+
+## Web data polish review fix
+
+The supplied review ran with `gpt-6.2-sol` at high effort. The fix pass used Codex CLI with `gpt-6.2-sol` at medium effort because the nine findings had bounded reproductions and a written product contract. No subagent ran.
+
+The first run reproduced all nine findings and reported 12 failures and 69 passes. The final run passed 83 web tests in 9 files and all 33 offline pipeline tests. Web ESLint, strict TypeScript, and the production build passed. This checkout had no separate CI workflow. [Today and area regressions](../src/App.test.tsx) · [Cache and health regressions](../src/lib/published.test.ts) · [Currency regression](../src/lib/format.test.ts) · [Outlook regression](../src/lib/history.test.ts) · [Chart scale regression](../src/components/HistoryChart.test.tsx) · [Chart failure regression](../src/components/MandiDetail.test.tsx)
+
+A jsdom smoke check loaded the production build with the 29 November publisher files and the chart chunk omitted. The pilot distances retained their example labels, and Kalanaur's current quote and dated table remained usable after the chunk failed. The estimated first-route assets were 120 KiB in English and 148 KiB in Hindi, before background shell caching. Chrome exited during startup in this sandbox. Layout, TalkBack, and throttled mobile performance remain unverified.
+
+Token counters reflect the latest available snapshot for this entry.
+
+| Start (IST) | Stage | Model | Effort | Input | Cached input | Output | Reasoning |
+|---|---|---|---|---:|---:|---:|---:|
+| 2026-11-29 23:10:20 | Web data polish review fix | gpt-6.2-sol | medium | 2,329,865 | 2,233,088 | 18,001 | 4,393 |

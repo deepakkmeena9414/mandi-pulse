@@ -1,4 +1,4 @@
-import type { Boundaries, Coordinates, District, FixtureRelease, Lot } from './contracts'
+import type { Boundaries, Coordinates, District, ReleaseBundle, Lot } from './contracts'
 
 const istDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -17,12 +17,12 @@ export function lotKey(lot: Lot) {
   return JSON.stringify([lot.variety, lot.grade])
 }
 
-export function districtMarkets(release: FixtureRelease, district: District, cropId: string) {
+export function districtMarkets(release: ReleaseBundle, district: District, cropId: string) {
   const localIds = new Set([district.id, ...district.neighbourIds.filter((id) =>
     release.catalogue.districts.some((item) => item.id === id && item.stateId === district.stateId),
   )])
   return (release.markets[district.stateId]?.markets ?? []).filter((market) =>
-    market.channel === 'wholesale' && localIds.has(market.displayDistrictId) && market.cropIds.includes(cropId),
+    market.channel === 'wholesale' && market.displayDistrictId !== null && localIds.has(market.displayDistrictId) && market.cropIds.includes(cropId),
   )
 }
 
@@ -97,14 +97,3 @@ export function resolveDistrict(boundaries: Boundaries, point: Coordinates, accu
   return matches.length === 1 ? matches[0] ?? null : null
 }
 
-export async function loadFixture(): Promise<FixtureRelease> {
-  const { release } = await import('../../fixtures/nov-29')
-  const shards = [release.catalogue, release.boundaries, release.rules,
-    ...Object.values(release.markets), ...Object.values(release.routes), ...release.quotes]
-  if (release.manifest.schemaVersion !== 1 || shards.some((shard) =>
-    shard.schemaVersion !== 1 || shard.releaseId !== release.manifest.releaseId,
-  ) || release.quotes.some((shard) => shard.arrivalDate !== release.manifest.arrivalDate)) {
-    throw new Error('Incompatible fixture release')
-  }
-  return release
-}
