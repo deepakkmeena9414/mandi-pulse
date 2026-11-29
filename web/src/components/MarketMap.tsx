@@ -1,3 +1,4 @@
+import { Sep, SeparatedText } from './Sep'
 import { useEffect, useRef } from 'react'
 import type { CSSProperties } from 'react'
 import { Leaf, MapPin } from 'lucide-react'
@@ -51,12 +52,12 @@ export function MarketMap({ district, districts, markets, language, format, t, c
   return <section className="map-screen">
     <header className="screen-heading map-heading">
       <div><p className="eyebrow">{t.mapRange}</p><h1 tabIndex={-1} ref={heading}>{t.mapTitle}</h1></div>
-      <button className="icon-button" aria-label={`${t.languageGlyph} · ${t.language}`} onClick={changeLanguage}>{t.languageGlyph}</button>
+      <button className="icon-button" aria-label={`${t.languageGlyph}, ${t.language}`} onClick={changeLanguage}>{t.languageGlyph}</button>
     </header>
     <div className="context-chips">
       <span className="chip"><Leaf size={17} aria-hidden="true" />{cropName}</span>
-      <span className="chip">{pins.every(({ net }) => net) && pins.length ? t.afterCosts : t.modal}</span>
-      <a className="chip" href="#/health">{freshness} · <time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time></a>
+      <span className="chip">{markets.length > 0 && markets.every(({ net }) => net) ? t.afterCosts : t.modal}</span>
+      <a className="chip" href="#/health"><span>{freshness}<Sep /><time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time></span></a>
     </div>
     {district.anchor ? <figure className="schematic-map">
       <div className="map-canvas">
@@ -78,12 +79,12 @@ export function MarketMap({ district, districts, markets, language, format, t, c
         {pins.map(({ market, price, winner, net, labelX, labelY }, index) =>
           <a key={market.id} className="map-pin" data-winner={winner} href={`#/mandi/${market.id}?from=map`}
             style={{ '--pin-x': `${labelX / width * 100}%`, '--pin-y': `${labelY / height * 100}%`, '--delay': `${index * 120}ms` } as CSSProperties}
-            aria-label={`${market.names[language]} ${format.rupees(price)} · ${net ? t.net : t.modal}${t.unitQ}`}>
-            {winner && <span aria-hidden="true">★ </span>}{market.names[language]} <strong>{format.rupees(price)}</strong>
+            aria-label={`${market.names[language]} ${format.rupees(price)}, ${net ? t.net : t.modal}${t.unitQ}`}>
+            <span>{winner && <span aria-hidden="true">★ </span>}{market.names[language]}</span> <strong>{format.rupees(price)}</strong>
           </a>,
         )}
       </div>
-      <figcaption className="map-caption meta"><MapPin size={16} aria-hidden="true" />{district.names[language]} · {t.mapSchematic}
+      <figcaption className="map-caption meta"><MapPin size={16} aria-hidden="true" />{district.names[language]}<Sep /><SeparatedText text={t.mapSchematic} />
         <p>{t.mapAnchorNote}</p>{pins.length < markets.length && <p>{t.mapMissingPins}</p>}
       </figcaption>
     </figure> : <p className="notice">{t.mapNoAnchor}</p>}

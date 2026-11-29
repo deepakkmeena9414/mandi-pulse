@@ -267,7 +267,7 @@ export function App() {
         <div className="topbar-inner">
           <Logo t={t} />
           <div className="top-actions">
-            <button className="icon-button text-size" aria-label={`A+ · ${t.textSize} · ${settings.textScale}%`}
+            <button className="icon-button text-size" aria-label={`A+, ${t.textSize}, ${settings.textScale}%`}
               onClick={() => update({ textScale: settings.textScale === 100 ? 115 : settings.textScale === 115 ? 130 : 100 })}>A+</button>
             {isHealth || isOnboarding || (!district && !isSettings)
               ? <button className="icon-button" aria-label={t.theme} aria-pressed={dark}
@@ -275,7 +275,7 @@ export function App() {
                 {dark ? <Sun size={19} aria-hidden="true" /> : <Moon size={19} aria-hidden="true" />}
               </button>
               : null}
-            <button className="icon-button language-button" aria-label={`${t.languageGlyph} · ${t.language} · ${settings.language === 'en' ? t.hindi : t.english}`}
+            <button className="icon-button language-button" aria-label={`${t.languageGlyph}, ${t.language}, ${settings.language === 'en' ? t.hindi : t.english}`}
               onClick={() => update({ language: settings.language === 'en' ? 'hi' : 'en' })}>
               {t.languageGlyph}
             </button>
@@ -319,7 +319,8 @@ export function App() {
               initialStep={voiceFailure ? 2 : undefined} notice={voiceFailure ? t[voiceFailure] : undefined}
               cancel={switchingArea && !districtId && (settings.districtId || landing) ? cancelArea : undefined} />}
         <div className="page-links">
-          {!isSettings && <a className="button" href={isHealth ? '#/' : '#/health'}>{isHealth ? t.backToToday : t.health}</a>}
+          {isHealth && <a className="button" href="#/">{t.backToToday}</a>}
+          {!isSettings && <a className="button" href="#/settings">{t.appSettings}</a>}
           {install ? <button className="button" onClick={() => { void install.prompt(); setInstall(null) }}>{t.install}</button>
             : <details><summary>{t.install}</summary><p className="meta">{t.installInstructions}</p></details>}
         </div>

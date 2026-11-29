@@ -9,9 +9,11 @@ import { compareTrips } from '../lib/trip'
 import type { TripEstimate } from '../lib/trip'
 import type { Messages } from '../i18n/en'
 
+import { shiftDate } from '../lib/calendar'
 import { pilotExample } from '../lib/pilot-example'
 import { fill } from '../i18n/fill'
 import { CountUp } from './CountUp'
+import { Sep, SeparatedText } from './Sep'
 import { Receipt } from './Receipt'
 import type { AlertPreview } from './Alerts'
 import type { MapMarket } from './MarketMap'
@@ -70,7 +72,10 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const pilotDistrict = district.id === pilotExample.districtId && crop.id === pilotExample.cropId
   const lot = savedLot ?? (pilotDistrict ? options.find((option) => sameLot(option, pilotExample.lot)) : undefined) ?? options[0]
   const selectedKey = lot ? lotKey(lot) : ''
-  const lotName = lot && `${lot.variety === crop.sourceLabel ? crop.names[language] : lot.variety} · ${lot.grade === 'Grade A' ? t.gradeA : lot.grade}`
+  const varietyName = lot?.variety === crop.sourceLabel ? crop.names[language] : lot?.variety
+  const gradeName = lot?.grade === 'Grade A' ? t.gradeA : lot?.grade
+  const lotName = lot && `${varietyName} · ${gradeName}`
+  const lotLabel = lot && <>{varietyName}<Sep /><span className="lot-grade">{gradeName}</span></>
   const lotConfirmed = savedLot?.confirmed === true
   const illustrative = pilotDistrict && !covered.length && Boolean(lot && sameLot(lot, pilotExample.lot))
   const exampleRoutes = illustrative ? Object.entries(pilotExample.routes).map(([marketId, oneWayKm]) =>
@@ -113,9 +118,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   }, [view, sparksNear, release.manifest.releaseId, result.ranked.length])
   const assumed = !lotConfirmed
   const leading = result.ranked[0]
-  const answer = result.best ?? ((assumed || illustrative) && fresh && result.ranked.length >= 2
-    && leading?.gainPerQuintal != null && leading.gainPerTrip != null
-    ? { ...leading, gainPerQuintal: leading.gainPerQuintal, gainPerTrip: leading.gainPerTrip } : null)
+  const answer = result.ranked.length >= 2 && leading?.gainPerTrip != null
+    ? { ...leading, gainPerTrip: leading.gainPerTrip } : null
   const answerMarket = markets.find(({ id }) => id === answer?.mandiId)
   const baseline = markets.find(({ id }) => id === result.baselineId)
   const best = result.best
@@ -131,12 +135,12 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const baselineDistance = baselineOverride ?? baselineRoute?.oneWayKm
   const baselineMethod = baselineOverride !== undefined ? t.manual : baseline && exampleDistanceIds.has(baseline.id) ? t.exampleDistance : baselineRoute ? t[baselineRoute.method] : t.unknown
   const freshness = fresh ? t.freshQuotes : arrivalDate < currentDate ? t.stale : t.future
-  const status = !fresh ? arrivalDate > currentDate ? t.futureNote : t.historicalNote
-    : result.baselineStatus === 'missing-quote' ? t.missingBaselineQuote
+  const stale = arrivalDate < currentDate
+  const staleTag = arrivalDate === shiftDate(currentDate, -1) ? t.yesterdayPrice : t.stale
+  const status = result.baselineStatus === 'missing-quote' ? t.missingBaselineQuote
     : result.baselineStatus === 'missing-costs' ? t.missingBaselineCosts
     : result.baselineStatus === 'unknown-distance' ? t.unknownBaseline
     : matching.length === 1 ? t.singleQuote
-    : result.ranked.length < 2 ? t.comparisonUnavailable
     : t.comparisonUnavailable
   const load = `${format.number(trip.loadQuintals)} ${t.quintals}`
   const previewEstimate = leading
@@ -154,7 +158,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   function closeEditor(save: boolean) {
     if (save && draft) {
       saveTrip(draft)
-      setAnnouncement(`${t.updated} ${preview}`)
+      setAnnouncement(`${t.updated} ${preview.replaceAll(" · ", ", ")}`)
     }
     setDraft(null)
     requestAnimationFrame(() => edit.current?.focus())
@@ -165,7 +169,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     return (
       <a className="chip date-link" href="#/health" data-stale={!fresh}>
         <Icon size={15} aria-hidden="true" />
-        {freshness} · <time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time>
+        <span>{freshness}<Sep /><time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time></span>
       </a>
     )
   }
@@ -180,10 +184,10 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     return (
       <li className="market-row" key={market.id} data-winner={Boolean(winner)}>
         <a className="market-heading" href={`#/mandi/${market.id}${view === 'map' ? '?from=map' : ''}`}>
-          {rank !== undefined && <span className="rank">{format.number(rank)}</span>}
+          {rank !== undefined && <span className="rank">{winner ? <><span aria-hidden="true">★</span><span className="sr-only">{format.number(rank)}</span></> : format.number(rank)}</span>}
           <div className="market-name">
             <h3>{name}</h3>
-            <p className="meta">{distance == null ? t.unknown : `${format.number(distance)} ${t.km} · ${method}`}</p>
+            <p className="meta">{distance == null ? t.unknown : <>{format.number(distance)} {t.km}<Sep />{method}</>}</p>
           </div>
           {estimate && sparksNear && <Suspense fallback={null}><Sparkline
             key={`${release.manifest.releaseId}/${market.id}/${selectedKey}`} manifest={release.manifest}
@@ -197,7 +201,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           </div>
         </a>
         <details className="breakdown">
-          <summary aria-label={`${t.breakdown} · ${name}`}>{t.breakdown}<ChevronDown size={16} aria-hidden="true" /></summary>
+          <summary aria-label={`${t.breakdown}, ${name}`}>{t.breakdown}<ChevronDown size={16} aria-hidden="true" /></summary>
           <dl className="row-metrics">
             <div><dt>{t.modal}</dt><dd>{format.rupees(quote.modal, 2)}{t.unitQ}</dd></div>
             <div><dt>{t.priceRange}</dt><dd>{format.rupees(quote.min, 2)}–{format.rupees(quote.max, 2)}{t.unitQ}</dd></div>
@@ -208,8 +212,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
               <div><dt>{t.gainQ}</dt><dd>{estimate.gainPerQuintal == null ? t.unknown : `${format.rupees(estimate.gainPerQuintal, 2, true)}${t.unitQ}`}</dd></div>
             </>}
           </dl>
-          <p className="meta">{manual !== undefined ? t.manual : distance == null ? t.unknown : `${illustrative ? t.exampleOrigin : t.origin} · ${districtName}`}</p>
-          <p className="meta" lang="en">{quote.variety} · {quote.grade}</p>
+          <p className="meta">{manual !== undefined ? t.manual : distance == null ? t.unknown : <>{illustrative ? t.exampleOrigin : t.origin}<Sep />{districtName}</>}</p>
+          <p className="meta" lang="en">{quote.variety}<Sep />{quote.grade}</p>
         </details>
       </li>
     )
@@ -231,7 +235,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
 
   const lotPanel = lot && (
     <details id="lot-options" className="lot-panel" open={changingLot} onToggle={(event) => setChangingLot(event.currentTarget.open)}>
-      <summary ref={lotSummary}><span>{t.chooseLot}: {lotName}</span>
+      <summary ref={lotSummary}><span>{t.chooseLot}: {lotLabel}</span>
         <span className="lot-change">{t.changeLot}<ChevronDown size={16} aria-hidden="true" /></span></summary>
       <div className="lot-edit stack compact">
         {(options.length > 1 || (options.length > 0 && !matching.length)) && <label className="lot-picker">
@@ -240,8 +244,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             const selection = options.find((option) => lotKey(option) === target.value)
             if (selection) saveLot({ ...selection, cropId: crop.id, districtId: district.id, confirmed: false })
           }}>
-            {!matching.length && <option value={selectedKey} disabled>{lot.variety} · {lot.grade}</option>}
-            {options.map((option) => <option lang="en" key={lotKey(option)} value={lotKey(option)}>{option.variety} · {option.grade}</option>)}
+            {!matching.length && <option value={selectedKey} disabled>{lot.variety}, {lot.grade}</option>}
+            {options.map((option) => <option lang="en" key={lotKey(option)} value={lotKey(option)}>{option.variety}, {option.grade}</option>)}
           </select>
         </label>}
         <p className="meta">{t.lotNote}</p>
@@ -321,64 +325,76 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
 
   const answerName = answerMarket?.names[language]
   const leadingQuote = leading ? lookup.get(leading.mandiId) : undefined
+  const highestQuote = answer ? undefined : matching.reduce<Quote | undefined>(
+    (highest, quote) => !highest || quote.modal > highest.modal ? quote : highest, undefined,
+  )
+  const highestQuotedMarket = localMarkets.find(({ id }) => id === highestQuote?.marketId)
   const loneQuote = matching.length === 1 ? matching[0] : undefined
   const threshold = best && `${result.exceedsMinimumGain ? t.aboveMinimum : t.belowMinimum} ${format.rupees(trip.minimumGainPerTrip, 0)}${t.unitTrip}`
 
   return (
     <article className="today stack">
       <header className="today-header rise">
-        <div className="today-greeting"><p>{t.namaste} · <time dateTime={currentDate}>{format.weekdayDate(currentDate)}</time></p>
+        <div className="today-greeting"><p>{t.namaste}<Sep /><time dateTime={currentDate}>{format.weekdayDate(currentDate)}</time></p>
           <h1 ref={title} tabIndex={-1}>{fresh ? t.todayHeadline : t.savedHeadline}</h1></div>
         <div className="context-chips">
-          <button className="chip" aria-label={`${districtName} · ${t.changeArea}`} onClick={changeArea}><MapPin size={17} aria-hidden="true" />{districtName}</button>
-          <button className="chip" onClick={lot ? openLot : changeArea}><Leaf size={17} aria-hidden="true" />{lotName || crop.names[language]}</button>
+          <button className="chip" aria-label={`${districtName}, ${t.changeArea}`} onClick={changeArea}><MapPin size={17} aria-hidden="true" />{districtName}</button>
+          <button className="chip" onClick={lot ? openLot : changeArea}><Leaf size={17} aria-hidden="true" />{lotLabel ? <span>{lotLabel}</span> : crop.names[language]}</button>
           {markets.length > 0 ? <button className="chip" onClick={openEditor}>
             <Scale size={17} aria-hidden="true" />{load}</button> : <span className="chip"><Scale size={17} aria-hidden="true" />{load}</span>}
         </div>
       </header>
-      {(!fresh || matching.length === 0) && comparisonDate}
+      {((!answer && !fresh) || matching.length === 0) && comparisonDate}
       {matching.length === 0 ? <>
         <section className="state-panel">
           <Store size={28} aria-hidden="true" /><h2>{t.noQuotes}</h2><p>{t.noQuotesBody}</p>
         </section>
         {lotPanel}
       </> : <>
-        <section className="hero rise" data-winner={Boolean(best)} data-assumed={assumed}>
+        <section className="hero rise" data-answer={Boolean(answer)} data-winner={Boolean(best)} data-stale={stale}>
           {best && <svg className="hero-pulse" viewBox="0 0 354 80" preserveAspectRatio="none" aria-hidden="true">
             <path pathLength="1" d="M0 54H92L104 54L114 18L126 72L138 36L146 54H232L244 54L254 24L264 70L274 46L282 54H354" />
           </svg>}
-          <p className="hero-tag"><i aria-hidden="true" />{illustrative ? t.exampleEstimate
-            : assumed ? t.assumption : best ? t.best : !fresh ? t.historical : t.comparison}</p>
+          <p className="hero-tag">{best && <i aria-hidden="true" />}{answer && stale
+            ? <span>{staleTag}<Sep /><time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time></span>
+            : best ? verified ? t.sellToday : t.best : answer ? t.estimateTag : t.comparison}</p>
           {answerName && answer ? <>
             <div className="hero-answer">
               <h2>{answerName}</h2>
               <p className="hero-subtitle">{answerDistrict?.names[language]}
-                {verified && ` · ${fill(t.fieldChecked, { date: format.shortDate(verified.validatedOn) })}`}</p>
+                {verified && <><Sep />{fill(t.fieldChecked, { date: format.shortDate(verified.validatedOn) })}</>}</p>
               <p className="answer-gain amount">
                 <CountUp value={answer.gainPerTrip} format={format} />
                 <span className="gain-caption">{t.moreThisTrip}</span>
               </p>
+              {stale && <p className="hero-caution">{t.checkPrices}</p>}
+              {arrivalDate > currentDate && <p className="hero-caution">{t.futureNote}</p>}
             </div>
             <div className="route-strip">
-              <p>{format.number(answer.oneWayKm)} {t.km} · {fill(t.approxMinutes, { minutes: format.number(Math.round(answer.oneWayKm * 60 / 36)) })}</p>
+              <p>{format.number(answer.oneWayKm)} {t.km}<Sep />{fill(t.approxMinutes, { minutes: format.number(Math.round(answer.oneWayKm * 60 / 36)) })}</p>
               <div><span>{t.you}</span><span className="route-track" aria-hidden="true"><i /><b><Truck size={14} /></b></span><span>{answerName}</span></div>
             </div>
           </> : <>
-            {loneQuote && <p className="hero-single amount">{format.rupees(loneQuote.modal)}{t.unitQ} · {t.modal}</p>}
-            <p>{result.ranked.length === 0 ? markets.length ? t.missingCosts : t.noCoveredMandis : status}</p>
+            {highestQuotedMarket && <h2>{highestQuotedMarket.names[language]}</h2>}
+            {highestQuote && !loneQuote && <p>{t.topQuote}<Sep />{format.rupees(highestQuote.modal)}{t.unitQ}</p>}
+            {loneQuote && <p className="hero-single amount">{format.rupees(loneQuote.modal)}{t.unitQ}<Sep />{t.modal}</p>}
+            <p>{markets.length ? status : t.noCoveredMandis}</p>
+            {stale && <p>{t.checkPrices}</p>}
+            {arrivalDate > currentDate && <p>{t.futureNote}</p>}
           </>}
           {lot && <div className="hero-lot">
-            <p>{illustrative && assumed ? t.exampleAssumption : assumed ? t.assumedLot : t.chooseLot} <b>{lotName}</b></p>
+            <p>{assumed ? t.assumedLot : t.chooseLot} <b>{lotLabel}</b>{assumed && t.confirmLotSuffix}</p>
             {lotConfirmed ? <span className="confirmed"><Check size={17} aria-hidden="true" />{t.confirmedShort}</span>
-              : <button aria-label={`${t.confirmShort} · ${t.confirmAssumedLot}`} className="button primary" onClick={confirmLot}>{t.confirmShort}</button>}
+              : <button aria-label={`${t.confirmShort}. ${t.confirmAssumedLot}`} className="button primary" onClick={confirmLot}>{t.confirmShort}</button>}
             <a className="hero-lot-change" href="#lot-options" onClick={openLot}>{t.changeLot}</a>
           </div>}
+          {answer && illustrative && <p className="hero-example">{t.exampleEstimate}</p>}
           <div className="hero-source">
-            {fresh && <a className="hero-source-link date-link" href="#/health">
+            {(fresh || answer) && <a className="hero-source-link date-link" href="#/health">
               <Clock3 size={15} aria-hidden="true" />
-              <span>{t.governmentSource} · <span className="context-strip">{freshness} · <time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time></span></span>
+              <span><SeparatedText text={t.governmentSource} />{!stale && <><Sep /><span className="context-strip">{freshness}<Sep /><time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time></span></>}</span>
             </a>}
-            {!fresh && <p>{t.governmentSource}</p>}
+            {!fresh && !answer && <p><SeparatedText text={t.governmentSource} /></p>}
             {baseline && <p className="baseline">{fill(t.versusMarket, { market: baseline.names[language] })}</p>}
           </div>
         </section>
@@ -387,7 +403,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           threshold={threshold || undefined} {...{ load, format, t }} />}
         {markets.length > 0 && <section className="trip-row">
           <span className="trip-icon"><Truck size={24} aria-hidden="true" /></span>
-          <div><h2>{vehicle && `${vehicle.names[language]} · `}{load}</h2>
+          <div><h2>{vehicle && <>{vehicle.names[language]}<Sep /></>}{load}</h2>
             <p className="meta">{rate == null ? t.missingCosts : `${format.number(rate)} ${t.rateUnit}`}</p></div>
           <button className="button soft" onClick={openEditor}>{t.edit}</button>
         </section>}
@@ -395,10 +411,10 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
         {lotPanel}
       </>}
       <footer className="data-note meta">
-        <p>{t.capture} · <time dateTime={fetchedAt}>{format.timestamp(fetchedAt)} IST</time></p>
-        {baseline && <p>{illustrative ? t.exampleBaseline : t.baseline} · {baseline.names[language]}
-          {baselineDistance != null && ` · ${format.number(baselineDistance)} ${t.km} · ${baselineMethod}`}</p>}
-        {baselineDistance != null && <p>{baselineOverride !== undefined ? t.manual : `${illustrative ? t.exampleOrigin : t.origin} · ${districtName}`}</p>}
+        <p>{t.capture}<Sep /><time dateTime={fetchedAt}>{format.timestamp(fetchedAt)} IST</time></p>
+        {baseline && <p>{illustrative ? t.exampleBaseline : t.baseline}<Sep />{baseline.names[language]}
+          {baselineDistance != null && <><Sep />{format.number(baselineDistance)} {t.km}<Sep />{baselineMethod}</>}</p>}
+        {baselineDistance != null && <p>{baselineOverride !== undefined ? t.manual : <>{illustrative ? t.exampleOrigin : t.origin}<Sep />{districtName}</>}</p>}
         <p>{illustrative ? t.exampleCaution : t.verifyTrip}</p>
         <p>{t.rateNote}</p>
         <p>{t.unitExplained}</p>

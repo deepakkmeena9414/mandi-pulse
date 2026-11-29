@@ -1,3 +1,4 @@
+import { Sep, SeparatedText } from './Sep'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { Formatters } from '../lib/format'
@@ -50,12 +51,12 @@ export function Alerts({ settings, format, t, change, preview, confirmed, illust
     <h2 className="alert-preview-title">{t.alertExample}</h2>
     <div className="alert-preview">
       <b>{t.brand}</b>
-      <p>{preview ? fill(t.alertPreview, { ...preview, gain: format.rupees(preview.gain, 0) }) : selected ? t.alertNoGain : t.alertSetup}</p>
+      <p><SeparatedText text={preview ? fill(t.alertPreview, { ...preview, gain: format.rupees(preview.gain, 0) }) : selected ? t.alertNoGain : t.alertSetup} /></p>
       {preview && illustrative && <p className="meta">{t.exampleEstimate}</p>}
-      {preview && <p className="meta">{t.governmentSource} · <time dateTime={preview.date}>{format.shortDate(preview.date)}</time></p>}
+      {preview && <p className="meta"><SeparatedText text={t.governmentSource} /><Sep /><time dateTime={preview.date}>{format.shortDate(preview.date)}</time></p>}
       {selected && !confirmed && <p><a href="#/">{t.alertConfirmLot}</a></p>}
     </div>
-    <p className="alert-coming">{t.alertSoon}</p>
+    <p className="alert-coming"><span><SeparatedText text={t.alertSoon} /></span></p>
     <p className="meta">{t.alertNotSent}</p>
   </section>
 }

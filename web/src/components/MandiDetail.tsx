@@ -1,3 +1,4 @@
+import { Sep, SeparatedText } from './Sep'
 import { Component, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Bell, Info, Navigation, X } from 'lucide-react'
@@ -88,17 +89,17 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
       <header className="detail-heading">
         <button className="icon-button detail-close" onClick={dismiss} aria-label={t.close}><X size={21} aria-hidden="true" /></button>
         <h1 ref={heading} tabIndex={-1} id="detail-title">{fill(t.mandiTitle, { market: market.names[language] })}</h1>
-        <p className="meta"><span lang="en">{market.sourceTuple[2]}</span> · {marketDistrict?.names[language] ?? market.sourceTuple[1]}, {marketState?.names[language] ?? market.sourceTuple[0]}</p>
+        <p className="meta"><span lang="en">{market.sourceTuple[2]}</span><Sep />{marketDistrict?.names[language] ?? market.sourceTuple[1]}, {marketState?.names[language] ?? market.sourceTuple[0]}</p>
       </header>
       <div className="detail-badges">
         <a className="chip" href="#/health" data-stale={release.manifest.arrivalDate !== currentDate}>
-          {release.manifest.arrivalDate === currentDate ? t.reportedToday : t.quoteDate} ·
+          {release.manifest.arrivalDate === currentDate ? t.reportedToday : t.quoteDate}<Sep />
           <time dateTime={release.manifest.arrivalDate}>{format.shortDate(release.manifest.arrivalDate)}</time></a>
-        <span className="chip">{lotName ?? `${quote.variety} · ${quote.grade}`}</span>
+        <span className="chip"><span><SeparatedText text={lotName ?? `${quote.variety} · ${quote.grade}`} /></span></span>
         {estimate && <span className="chip">{format.number(estimate.oneWayKm)} {t.km}</span>}
       </div>
       <section className="detail-prices">
-        <h2><strong>{money(quote.modal)}</strong> <span>{t.unitQ} · {t.modal}</span></h2>
+        <h2><strong>{money(quote.modal)}</strong> <span>{t.unitQ}<Sep />{t.modal}</span></h2>
         <dl className="detail-range">
           <div><dt>{t.minimumPrice}</dt><dd>{money(quote.min)}</dd></div>
           <div><dt>{t.maximumPrice}</dt><dd>{money(quote.max)}</dd></div>
@@ -116,7 +117,7 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
           <p role="alert">{t.historyError}</p>
           <button className="button" onClick={() => { setResult(null); setRetry(retry + 1) }}>{t.retry}</button>
         </> : days.length === 0 ? <p>{t.historyEmpty}</p> : <>
-          <p className="meta">{format.date(visibleDays[0]!.date)} – {format.date(result.throughDate)} · {t.gapLegend}</p>
+          <p className="meta">{format.date(visibleDays[0]!.date)} – {format.date(result.throughDate)}<Sep />{t.gapLegend}</p>
           <ChartBoundary fallback={<p role="status">{t.chartUnavailable}</p>}>
             <Suspense fallback={<div className="skeleton full" aria-hidden="true" />}>
               <HistoryChart key={windowDays} days={visibleDays} format={format} t={t} />
@@ -141,10 +142,10 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
         <Info size={21} aria-hidden="true" />
         <div>
           <h2>{t.outlook}</h2>
-          <p>{t[band.label]}{band.label === 'insufficientHistory' && ` · ${t.outlookWait}`}</p>
-          {band.changePct !== null && <p className="meta">{t.observedChange} {format.number(band.changePct)}% · {t.recentPrices}</p>}
+          <p>{t[band.label]}{band.label === 'insufficientHistory' && <><Sep />{t.outlookWait}</>}</p>
+          {band.changePct !== null && <p className="meta">{t.observedChange} {format.number(band.changePct)}%<Sep />{t.recentPrices}</p>}
           {days.length > 0 && <ul className="meta">{[band.prior, band.recent].map(({ from, to, count }) =>
-            <li key={from}>{format.shortDate(from)}–{format.shortDate(to)} · {format.number(count)} {t.reportingDays}</li>)}</ul>}
+            <li key={from}>{format.shortDate(from)}–{format.shortDate(to)}<Sep />{format.number(count)} {t.reportingDays}</li>)}</ul>}
         </div>
       </section>
       <div className="detail-actions actions">
@@ -163,10 +164,10 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
             <div><dt>{t.fee}{t.unitQ}</dt><dd>{money(estimate.feePerQuintal)}</dd></div>
             <div><dt>{t.net}{t.unitQ}</dt><dd>{money(estimate.netPerQuintal)}</dd></div>
           </dl>
-          <p className="meta">{origin}</p>
-          <p className="meta">{t.feeSource} · {feeSource}</p>
+          <p className="meta"><SeparatedText text={origin} /></p>
+          <p className="meta">{t.feeSource}<Sep />{feeSource}</p>
         </> : <p>{t.unverifiedCosts}</p>}
-        <p className="meta">{t.capture} · {format.timestamp(release.manifest.fetchedAt)} IST</p>
+        <p className="meta">{t.capture}<Sep />{format.timestamp(release.manifest.fetchedAt)} IST</p>
       </section>
     </article>
   </dialog>

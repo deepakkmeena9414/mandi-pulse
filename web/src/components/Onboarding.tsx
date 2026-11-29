@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
-import { Carrot, LocateFixed, MapPin, Search, Sprout, Wheat } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { LocateFixed, MapPin, Search } from 'lucide-react'
 import type { ReleaseBundle } from '../lib/contracts'
 import type { Settings } from '../lib/settings'
 import { resolveDistrict } from '../lib/market-data'
+import { SeparatedText } from './Sep'
 import { LanguageGrid } from './LanguageGrid'
 import type { Messages } from '../i18n/en'
+
+const CropIcon = lazy(() => import('./CropIcon').then(({ CropIcon }) => ({ default: CropIcon })))
 
 interface Props {
   release: ReleaseBundle | null
@@ -15,8 +18,6 @@ interface Props {
   notice?: string
   cancel?: () => void
 }
-
-const cropIcons = { radish: Sprout, carrot: Carrot, wheat: Wheat }
 
 export function Onboarding({ release, settings, update, t, initialStep, notice, cancel }: Props) {
   const { language, cropId } = settings
@@ -99,19 +100,18 @@ export function Onboarding({ release, settings, update, t, initialStep, notice, 
       {step === 1 && <>
         <LanguageGrid language={language} choose={(choice) => update({ language: choice })} t={t} />
         <button className="button primary full" onClick={() => changeStep(2)}>{t.next}</button>
-        <p className="meta">{t.languageTrust}</p>
+        <p className="meta"><SeparatedText text={t.languageTrust} /></p>
       </>}
       {step === 2 && <>
         {notice && <p className="notice" role="status">{notice}</p>}
         {release ? <>
           {searchBox}
           {filteredCrops.length ? <div className="tile-grid crops">
-            {filteredCrops.map(({ id, names }) => {
-              const Icon = cropIcons[id as keyof typeof cropIcons] ?? Sprout
-              return <button className="tile" key={id} aria-pressed={cropId === id} onClick={() => update({ cropId: id })}>
-                <Icon size={32} strokeWidth={1.5} aria-hidden="true" />{names[language]}
+            {filteredCrops.map(({ id, names }) => (
+              <button className="tile" key={id} aria-pressed={cropId === id} onClick={() => update({ cropId: id })}>
+                <Suspense fallback={<span className="crop-icon-placeholder" aria-hidden="true" />}><CropIcon cropId={id} /></Suspense>{names[language]}
               </button>
-            })}
+            ))}
           </div> : <p role="status">{t.noMatches}</p>}
         </> : <div className="skeleton" role="status" aria-busy="true"><span className="sr-only">{t.loading}</span></div>}
         <div className="actions">

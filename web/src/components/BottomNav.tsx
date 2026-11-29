@@ -6,13 +6,12 @@ export function BottomNav({ route, speak, t }: { route: string; speak: () => voi
     { route: '#/', label: t.today, Icon: House },
     { route: '#/map', label: t.mapTab, Icon: Map },
     { route: '#/alerts', label: t.alertsTab, Icon: Bell },
-    { route: '#/settings', label: t.language, Icon: Activity },
+    { route: '#/health', label: t.dataNav, Icon: Activity },
   ]
   return (
     <nav className="bottom-nav" aria-label={t.siteNavigation}>
       {links.map(({ route: target, label, Icon }, index) => {
         const active = route === target || (target === '#/' && (!route || route.startsWith('#/mandi/')))
-          || (target === '#/settings' && ['#/health', '#/onboarding'].includes(route))
         return <div className="nav-slot" key={target}>
           {index === 2 && <button type="button" className="nav-item nav-mic" onClick={speak}>
             <span className="mic-haldi"><Mic size={27} aria-hidden="true" /></span>{t.speak}

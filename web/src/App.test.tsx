@@ -99,8 +99,8 @@ afterEach(() => {
 
 describe('review regressions', () => {
   it.each([
-    ['en', en, 'For Radish · Grade A', null],
-    ['hi', hi, 'इस उपज के लिए मूली · ग्रेड ए', { ...freshLot, confirmed: false }],
+    ['en', en, 'Lot Radish Grade A', null],
+    ['hi', hi, 'माल मूली ग्रेड A', { ...freshLot, confirmed: false }],
   ] as const)('shows the covered estimate as an assumption until the lot is confirmed (%s)', async (language, t, assumption, lot) => {
     await openApp({ ...hoshiarpur, lot, language, theme: language === 'hi' ? 'dark' : 'light' })
     const hero = find('.hero')
@@ -116,9 +116,10 @@ describe('review regressions', () => {
     const panel = find<HTMLDetailsElement>('.lot-panel')
     expect(panel.open).toBe(true)
     expect(document.activeElement).toBe(panel.querySelector('summary'))
-    click(find<HTMLButtonElement>('.hero button', `${t.confirmShort} · ${t.confirmAssumedLot}`))
+    click(find<HTMLButtonElement>('.hero button', `${t.confirmShort}. ${t.confirmAssumedLot}`))
     expect(loadSettings().lot).toEqual(freshLot)
     expect(hero.getAttribute('data-winner')).toBe('true')
+    expect(find('.hero-tag').textContent).toBe(t.best)
     expect(find('.receipt-notes').textContent).toContain(t.aboveMinimum)
   })
 
@@ -140,7 +141,7 @@ describe('review regressions', () => {
     })
     expect(loadSettings().lot).toMatchObject({ grade: 'Grade B', confirmed: false })
     expect(hero.getAttribute('data-winner')).toBe('false')
-    expect(hero.textContent).toContain('For Radish · Grade B')
+    expect(hero.textContent).toContain('Lot Radish Grade B')
     expect(hero.textContent).not.toContain(en.aboveMinimum)
   })
 
@@ -152,7 +153,7 @@ describe('review regressions', () => {
       return { release, saved: true }
     })
     await act(async () => window.dispatchEvent(new Event('offline')))
-    click(find<HTMLButtonElement>('button', `Hoshiarpur · ${en.changeArea}`))
+    click(find<HTMLButtonElement>('button', `Hoshiarpur, ${en.changeArea}`))
     await act(async () => {})
     click(find<HTMLButtonElement>('button', en.next))
     await act(async () => find<HTMLButtonElement>('button', 'Gurdaspur').click())
@@ -160,11 +161,11 @@ describe('review regressions', () => {
     expect(loadSettings()).toMatchObject({ ...hoshiarpur, lot: freshLot })
 
     await act(async () => find<HTMLButtonElement>('[role="alert"] button', 'Back to saved comparison').click())
-    expect(find('.context-chips button', `Hoshiarpur · ${en.changeArea}`).textContent).toBe('Hoshiarpur')
+    expect(find('.context-chips button', `Hoshiarpur, ${en.changeArea}`).textContent).toBe('Hoshiarpur')
     await act(async () => root.unmount())
     root = createRoot(host)
     await act(async () => root.render(<StrictMode><App /></StrictMode>))
-    expect(find('.context-chips button', `Hoshiarpur · ${en.changeArea}`).textContent).toBe('Hoshiarpur')
+    expect(find('.context-chips button', `Hoshiarpur, ${en.changeArea}`).textContent).toBe('Hoshiarpur')
   })
 
   it('replaces the warm dated comparison only when the new bundle is ready', async () => {
@@ -175,10 +176,10 @@ describe('review regressions', () => {
       return new Promise((resolve) => { finishRefresh = resolve })
     })
     await openApp({ ...hoshiarpur, lot: freshLot })
-    expect(find('.context-strip').textContent).toBe('Last quote · 28 Nov')
+    expect(find('.hero-tag').textContent).toBe('Yesterday’s price 28 Nov')
     expect(find('.refresh-notice p').textContent).toBe(en.savedQuotes)
     await act(async () => finishRefresh({ release, saved: false }))
-    expect(find('.context-strip').textContent).toBe('Today’s quotes · 29 Nov')
+    expect(find('.context-strip').textContent).toBe('Today’s quotes 29 Nov')
     expect(host.querySelector('.refresh-notice')).toBeNull()
   })
 
@@ -208,7 +209,7 @@ describe('review regressions', () => {
   it('preserves language and theme changes made while a valid GPS request is pending', async () => {
     await openDistrictStep()
     click(find<HTMLButtonElement>('button', en.theme))
-    click(find<HTMLButtonElement>('button', `${en.languageGlyph} · ${en.language} · ${en.hindi}`))
+    click(find<HTMLButtonElement>('button', `${en.languageGlyph}, ${en.language}, ${en.hindi}`))
     await completeGps(75.91, 30)
     expect(loadSettings()).toMatchObject({ ...hoshiarpur, language: 'hi', theme: 'dark' })
     expect(find('h1').textContent).toContain(hi.today)
@@ -234,7 +235,7 @@ describe('review regressions', () => {
     changeInput('km-pb-kalanaur', '12')
 
     const fieldset = find('legend', 'Kalanaur').closest('fieldset')!
-    expect(fieldset.textContent).toContain('Default · 30')
+    expect(fieldset.textContent).toContain('Default 30')
     const editorOrigin = fieldset.querySelector('p.meta')?.textContent
     click(find<HTMLButtonElement>('button', en.save))
 
@@ -248,7 +249,7 @@ describe('review regressions', () => {
 
   it('focuses the crop heading when leaving Today from the focused change-area button', async () => {
     await openApp(hoshiarpur)
-    const changeArea = find<HTMLButtonElement>('button', `Hoshiarpur · ${en.changeArea}`)
+    const changeArea = find<HTMLButtonElement>('button', `Hoshiarpur, ${en.changeArea}`)
     changeArea.focus()
     expect(document.activeElement).toBe(changeArea)
     click(changeArea)
@@ -270,7 +271,7 @@ describe('review regressions', () => {
     const details = summary.closest('details')!
     expect(details.open).toBe(false)
     expect(find<HTMLButtonElement>('button', en.save).disabled).toBe(true)
-    const fixFee = find<HTMLButtonElement>('.editor-footer button', `Kalanaur · ${en.feePct}`)
+    const fixFee = find<HTMLButtonElement>('.editor-footer button', `Kalanaur ${en.feePct}`)
     click(fixFee)
     expect(details.open).toBe(true)
     expect(document.activeElement).toBe(fee)
@@ -326,11 +327,11 @@ describe('answer-first Today', () => {
     expect(find('.hero').textContent).not.toContain(en.aboveMinimum)
     expect(find('.receipt-net').textContent).toContain('₹1,640')
     expect(find('.hero .baseline').textContent).toContain('Tanda Urmur')
-    expect(find('.context-strip').textContent).toBe('Today’s quotes · 29 Nov')
+    expect(find('.context-strip').textContent).toBe('Today’s quotes 29 Nov')
     expect(host.querySelectorAll('.date-link')).toHaveLength(1)
     const lot = find<HTMLDetailsElement>('.lot-panel')
     expect(lot.open).toBe(false)
-    expect(lot.querySelector('summary')?.textContent).toContain('Your lot: Radish · Grade A')
+    expect(lot.querySelector('summary')?.textContent).toContain('Your lot: Radish Grade A')
     expect(find('.hero').compareDocumentPosition(lot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(loadSettings().lot).toBeNull()
   })
@@ -342,14 +343,14 @@ describe('answer-first Today', () => {
     click(find<HTMLElement>('summary', en.perMandi))
     const tanda = find('legend', 'Tanda Urmur').closest('fieldset')!
     const kalanaur = find('legend', 'Kalanaur').closest('fieldset')!
-    expect(tanda.textContent).toContain('Default · 10 · Example distance')
-    expect(kalanaur.textContent).toContain('Default · 30 · Example distance')
+    expect(tanda.textContent).toContain('Default 10 Example distance')
+    expect(kalanaur.textContent).toContain('Default 30 Example distance')
     expect(kalanaur.querySelector('p.meta')?.textContent).toContain('Example distance')
 
     changeInput('km-pb-kalanaur', '12')
     expect(kalanaur.querySelector('p.meta')?.textContent).toBe(en.manual)
-    expect(kalanaur.textContent).toContain('Default · 30 · Example distance')
-    click(kalanaur.querySelector<HTMLButtonElement>('button[aria-label="Reset · One-way km"]')!)
+    expect(kalanaur.textContent).toContain('Default 30 Example distance')
+    click(kalanaur.querySelector<HTMLButtonElement>('button[aria-label="Reset, One-way km"]')!)
     expect(find<HTMLInputElement>('#km-pb-kalanaur').value).toBe('30')
     expect(kalanaur.querySelector('p.meta')?.textContent).toContain('Example distance')
   })
@@ -357,10 +358,68 @@ describe('answer-first Today', () => {
   it('keeps saved estimates editable when the date rolls over, without highlighting a winner', async () => {
     vi.setSystemTime(new Date('2026-11-29T18:31:00Z'))
     await openApp(publishedDistrict)
-    expect(find('.context-strip').textContent).toBe('Last quote · 29 Nov')
+    expect(find('.hero-tag').textContent).toBe('Yesterday’s price 29 Nov')
     expect(find('.hero').getAttribute('data-winner')).toBe('false')
     expect(find('.rank-list').textContent).toContain('+₹9,200')
     expect(find('button', en.edit)).toBeTruthy()
+  })
+})
+
+describe('Today trust states', () => {
+  const checkedRoute = {
+    ...freshLot, baselineId: 'pb-tanda-urmur', marketId: 'pb-kalanaur',
+    validatedOn: '2026-11-28', validThrough: '2026-11-30', latestArrivalIST: '09:00',
+  }
+
+  it.each([
+    ['confirmed and fresh', true, false, en.sellToday, true],
+    ['unconfirmed and fresh', false, false, en.estimateTag, false],
+    ['confirmed and stale', true, true, 'Yesterday’s price 29 Nov', false],
+    ['unconfirmed and stale', false, true, 'Yesterday’s price 29 Nov', false],
+  ] as const)('shows the answer when %s and gates winner claims', async (_, confirmed, stale, tag, winner) => {
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false,
+      release: { ...release, rules: { ...release.rules, validatedRoutes: [checkedRoute] } },
+    })
+    if (stale) vi.setSystemTime(new Date('2026-11-29T18:31:00Z'))
+    await openApp({ ...hoshiarpur, lot: { ...freshLot, confirmed } })
+    expect(find('.hero').getAttribute('data-answer')).toBe('true')
+    expect(find('.hero h2').textContent).toBe('Kalanaur')
+    expect(find('.answer-gain .sr-only').textContent).toBe('+₹9,200')
+    expect(find('.hero-tag').textContent).toBe(tag)
+    expect(Boolean(host.querySelector('.hero-tag i'))).toBe(winner)
+    expect(host.querySelector('.rank [aria-hidden]')?.textContent === '★').toBe(winner)
+    expect(find('.receipt-notes').textContent?.includes(en.aboveMinimum)).toBe(winner)
+    expect(Boolean(host.querySelector('.hero-lot button'))).toBe(!confirmed)
+    expect(Boolean(host.querySelector('.hero-caution'))).toBe(stale)
+  })
+
+  it.each(['baseline', 'costs'] as const)('names the highest quote when comparison lacks %s', async (missing) => {
+    const quotes = release.quotes[0]!
+    const markets = release.markets.pb!
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false,
+      release: {
+        ...release,
+        quotes: missing === 'baseline' ? [{ ...quotes, quotes: quotes.quotes.filter(({ marketId }) => marketId !== 'pb-tanda-urmur') }] : release.quotes,
+        markets: missing === 'costs' ? { pb: { ...markets, markets: markets.markets.map((market) => ({ ...market, feePct: null })) } } : release.markets,
+      },
+    })
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    expect(find('.hero').getAttribute('data-answer')).toBe('false')
+    expect(find('.hero h2').textContent).toBe('Kalanaur')
+    expect(find('.hero').textContent).toContain(missing === 'baseline' ? en.missingBaselineQuote : en.missingBaselineCosts)
+    expect(host.querySelector('.answer-gain')).toBeNull()
+    expect(host.querySelector('.market-row[data-winner="true"]')).toBeNull()
+  })
+
+  it.each([['en', en], ['hi', hi]] as const)('links the Data tab to Health in %s', async (language, t) => {
+    await openApp({ ...hoshiarpur, language })
+    const tab = find<HTMLAnchorElement>('.bottom-nav a', t.dataNav)
+    expect(tab.getAttribute('href')).toBe('#/health')
+    await act(async () => { window.location.hash = '#/health'; window.dispatchEvent(new Event('hashchange')) })
+    expect(tab.getAttribute('aria-current')).toBe('page')
+    expect(find('a.button', t.appSettings).getAttribute('href')).toBe('#/settings')
   })
 })
 
@@ -370,7 +429,10 @@ describe('Vivid Bharat screens', () => {
     const greeting = find('.today-greeting p')
     const date = greeting.querySelector('time')!
     expect(date.dateTime).toBe('2026-11-29')
-    expect(greeting.textContent).toBe(`${t.namaste} · ${date.textContent}`)
+    expect(greeting.textContent).toBe(`${t.namaste} ${date.textContent}`)
+    expect(greeting.querySelector('.sep')?.getAttribute('aria-hidden')).toBe('true')
+    expect(find('.context-chips').textContent).toContain(t.gradeA)
+    expect(find('.context-chips').textContent).not.toContain('·')
   })
 
   it('shows the decimal engine totals and deductions in the receipt', async () => {

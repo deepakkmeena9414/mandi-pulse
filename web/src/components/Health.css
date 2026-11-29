@@ -1,0 +1,27 @@
+.health .release-id {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: normal;
+}
+.release-id code {
+  font-size: .9em;
+  white-space: nowrap;
+}
+.health .release-id .button {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  min-width: 48px;
+}
+.health-metrics dd { overflow-wrap: normal; }
+.health .table-scroll table {
+  width: max-content;
+  overflow-wrap: normal;
+}
+.health .table-scroll thead th { max-width: 16ch; }
+@media (max-width: 360px) {
+  html[data-text-scale="130"] .health-metrics { grid-template-columns: minmax(0, 1fr); }
+}
