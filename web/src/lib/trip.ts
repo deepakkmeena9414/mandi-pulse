@@ -38,6 +38,7 @@ export interface Comparison {
   ranked: TripEstimate[]
   best: (TripEstimate & { gainPerQuintal: number; gainPerTrip: number }) | null
   exceedsMinimumGain: boolean
+  leadingExceedsMinimumGain: boolean
 }
 
 export function isInRange(value: number | null, min: number, max = Infinity): value is number {
@@ -112,7 +113,9 @@ export function compareTrips(
     && candidate?.gainPerTrip != null && candidate.gainPerQuintal != null
     ? { ...candidate, gainPerTrip: candidate.gainPerTrip, gainPerQuintal: candidate.gainPerQuintal }
     : null
-  const bestGain = best && baselineNet ? ordered[0]?.exactNetPerTrip.minus(baselineNet) : undefined
+  const leadingGain = baselineNet ? ordered[0]?.exactNetPerTrip.minus(baselineNet) : undefined
+  const leadingExceedsMinimumGain = leadingGain !== undefined && isInRange(minimumGainPerTrip, 0)
+    && leadingGain.gt(minimumGainPerTrip)
   return {
     baselineId: baseline?.mandiId ?? null,
     baselineStatus: baselineNet ? 'ready'
@@ -120,7 +123,7 @@ export function compareTrips(
       : candidates.length ? 'unknown-distance' : 'no-candidates',
     ranked,
     best,
-    exceedsMinimumGain: bestGain !== undefined && isInRange(minimumGainPerTrip, 0)
-      && bestGain.gt(minimumGainPerTrip),
+    exceedsMinimumGain: best !== null && leadingExceedsMinimumGain,
+    leadingExceedsMinimumGain,
   }
 }

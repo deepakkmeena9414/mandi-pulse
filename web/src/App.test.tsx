@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { URL as FileURL } from 'node:url'
 import { act, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
@@ -7,7 +9,7 @@ import { release } from '../fixtures/nov-29'
 import { App } from './App'
 import { en } from './i18n/en'
 import { hi } from './i18n/hi'
-import { loadBundle, loadHealth } from './lib/published'
+import { loadBundle, loadCatalogue, loadHealth } from './lib/published'
 import { compareTrips } from './lib/trip'
 import { formatters } from './lib/format'
 import { loadSettings, saveSettings } from './lib/settings'
@@ -16,6 +18,7 @@ import type { Settings } from './lib/settings'
 vi.mock('./lib/published', async (importOriginal) => ({
   ...await importOriginal<typeof import('./lib/published')>(),
   loadBundle: vi.fn(),
+  loadCatalogue: vi.fn(),
   loadHealth: vi.fn(),
 }))
 
@@ -65,7 +68,19 @@ async function completeGps(longitude: number, accuracy: number) {
 const hoshiarpur = { districtId: 'hoshiarpur' }
 const freshLot = { ...hoshiarpur, cropId: 'radish', variety: 'Raddish', grade: 'Grade A', confirmed: true }
 
+function recogniseSpeech() {
+  let result: ((event: { results: { 0: { transcript: string }; isFinal: boolean }[] }) => void) | null = null
+  const start = vi.fn()
+  vi.stubGlobal('SpeechRecognition', class {
+    start() { result = this.onresult; start() }
+    abort() {}
+    onresult = null
+  })
+  return { start, say: (transcript: string) => act(() => result?.({ results: [{ 0: { transcript }, isFinal: true }] })) }
+}
+
 beforeEach(() => {
+  vi.clearAllMocks()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
@@ -214,6 +229,8 @@ describe('review regressions', () => {
     expect(loadSettings()).toMatchObject({ ...hoshiarpur, language: 'hi', theme: 'dark' })
     expect(find('h1').textContent).toContain(hi.today)
     expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(find('.route-strip').textContent).toContain('होशियारपुर ज़िला केंद्र')
+    expect(find('.route-strip').textContent).toContain(hi.estimated)
   })
 
   it('keeps the district picker open when a 5 km GPS fix crosses Hoshiarpur’s western boundary', async () => {
@@ -336,6 +353,15 @@ describe('answer-first Today', () => {
     expect(loadSettings().lot).toBeNull()
   })
 
+  it('shows the district centre and example source in the hero route strip', async () => {
+    await openApp(publishedDistrict)
+    const route = find('.route-strip')
+    expect(route.textContent).toContain('30 km')
+    expect(route.textContent).toContain('approx. 50 min')
+    expect(route.textContent).toContain('Hoshiarpur district centre')
+    expect(route.textContent).toContain(en.exampleDistance)
+  })
+
   it('labels both example distances and retains the example label when an override is reset', async () => {
     await openApp(publishedDistrict)
     await act(async () => find<HTMLButtonElement>('button', en.edit).click())
@@ -381,7 +407,7 @@ describe('Today trust states', () => {
       saved: false,
       release: { ...release, rules: { ...release.rules, validatedRoutes: [checkedRoute] } },
     })
-    if (stale) vi.setSystemTime(new Date('2026-11-29T18:31:00Z'))
+    vi.setSystemTime(new Date(stale ? '2026-11-29T18:31:00Z' : '2026-11-29T02:30:00Z'))
     await openApp({ ...hoshiarpur, lot: { ...freshLot, confirmed } })
     expect(find('.hero').getAttribute('data-answer')).toBe('true')
     expect(find('.hero h2').textContent).toBe('Kalanaur')
@@ -392,6 +418,19 @@ describe('Today trust states', () => {
     expect(find('.receipt-notes').textContent?.includes(en.aboveMinimum)).toBe(winner)
     expect(Boolean(host.querySelector('.hero-lot button'))).toBe(!confirmed)
     expect(Boolean(host.querySelector('.hero-caution'))).toBe(stale)
+  })
+
+  it.each(['08:11', '18:00'])('keeps the answer when the checked 09:00 arrival is out of reach at %s IST', async (time) => {
+    vi.setSystemTime(new Date(`2026-11-29T${time}:00+05:30`))
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false,
+      release: { ...release, rules: { ...release.rules, validatedRoutes: [checkedRoute] } },
+    })
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    expect(find('.hero h2').textContent).toBe('Kalanaur')
+    expect(find('.answer-gain .sr-only').textContent).toBe('+₹9,200')
+    expect(find('.hero-tag').textContent).not.toContain(en.sellToday)
+    expect(find('.hero').textContent).toContain('09:00 IST')
   })
 
   it.each(['baseline', 'costs'] as const)('names the highest quote when comparison lacks %s', async (missing) => {
@@ -420,6 +459,121 @@ describe('Today trust states', () => {
     await act(async () => { window.location.hash = '#/health'; window.dispatchEvent(new Event('hashchange')) })
     expect(tab.getAttribute('aria-current')).toBe('page')
     expect(find('a.button', t.appSettings).getAttribute('href')).toBe('#/settings')
+  })
+})
+
+describe('review fix pass', () => {
+  it('labels the farmer-entered distance in the hero route strip', async () => {
+    await openApp({ ...hoshiarpur, trip: { ...loadSettings().trip, overridesByDistrict: { hoshiarpur: { 'pb-kalanaur': { oneWayKm: 12 } } } } })
+    const route = find('.route-strip')
+    expect(route.textContent).toContain('12 km')
+    expect(route.textContent).toContain(en.manual)
+    expect(route.textContent).not.toContain('Hoshiarpur district centre')
+  })
+
+  it('explains that a ₹1,000 gain fails a ₹1,000 alert minimum and clears the reason below it', async () => {
+    history.replaceState(null, '', '#/alerts')
+    await openApp({ ...hoshiarpur, lot: freshLot, trip: { ...loadSettings().trip, loadQuintals: 3.6 } })
+    await act(async () => { await import('./components/Alerts') })
+    expect(find('.alert-preview').textContent).toContain('estimated ₹1,000 more')
+    expect(find('.alert-preview').textContent).toContain('Gain must exceed ₹1,000 per trip')
+    changeInput('alert-threshold', '999.99')
+    expect(loadSettings().trip.minimumGainPerTrip).toBe(999.99)
+    expect(find('.alert-preview').textContent).not.toContain('Gain must exceed')
+  })
+
+  it.each([['en', en], ['hi', hi]] as const)('allows local alert edits with no cached quotes (%s)', async (language, t) => {
+    history.replaceState(null, '', '#/alerts')
+    vi.mocked(loadBundle).mockRejectedValue(new Error('Offline data unavailable'))
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await openApp({ ...hoshiarpur, language })
+    await act(async () => { await import('./components/Alerts') })
+    expect(find('.alert-screen h1').textContent).toBe(t.alertTitle)
+    expect(find('.alert-preview').textContent).toContain(t.errorOfflineBody)
+    click(find<HTMLButtonElement>('[role="switch"]'))
+    changeInput('alert-threshold', '1500')
+    expect(loadSettings()).toMatchObject({ alertWhenPays: false, trip: { minimumGainPerTrip: 1500 } })
+  })
+
+  it('opens a focused no-quote detail sheet when voice selects Kalanaur for carrot', async () => {
+    const speech = recogniseSpeech()
+    try {
+      await openApp({ ...hoshiarpur, cropId: 'carrot' })
+      click(find<HTMLButtonElement>('.nav-mic'))
+      speech.say('Kalanaur')
+      await act(async () => find<HTMLButtonElement>('.voice-answer .primary').click())
+      await act(async () => { await import('./components/MandiDetail') })
+      expect(window.location.hash).toBe('#/mandi/pb-kalanaur')
+      const sheet = find('dialog.detail-sheet[open]')
+      expect(sheet.textContent).toContain('Kalanaur')
+      expect(sheet.textContent).toContain(en.noQuotes)
+      expect(document.activeElement).toBe(sheet.querySelector('h1'))
+      await act(async () => {
+        find<HTMLButtonElement>('dialog button', en.close).click()
+        window.dispatchEvent(new Event('hashchange'))
+      })
+      expect(window.location.hash).toBe('#/')
+      expect(host.querySelector('dialog[open]')).toBeNull()
+      expect(document.activeElement).toBe(find('.today-header h1'))
+    } finally {
+      vi.stubGlobal('SpeechRecognition', undefined)
+    }
+  })
+
+  it('waits for the crop catalogue before matching Radish on a fresh Data visit', async () => {
+    history.replaceState(null, '', '#/health')
+    const speech = recogniseSpeech()
+    let resolveCatalogue!: (catalogue: typeof release.catalogue) => void
+    vi.mocked(loadCatalogue).mockReturnValue(new Promise((resolve) => { resolveCatalogue = resolve }))
+    vi.mocked(loadHealth).mockResolvedValue({ manifest: release.manifest, retrievedAt: Date.now(), saved: false, report: {
+      schemaVersion: 1, status: 'ok', attemptedAt: release.manifest.fetchedAt, targetDate: release.manifest.arrivalDate,
+      sourceUpdatedAt: null, nextAttemptAt: '2026-11-30T01:45:00Z', expectedRows: 9, receivedRows: 9,
+      lastComplete: null, quality: null, coverage: [], missingDates: [], reason: null,
+    } })
+    try {
+      await openApp(hoshiarpur)
+      await act(async () => { await import('./components/Health') })
+      const mic = find<HTMLButtonElement>('.nav-mic')
+      click(mic)
+      expect(speech.start).not.toHaveBeenCalled()
+      expect(loadCatalogue).toHaveBeenCalledWith(release.manifest)
+      expect(loadBundle).not.toHaveBeenCalled()
+      await act(async () => resolveCatalogue(release.catalogue))
+      click(mic)
+      expect(speech.start).toHaveBeenCalledOnce()
+      speech.say('Radish')
+      expect(find('.voice-transcript').textContent).toContain('Radish')
+      await act(async () => find<HTMLButtonElement>('.voice-answer .primary').click())
+      expect(window.location.hash).toBe('#/')
+    } finally {
+      vi.stubGlobal('SpeechRecognition', undefined)
+    }
+  })
+
+  it.each(['light', 'dark'] as const)('gives the winning Map name 4.5:1 contrast (%s)', async (theme) => {
+    history.replaceState(null, '', '#/map')
+    await openApp({ ...hoshiarpur, lot: freshLot, theme })
+    await act(async () => { await import('./components/MarketMap') })
+    const pin = find('.map-pin[data-winner="true"]')
+    expect(pin.textContent).toContain('★ Kalanaur')
+    const baseStyles = readFileSync(new FileURL('./styles.css', import.meta.url), 'utf8')
+    const vividStyles = readFileSync(new FileURL('./vivid.css', import.meta.url), 'utf8')
+    const style = document.createElement('style')
+    // jsdom does not resolve var() for computed color. Use the production hex tokens in the test sheet.
+    style.textContent = vividStyles.slice(vividStyles.indexOf('.map-pin {'), vividStyles.indexOf('.map-pin:focus-visible'))
+      .replace(/var\((--[\w-]+)\)/g, (original, token: string) => baseStyles.match(new RegExp(`${token}: (#[\\da-f]+)`, 'i'))?.[1] ?? original)
+    document.head.append(style)
+    try {
+      const luminance = (color: string) => (color.match(/\d+/g) ?? []).slice(0, 3).reduce((total, channel, index) => {
+        const fraction = Number(channel) / 255
+        return total + [0.2126, 0.7152, 0.0722][index]! * (fraction <= .04045 ? fraction / 12.92 : ((fraction + .055) / 1.055) ** 2.4)
+      }, 0)
+      const foreground = getComputedStyle(pin.querySelector('span')!).color
+      const background = getComputedStyle(pin).backgroundColor
+      const light = luminance(foreground)
+      const dark = luminance(background)
+      expect((Math.max(light, dark) + .05) / (Math.min(light, dark) + .05), `${foreground} on ${background}`).toBeGreaterThanOrEqual(4.5)
+    } finally { style.remove() }
   })
 })
 

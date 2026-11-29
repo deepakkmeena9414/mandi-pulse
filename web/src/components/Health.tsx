@@ -9,7 +9,7 @@ import type { HealthSnapshot } from '../lib/published'
 import { defaultSelection } from '../lib/pilot-example'
 import './Health.css'
 
-type Props = { currentDate: string; offline: boolean; language: Language; format: Formatters; t: Messages }
+type Props = { currentDate: string; offline: boolean; language: Language; format: Formatters; t: Messages; onCatalogue?: (catalogue: Catalogue) => void }
 
 function reasonLabels(t: Messages): Record<string, string> {
   return {
@@ -20,7 +20,7 @@ function reasonLabels(t: Messages): Record<string, string> {
   }
 }
 
-export function Health({ currentDate, offline, language, format, t }: Props) {
+export function Health({ currentDate, offline, language, format, t, onCatalogue }: Props) {
   const heading = useRef<HTMLHeadingElement>(null)
   const [snapshot, setSnapshot] = useState<(HealthSnapshot & { catalogue: Catalogue | null }) | 'error' | null>(null)
   const [retry, setRetry] = useState(0)
@@ -30,10 +30,12 @@ export function Health({ currentDate, offline, language, format, t }: Props) {
     loadHealth().then(async (health) => {
       if (!active) return
       const catalogue = health.manifest ? await loadCatalogue(health.manifest).catch(() => null) : null
-      if (active) setSnapshot({ ...health, catalogue })
+      if (!active) return
+      setSnapshot({ ...health, catalogue })
+      if (catalogue) onCatalogue?.(catalogue)
     }, () => { if (active) setSnapshot('error') })
     return () => { active = false }
-  }, [offline, retry])
+  }, [offline, retry, onCatalogue])
 
   const timestamp = (value: string | null) => value
     ? <time dateTime={value}>{format.timestamp(value).replace(/ (am|pm)$/i, '\u00a0$1')}{'\u00a0IST'}</time>

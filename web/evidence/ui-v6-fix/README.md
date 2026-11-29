@@ -42,3 +42,20 @@ The totals count local assets requested by a fresh page opening Today, including
 | Stage | Execution | Model | Effort and tokens | Rationale |
 |---|---|---|---|---|
 | Review · 30 Nov 2026 | Codex implementation, offline regression tests and Chromium verification | GPT-6 family | Variant, effort and token counters unavailable in this runtime | Check that comparison visibility and trip advice follow their own eligibility rules across the published example and a field-checked fixture. |
+
+## Review findings fix pass
+
+The supplied branch review used `gpt-6.2-sol` at high reasoning effort. Twelve new offline regression cases failed against the pre-fix source and passed after the changes. The final suite passed all 120 tests across 14 files. Lint, typecheck, and the production build also passed. [App regression tests](../../src/App.test.tsx) · [Chart gap regression](../../src/components/HistoryChart.test.tsx)
+
+Local Chromium checks confirmed the published route strip at 320 CSS px and 130% text in English and Hindi in both themes. A synthetic capture verified the late-arrival label with Kalanaur and +₹9,200 still visible, the winning pin colors in both themes, speech from a fresh Data visit using a stub transcript, focus on the no-quote mandi sheet and its return, and 48 px alert controls with an empty quote cache and quote requests blocked. TalkBack, live speech and throttled 3G were outside these checks.
+
+| First Today request set | English | Hindi |
+|---|---:|---:|
+| JavaScript, CSS, data and active fonts | 146,523 bytes | 149,559 bytes |
+| Including HTML and favicon | 147,225 bytes (143.77 KiB) | 150,261 bytes (146.74 KiB) |
+
+The sizes use the request set from a fresh 390 px Today visit, gzip level 6 for text, and actual WOFF2 file sizes. Service-worker precaching is excluded.
+
+| Stage | Execution | Model | Effort and tokens | Rationale |
+|---|---|---|---|---|
+| Review fix pass · 30 Nov 2026 | Codex implementation, offline regression tests and local Chromium checks | GPT-6 family | Variant, effort and token counters unavailable in this runtime | Reproduce and resolve the eight supplied review findings within the web app. |

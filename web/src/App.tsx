@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, us
 import { CircleAlert, Moon, Sun, WifiOff } from 'lucide-react'
 import { en } from './i18n/en'
 import { hi } from './i18n/hi'
-import type { ReleaseBundle } from './lib/contracts'
+import type { Catalogue, ReleaseBundle } from './lib/contracts'
 import { formatters } from './lib/format'
 import { todayInIst } from './lib/market-data'
 import { loadBundle, loadHealth, supportedSelection } from './lib/published'
@@ -46,6 +46,7 @@ export function App() {
   const [install, setInstall] = useState<InstallPrompt | null>(null)
   const [voice, setVoice] = useState<VoiceState | null>(null)
   const [voiceFailure, setVoiceFailure] = useState<VoiceFailure | null>(null)
+  const [healthCatalogue, setHealthCatalogue] = useState<Catalogue | null>(null)
   const stopSpeech = useRef<(() => void) | undefined>(undefined)
   const voiceDestination = useRef<string | null>(null)
   const voiceTrigger = useRef<HTMLElement | null>(null)
@@ -169,13 +170,14 @@ export function App() {
   const release = selectedData?.status === 'ready' ? selectedData.release : null
   const crop = release?.catalogue.crops.find(({ id }) => id === cropId)
   const district = release?.catalogue.districts.find(({ id, stateId }) => id === districtId && crop?.stateIds.includes(stateId))
+  const speechCatalogue = release?.catalogue ?? (isHealth ? healthCatalogue : null)
 
   const localDistricts = new Set(district ? [district.id, ...district.neighbourIds] : [])
   const voiceMarkets = district ? (release?.markets[district.stateId]?.markets ?? []).filter(
     (market) => market.displayDistrictId !== null && localDistricts.has(market.displayDistrictId),
   ) : []
   const speechMatch = voice?.transcript
-    ? matchTranscript(voice.transcript, release?.catalogue.crops ?? [], voiceMarkets) : null
+    ? matchTranscript(voice.transcript, speechCatalogue?.crops ?? [], voiceMarkets) : null
 
   function closeVoice(restoreFocus = true) {
     stopSpeech.current?.()
@@ -199,7 +201,7 @@ export function App() {
       listening: () => setVoice({ transcript: '', phase: 'listening' }),
       result: (transcript, final) => {
         if (final) {
-          const match = matchTranscript(transcript, release?.catalogue.crops ?? [], voiceMarkets)
+          const match = matchTranscript(transcript, speechCatalogue?.crops ?? [], voiceMarkets)
           if (!match.crop && !match.market) { openCropPicker('voiceNoMatch'); return }
         }
         setVoice({ transcript, phase: final ? 'ready' : 'listening' })
@@ -257,6 +259,11 @@ export function App() {
     setAreaDraft({ cropId, districtId: null })
   }
 
+  const loadError = selectedData?.status === 'error'
+    ? offline ? t.errorOfflineBody : selectedData.invalid ? t.invalidData : t.errorBody
+    : undefined
+  const changeAlert = (trip: Settings['trip'], alertWhenPays: boolean) => update({ trip, alertWhenPays })
+
   return (
     <>
       <a className="skip-link" href="#content" onClick={(event) => {
@@ -293,29 +300,29 @@ export function App() {
             </div>}
         </div>
         {isHealth ? <Suspense fallback={<p role="status">{t.loading}</p>}>
-          <Health currentDate={currentDate} offline={offline} language={settings.language} format={format} t={t} />
+          <Health currentDate={currentDate} offline={offline} language={settings.language} format={format} t={t} onCatalogue={setHealthCatalogue} />
         </Suspense>
           : isSettings ? <Suspense fallback={<p role="status">{t.loading}</p>}><SettingsScreen {...{ settings, update, dark, t }} /></Suspense>
+          : view === 'alerts' && !areaDraft && !(release && district && crop)
+            ? <Suspense fallback={<p role="status">{t.loading}</p>}><Alerts {...{ settings, format, t }} change={changeAlert}
+              previewStatus={loadError ?? (!selectedData && districtId ? t.loading : undefined)}
+              retryPreview={loadError && !offline ? () => setRetry(retry + 1) : undefined} /></Suspense>
           : selectedData?.status === 'error' ? <section className="state-panel" role="alert">
             <CircleAlert size={28} aria-hidden="true" /><h1>{t.error}</h1>
-            <p>{offline ? t.errorOfflineBody : selectedData.invalid ? t.invalidData : t.errorBody}</p>
+            <p>{loadError}</p>
             <div className="actions">
               <button className="button primary" onClick={() => setRetry(retry + 1)}>{t.retry}</button>
               {switchingArea && <button className="button" onClick={cancelArea}>{t.backToSaved}</button>}
             </div>
           </section> : release && district && crop ? <Today key={`${district.id}/${crop.id}`} {...{
-            release, district, crop, settings, saveTrip, saveLot, changeArea, currentDate, format, t, detailId, view,
-            changeAlert: (trip: Settings['trip'], alertWhenPays: boolean) => update({ trip, alertWhenPays }),
+            release, district, crop, settings, saveTrip, saveLot, changeArea, currentDate, now, format, t, detailId, view, changeAlert,
             changeLanguage: () => update({ language: settings.language === 'hi' ? 'en' : 'hi' }),
           }} />
           : !selectedData && districtId ? <div className="loading-state stack" aria-busy="true" role="status">
             <span className="sr-only">{t.loading}</span>
             <div className="skeleton skeleton-heading" /><div className="skeleton skeleton-hero" />
             <div className="skeleton" /><div className="skeleton" />
-          </div> : view === 'alerts' && !isOnboarding && !areaDraft
-            ? <Suspense fallback={<p role="status">{t.loading}</p>}><Alerts {...{ settings, format, t }}
-              change={(trip, alertWhenPays) => update({ trip, alertWhenPays })} /></Suspense>
-            : <Onboarding key={voiceFailure ?? 'onboarding'} release={release} settings={{ ...settings, cropId, districtId }} update={updateOnboarding} t={t}
+          </div> : <Onboarding key={voiceFailure ?? 'onboarding'} release={release} settings={{ ...settings, cropId, districtId }} update={updateOnboarding} t={t}
               initialStep={voiceFailure ? 2 : undefined} notice={voiceFailure ? t[voiceFailure] : undefined}
               cancel={switchingArea && !districtId && (settings.districtId || landing) ? cancelArea : undefined} />}
         <div className="page-links">
@@ -325,7 +332,7 @@ export function App() {
             : <details><summary>{t.install}</summary><p className="meta">{t.installInstructions}</p></details>}
         </div>
       </main>
-      <BottomNav route={route} speak={speak} t={t} />
+      <BottomNav route={route} speak={speak} speechDisabled={isHealth && !speechCatalogue} t={t} />
       <Splash loading={!data && !isHealth && !isSettings} t={t} />
       {voice && <VoiceOverlay state={voice} match={[speechMatch?.crop?.names[settings.language], speechMatch?.market?.names[settings.language]].filter(Boolean).join(' · ')}
         terms={speechMatch ? [speechMatch.crop, speechMatch.market].flatMap((choice) => choice ? Object.values(choice.names) : []) : []}

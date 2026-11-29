@@ -20,6 +20,7 @@ import type { MapMarket } from './MarketMap'
 
 const TripEditor = lazy(() => import('./TripEditor').then(({ TripEditor }) => ({ default: TripEditor })))
 const MandiDetail = lazy(() => import('./MandiDetail').then(({ MandiDetail }) => ({ default: MandiDetail })))
+const DetailSheet = lazy(() => import('./MandiDetail').then(({ DetailSheet }) => ({ default: DetailSheet })))
 
 const MarketMap = lazy(() => import('./MarketMap').then(({ MarketMap }) => ({ default: MarketMap })))
 const Alerts = lazy(() => import('./Alerts').then(({ Alerts }) => ({ default: Alerts })))
@@ -38,11 +39,12 @@ interface Props {
   changeAlert: (trip: TripSettings, alertWhenPays: boolean) => void
   changeLanguage: () => void
   currentDate: string
+  now: number
   format: Formatters
   t: Messages
 }
 
-export function Today({ release, district, crop, settings, saveTrip, saveLot, changeArea, currentDate, format, t, detailId, view, changeAlert, changeLanguage }: Props) {
+export function Today({ release, district, crop, settings, saveTrip, saveLot, changeArea, currentDate, now, format, t, detailId, view, changeAlert, changeLanguage }: Props) {
   const { language } = settings
   const [draft, setDraft] = useState<TripSettings | null>(null)
   const [changingLot, setChangingLot] = useState(false)
@@ -121,12 +123,17 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const answer = result.ranked.length >= 2 && leading?.gainPerTrip != null
     ? { ...leading, gainPerTrip: leading.gainPerTrip } : null
   const answerMarket = markets.find(({ id }) => id === answer?.mandiId)
+  const answerRoute = routes.find(({ marketId }) => marketId === answer?.mandiId)
+  const farmerDistance = answer && overrides[answer.mandiId]?.oneWayKm !== undefined
+  const travelMinutes = answer ? answer.oneWayKm * 60 / 36 : 0
   const baseline = markets.find(({ id }) => id === result.baselineId)
   const best = result.best
   const verified = best && lot && release.rules.validatedRoutes.find((entry) =>
     entry.districtId === district.id && entry.baselineId === baseline?.id && entry.marketId === best.mandiId
     && entry.cropId === crop.id && sameLot(entry, lot) && entry.validatedOn <= currentDate && entry.validThrough >= currentDate
    )
+  const missesArrivalWindow = verified && now + travelMinutes * 60_000
+    > Date.parse(`${currentDate}T${verified.latestArrivalIST}:00+05:30`)
   const answerDistrict = release.catalogue.districts.find(({ id }) => id === answerMarket?.displayDistrictId)
   const leadingMarket = markets.find(({ id }) => id === leading?.mandiId)
   const baselineEstimate = result.ranked.find(({ mandiId }) => mandiId === baseline?.id)
@@ -278,7 +285,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   if (view === 'alerts') {
     const quotedGain = fresh && leading && leading.gainPerTrip !== null && leading.gainPerTrip > 0 ? leading.gainPerTrip : null
     const alertPreview: AlertPreview | undefined = quotedGain !== null && leadingMarket && baseline
-      ? { market: leadingMarket.names[language], crop: lotName || crop.names[language], gain: quotedGain, baseline: baseline.names[language], load, date: arrivalDate }
+      ? { market: leadingMarket.names[language], crop: lotName || crop.names[language], gain: quotedGain, baseline: baseline.names[language], load, date: arrivalDate,
+        exceedsMinimumGain: result.leadingExceedsMinimumGain }
       : undefined
     return <Suspense fallback={<p role="status">{t.loading}</p>}><Alerts settings={settings} format={format} t={t}
       preview={alertPreview} confirmed={lotConfirmed} selected illustrative={illustrative} change={changeAlert} /></Suspense>
@@ -305,9 +313,11 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
 
   function detailSheet() {
     if (!detailId) return null
-    if (!detailMarket || !detailQuote) return <section className="state-panel" role="status">
-      <h2>{t.noQuotes}</h2><a href={returnRoute} className="button">{t.close}</a>
-    </section>
+    if (!detailMarket || !detailQuote) return <Suspense fallback={<p role="status">{t.loading}</p>}>
+      <DetailSheet key={detailId} title={t.noQuotes} returnRoute={returnRoute} t={t}>
+        <p>{detailMarket?.names[language]}{detailMarket && lotName && <Sep />}{lotName}</p>
+      </DetailSheet>
+    </Suspense>
     const origin = detailOverride?.oneWayKm !== undefined ? t.manual : `${illustrative ? t.exampleOrigin : t.origin} · ${districtName}`
     return <Suspense fallback={<p role="status">{t.loading}</p>}><MandiDetail
       key={`${release.manifest.releaseId}/${detailId}/${selectedKey}`} {...{
@@ -357,7 +367,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           </svg>}
           <p className="hero-tag">{best && <i aria-hidden="true" />}{answer && stale
             ? <span>{staleTag}<Sep /><time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time></span>
-            : best ? verified ? t.sellToday : t.best : answer ? t.estimateTag : t.comparison}</p>
+            : best ? verified && !missesArrivalWindow ? t.sellToday : t.best : answer ? t.estimateTag : t.comparison}</p>
           {answerName && answer ? <>
             <div className="hero-answer">
               <h2>{answerName}</h2>
@@ -369,10 +379,12 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
               </p>
               {stale && <p className="hero-caution">{t.checkPrices}</p>}
               {arrivalDate > currentDate && <p className="hero-caution">{t.futureNote}</p>}
+              {verified && missesArrivalWindow && <p className="hero-caution">{fill(t.arrivalWindowMissed, { time: verified.latestArrivalIST })}</p>}
             </div>
             <div className="route-strip">
-              <p>{format.number(answer.oneWayKm)} {t.km}<Sep />{fill(t.approxMinutes, { minutes: format.number(Math.round(answer.oneWayKm * 60 / 36)) })}</p>
-              <div><span>{t.you}</span><span className="route-track" aria-hidden="true"><i /><b><Truck size={14} /></b></span><span>{answerName}</span></div>
+              <p>{format.number(answer.oneWayKm)} {t.km}<Sep />{fill(t.approxMinutes, { minutes: format.number(Math.round(travelMinutes)) })}
+                {answerRoute && !farmerDistance && <><Sep />{exampleDistanceIds.has(answer.mandiId) ? t.exampleDistance : t[answerRoute.method]}</>}</p>
+              <div><span>{farmerDistance ? t.manual : fill(t.districtCentre, { district: districtName })}</span><span className="route-track" aria-hidden="true"><i /><b><Truck size={14} /></b></span><span>{answerName}</span></div>
             </div>
           </> : <>
             {highestQuotedMarket && <h2>{highestQuotedMarket.names[language]}</h2>}

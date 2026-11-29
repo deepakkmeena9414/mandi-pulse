@@ -16,16 +16,21 @@ export interface AlertPreview {
   baseline: string
   load: string
   date: string
+  exceedsMinimumGain: boolean
 }
 
-export function Alerts({ settings, format, t, change, preview, confirmed, illustrative, selected = false }: {
+export function Alerts({ settings, format, t, change, preview, confirmed, illustrative, selected = false, previewStatus, retryPreview }: {
   settings: Settings; format: Formatters; t: Messages; preview?: AlertPreview; confirmed?: boolean; illustrative?: boolean; selected?: boolean
+  previewStatus?: string; retryPreview?: () => void
   change: (trip: TripSettings, whenPays: boolean) => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
   const { alertWhenPays, trip } = settings
   const threshold = trip.minimumGainPerTrip
+  const previewText = preview ? fill(t.alertPreview, {
+    market: preview.market, crop: preview.crop, gain: format.rupees(preview.gain, 0), baseline: preview.baseline, load: preview.load,
+  }) : previewStatus ?? (selected ? t.alertNoGain : t.alertSetup)
   const [range] = useState(() => ({
     min: Math.min(sliderMin, threshold), max: Math.max(sliderMax, threshold),
   }))
@@ -51,7 +56,11 @@ export function Alerts({ settings, format, t, change, preview, confirmed, illust
     <h2 className="alert-preview-title">{t.alertExample}</h2>
     <div className="alert-preview">
       <b>{t.brand}</b>
-      <p><SeparatedText text={preview ? fill(t.alertPreview, { ...preview, gain: format.rupees(preview.gain, 0) }) : selected ? t.alertNoGain : t.alertSetup} /></p>
+      <p role={previewStatus ? 'status' : undefined}><SeparatedText text={previewText} /></p>
+      {retryPreview && <button className="button" onClick={retryPreview}>{t.retry}</button>}
+      {preview && alertWhenPays && !preview.exceedsMinimumGain && <p className="meta" role="status">
+        {fill(t.alertBelowMinimum, { minimum: format.rupees(threshold, 2) })}
+      </p>}
       {preview && illustrative && <p className="meta">{t.exampleEstimate}</p>}
       {preview && <p className="meta"><SeparatedText text={t.governmentSource} /><Sep /><time dateTime={preview.date}>{format.shortDate(preview.date)}</time></p>}
       {selected && !confirmed && <p><a href="#/">{t.alertConfirmLot}</a></p>}

@@ -23,7 +23,8 @@ export default function HistoryChart({ days, format, t }: { days: readonly Histo
   const start = missing[0]
   const afterGap = missing.length === 1 && start !== undefined && points[0]!.index < start
     ? points.find(({ index }) => index > start) : undefined
-  const gapX = afterGap && start !== undefined ? (x(start) + x(afterGap.index - 1)) / 2 : undefined
+  const gapStart = afterGap && start !== undefined ? days[start] : undefined
+  const gapEnd = afterGap && days[afterGap.index - 1]
   return (
     <figure className="history-chart">
       <div className="chart-axis meta" aria-hidden="true"><span>{format.rupees(axisMax)}</span><span>{format.rupees(axisMin)}</span></div>
@@ -49,12 +50,10 @@ export default function HistoryChart({ days, format, t }: { days: readonly Histo
             </>}
           </g>
         })}
-        {gapX !== undefined && <g className="chart-gap">
-          <rect x={gapX - 26} y="43" width="52" height="33" rx="8" />
-          <text x={gapX} y="64" textAnchor="middle">{t.noQuoteDay}</text>
-        </g>}
       </svg>
       <div className="chart-labels meta" aria-hidden="true"><span>{format.shortDate(days[0]!.date)}</span><span>{format.shortDate(days.at(-1)!.date)}</span></div>
+      {gapStart && gapEnd && <p className="chart-gap meta">{t.noQuoteDay} · {format.shortDate(gapStart.date)}
+        {gapStart !== gapEnd && `–${format.shortDate(gapEnd.date)}`}</p>}
       <figcaption className="chart-labels meta"><span><i className="legend-range" />{t.priceRange}{t.unitQ}</span><span><i className="legend-modal" />{t.modal}{t.unitQ}</span></figcaption>
     </figure>
   )
