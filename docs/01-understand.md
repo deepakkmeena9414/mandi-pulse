@@ -113,3 +113,246 @@ For the radish lot, if both quotes are attainable, the gain per quintal is **₹
 2. For a farmer’s real load, what do the two routes cost in freight, loading, commissions, waiting and spoilage? How closely do sale slips match the day’s modal?
 3. Can the market committees confirm mandi IDs, gate coordinates, grade definitions and the units entered at Patti? Can historical corrections be recovered?
 4. Do farmers usually choose the nearest mandi? Which credit, buyer and payment arrangements affect that choice? Which tools already estimate earnings after freight?
+
+
+## Full-day snapshot results (personal key)
+
+**GO for data.gov.in as the primary source of reported prices in a monitored wholesale comparison MVP. NO-GO for automated “sell here today” or net-earnings advice.** The full national pull confirms Punjab's local radish and carrot gaps and shows more comparable wholesale quotes in Madhya Pradesh and Uttar Pradesh. Haryana and Rajasthan still have zero exact-label groups on this date.
+
+### National coverage
+
+The API reported **7,995 rows** for **29 November 2026** across **21 state and territory labels, 609 markets and 167 commodity labels**. The capture finished at **15:30:38 UTC (21:00:38 IST)** in eight calls at `limit=1000`, from offset 0 through 7,000. Each page reported the same total and resource update timestamp, and every record had the same arrival date. Market counts use the exact (state, district, market) tuple. The national top 15 is ordered by reporting markets, with alphabetical ties. [Snapshot JSON](../data/snapshots/2026-11-29.json) · [Snapshot CSV](../data/snapshots/2026-11-29.csv)
+
+| State | Rows | Reporting markets |
+|---|---:|---:|
+| Tamil Nadu | 6,207 | 157 |
+| Madhya Pradesh | 334 | 128 |
+| Uttar Pradesh | 271 | 128 |
+| Andhra Pradesh | 53 | 45 |
+| Telangana | 212 | 27 |
+| Odisha | 97 | 22 |
+| Keralam | 98 | 20 |
+| Maharashtra | 269 | 19 |
+| Punjab | 63 | 12 |
+| West Bengal | 78 | 9 |
+| Bihar | 16 | 6 |
+| Haryana | 49 | 6 |
+| Uttarakhand | 29 | 6 |
+| Gujarat | 55 | 5 |
+| Chattisgarh | 8 | 4 |
+
+### Data quality
+
+| Check | Rows or label pairs |
+|---|---:|
+| Impossible range (min > modal or modal > max) | 0 rows |
+| Any negative price | 0 rows |
+| Zero modal | 0 rows |
+| Near-zero modal (0 < modal ≤ ₹10) | 20 rows |
+| Likely per-kg entry candidates (₹10 < modal < ₹100) | 8 rows |
+| All modal prices below ₹100 | 28 rows |
+| Equal min, modal and max | 2,145 rows |
+| Exact duplicate rows beyond the first copy | 0 rows |
+| Repeated market, date, commodity, variety and grade beyond the first occurrence | 0 rows |
+| Blank or missing values across the ten fields | 0 values |
+| Market labels identical after case and punctuation normalization within a reported district | 0 pairs |
+| Similar market labels within a reported district (character similarity ≥0.85) | 16 candidate pairs |
+| Commodity labels identical after normalization or similar at the same threshold | 0 pairs |
+
+The price bands flag rows for unit or entry-error review. They do not establish a per-kg unit. Nine low-price rows came from Patti APMC. The raw snapshot retains all 28 and no conversion was applied. Label similarity is also a review signal. For example, `Betul APMC` and `Betul(F&V) APMC` can represent distinct venues or sections. The feed still uses `Raddish` and `Cucumbar(Kheera)`. The geography join uses 34 district aliases and one market-level correction for Ahmedgarh. Commodity and market labels stay exact in the comparisons. [District lookup](../data/snapshots/2026-11-29-district-adjacency.json)
+
+### Same-day hypothesis test
+
+A group matches the exact date, commodity, variety and grade within a state and contains at least two reporting markets. Group and spread calculations excluded inverted ranges, negative prices, modals below ₹100 and any market key with conflicting rows. Exact copies count once. **7,967 rows** survived the screen and **7,271 quotes** belonged to **329 groups** across all state and crop labels. A quote here is one market's modal in a group. Each group's spread is its highest minus its lowest modal. Relative spread divides by the lower modal. The median and linearly interpolated 90th percentile weight each group equally. A dash means zero groups. With one group, its spread is both the median and P90.
+
+The six states below cover Punjab, Haryana and Rajasthan plus the three leaders by reporting markets. Top-15 crop rankings use raw distinct markets with alphabetical ties. The summary pools eligible groups within each state's top 15. A group can contain statewide markets, so the local-pair counts separately show how often two of its quotes came from the same or neighbouring districts.
+
+| State | Markets | Groups | Quotes | Median ₹/q | P90 ₹/q | Median % | P90 % | Local pairs | Positive local pairs |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Tamil Nadu | 157 | 22 | 2,242 | 4,650.00 | 7,615.00 | 252.3% | 441.4% | 27532 | 25185 |
+| Madhya Pradesh | 128 | 37 | 255 | 480.00 | 2,750.00 | 17.8% | 43.8% | 473 | 460 |
+| Uttar Pradesh | 128 | 21 | 204 | 1,073.14 | 3,168.44 | 61.6% | 300.0% | 233 | 219 |
+| Punjab | 12 | 5 | 10 | 335.00 | 460.00 | 16.7% | 65.1% | 3 | 3 |
+| Haryana | 6 | 0 | 0 | — | — | — | — | 0 | 0 |
+| Rajasthan | 3 | 0 | 0 | — | — | — | — | 0 | 0 |
+
+#### Tamil Nadu
+
+| Commodity | Markets | Groups | Quotes | Median ₹/q | P90 ₹/q | Median % | P90 % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Tomato | 154 | 3 | 154 | 2,450.00 | 2,890.00 | 108.9% | 128.4% |
+| Banana - Green | 153 | 1 | 153 | 5,000.00 | 5,000.00 | 285.7% | 285.7% |
+| Coconut | 153 | 1 | 153 | 5,600.00 | 5,600.00 | 280.0% | 280.0% |
+| Green Chilli | 153 | 1 | 153 | 5,250.00 | 5,250.00 | 150.0% | 150.0% |
+| Amaranthus | 152 | 1 | 152 | 6,250.00 | 6,250.00 | 500.0% | 500.0% |
+| Bottle gourd | 152 | 1 | 152 | 2,900.00 | 2,900.00 | 263.6% | 263.6% |
+| Bitter gourd | 150 | 2 | 151 | 8,375.00 | 11,075.00 | 304.5% | 402.7% |
+| Cluster beans | 149 | 1 | 149 | 4,400.00 | 4,400.00 | 325.9% | 325.9% |
+| Snakeguard | 149 | 1 | 149 | 4,900.00 | 4,900.00 | 306.2% | 306.2% |
+| Bhindi(Ladies Finger) | 148 | 1 | 148 | 5,350.00 | 5,350.00 | 428.0% | 428.0% |
+| Coriander(Leaves) | 148 | 1 | 148 | 8,800.00 | 8,800.00 | 517.6% | 517.6% |
+| Banana | 146 | 5 | 146 | 3,000.00 | 5,440.00 | 72.7% | 197.7% |
+| Onion | 145 | 1 | 145 | 4,400.00 | 4,400.00 | 125.7% | 125.7% |
+| Pumpkin | 145 | 1 | 145 | 2,650.00 | 2,650.00 | 240.9% | 240.9% |
+| Mint(Pudina) | 144 | 1 | 144 | 7,750.00 | 7,750.00 | 442.9% | 442.9% |
+
+#### Madhya Pradesh
+
+| Commodity | Markets | Groups | Quotes | Median ₹/q | P90 ₹/q | Median % | P90 % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Maize | 42 | 4 | 59 | 573.50 | 697.80 | 26.0% | 32.0% |
+| Wheat | 38 | 6 | 53 | 270.00 | 913.00 | 10.9% | 36.9% |
+| Paddy(Common) | 34 | 10 | 53 | 606.00 | 2,981.00 | 22.0% | 157.8% |
+| Cotton | 23 | 4 | 31 | 1,587.50 | 3,005.00 | 18.8% | 35.3% |
+| Soyabean | 16 | 3 | 19 | 1,670.00 | 1,889.20 | 25.7% | 31.1% |
+| Bajra(Pearl Millet/Cumbu) | 9 | 2 | 10 | 125.00 | 185.00 | 5.0% | 7.4% |
+| Bengal Gram(Gram)(Whole) | 8 | 2 | 8 | 1,017.00 | 1,434.60 | 17.3% | 25.0% |
+| Gur(Jaggery) | 7 | 2 | 7 | 712.50 | 1,042.50 | 18.6% | 27.4% |
+| Mustard | 7 | 1 | 5 | 1,900.00 | 1,900.00 | 23.7% | 23.7% |
+| Onion | 6 | 0 | 0 | — | — | — | — |
+| Groundnut | 5 | 1 | 4 | 1,000.00 | 1,000.00 | 15.4% | 15.4% |
+| Brinjal | 4 | 0 | 0 | — | — | — | — |
+| Kodo Millet(Varagu) | 4 | 1 | 4 | 190.00 | 190.00 | 9.5% | 9.5% |
+| Cabbage | 3 | 1 | 2 | 0.00 | 0.00 | 0.0% | 0.0% |
+| Cauliflower | 3 | 0 | 0 | — | — | — | — |
+
+#### Uttar Pradesh
+
+| Commodity | Markets | Groups | Quotes | Median ₹/q | P90 ₹/q | Median % | P90 % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Paddy(Common) | 65 | 4 | 75 | 1,811.34 | 3,076.61 | 88.6% | 163.8% |
+| Wheat | 19 | 2 | 16 | 300.00 | 420.00 | 12.3% | 17.5% |
+| Potato | 18 | 1 | 17 | 1,428.08 | 1,428.08 | 407.6% | 407.6% |
+| Wood | 14 | 2 | 14 | 675.57 | 993.63 | 206.7% | 327.5% |
+| Paddy(Basmati) | 13 | 2 | 13 | 2,121.02 | 2,340.23 | 83.3% | 100.7% |
+| Tomato | 12 | 1 | 12 | 2,200.00 | 2,200.00 | 275.0% | 275.0% |
+| Onion | 10 | 1 | 10 | 1,300.00 | 1,300.00 | 52.0% | 52.0% |
+| Bajra(Pearl Millet/Cumbu) | 9 | 1 | 9 | 600.00 | 600.00 | 27.3% | 27.3% |
+| Firewood | 7 | 1 | 7 | 200.00 | 200.00 | 66.7% | 66.7% |
+| Ginger(Green) | 7 | 1 | 7 | 6,000.00 | 6,000.00 | 300.0% | 300.0% |
+| Green Chilli | 7 | 1 | 7 | 1,300.00 | 1,300.00 | 108.3% | 108.3% |
+| Gur(Jaggery) | 7 | 1 | 7 | 900.00 | 900.00 | 25.7% | 25.7% |
+| Garlic | 5 | 1 | 5 | 7,500.00 | 7,500.00 | 166.7% | 166.7% |
+| Brinjal | 4 | 0 | 0 | — | — | — | — |
+| Rice | 4 | 2 | 5 | 275.00 | 335.00 | 11.5% | 14.0% |
+
+#### Punjab
+
+| Commodity | Markets | Groups | Quotes | Median ₹/q | P90 ₹/q | Median % | P90 % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Onion | 5 | 1 | 2 | 0.00 | 0.00 | 0.0% | 0.0% |
+| Potato | 5 | 1 | 2 | 335.00 | 335.00 | 80.7% | 80.7% |
+| Raddish | 4 | 1 | 2 | 500.00 | 500.00 | 41.7% | 41.7% |
+| Tomato | 4 | 0 | 0 | — | — | — | — |
+| Brinjal | 3 | 0 | 0 | — | — | — | — |
+| Carrot | 3 | 1 | 2 | 400.00 | 400.00 | 16.7% | 16.7% |
+| Cauliflower | 3 | 0 | 0 | — | — | — | — |
+| Green Chilli | 3 | 0 | 0 | — | — | — | — |
+| Paddy(Basmati) | 3 | 1 | 2 | 35.00 | 35.00 | 0.9% | 0.9% |
+| Apple | 2 | 0 | 0 | — | — | — | — |
+| Garlic | 2 | 0 | 0 | — | — | — | — |
+| Ginger(Green) | 2 | 0 | 0 | — | — | — | — |
+| Spinach | 2 | 0 | 0 | — | — | — | — |
+| Turnip | 2 | 0 | 0 | — | — | — | — |
+| Banana | 1 | 0 | 0 | — | — | — | — |
+
+#### Haryana
+
+| Commodity | Markets | Groups | Quotes | Median ₹/q | P90 ₹/q | Median % | P90 % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Onion | 3 | 0 | 0 | — | — | — | — |
+| Potato | 3 | 0 | 0 | — | — | — | — |
+| Tomato | 3 | 0 | 0 | — | — | — | — |
+| Apple | 2 | 0 | 0 | — | — | — | — |
+| Paddy(Basmati) | 2 | 0 | 0 | — | — | — | — |
+| Banana | 1 | 0 | 0 | — | — | — | — |
+| Beetroot | 1 | 0 | 0 | — | — | — | — |
+| Ber(Zizyphus/Borehannu) | 1 | 0 | 0 | — | — | — | — |
+| Bhindi(Ladies Finger) | 1 | 0 | 0 | — | — | — | — |
+| Bitter gourd | 1 | 0 | 0 | — | — | — | — |
+| Bottle gourd | 1 | 0 | 0 | — | — | — | — |
+| Brinjal | 1 | 0 | 0 | — | — | — | — |
+| Cabbage | 1 | 0 | 0 | — | — | — | — |
+| Capsicum | 1 | 0 | 0 | — | — | — | — |
+| Carrot | 1 | 0 | 0 | — | — | — | — |
+
+#### Rajasthan
+
+| Commodity | Markets | Groups | Quotes | Median ₹/q | P90 ₹/q | Median % | P90 % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Tomato | 2 | 0 | 0 | — | — | — | — |
+| Bajra(Pearl Millet/Cumbu) | 1 | 0 | 0 | — | — | — | — |
+| Bengal Gram(Gram)(Whole) | 1 | 0 | 0 | — | — | — | — |
+| Bhindi(Ladies Finger) | 1 | 0 | 0 | — | — | — | — |
+| Bitter gourd | 1 | 0 | 0 | — | — | — | — |
+| Black Gram(Urd Beans)(Whole) | 1 | 0 | 0 | — | — | — | — |
+| Cabbage | 1 | 0 | 0 | — | — | — | — |
+| Capsicum | 1 | 0 | 0 | — | — | — | — |
+| Cauliflower | 1 | 0 | 0 | — | — | — | — |
+| Coriander(Leaves) | 1 | 0 | 0 | — | — | — | — |
+| Garlic | 1 | 0 | 0 | — | — | — | — |
+| Ginger(Green) | 1 | 0 | 0 | — | — | — | — |
+| Green Chilli | 1 | 0 | 0 | — | — | — | — |
+| Green Gram(Moong)(Whole) | 1 | 0 | 0 | — | — | — | — |
+| Groundnut | 1 | 0 | 0 | — | — | — | — |
+
+### Largest same- or neighbouring-district gaps
+
+The table gives up to five distinct market pairs per state from the top 15 commodities, ranked by absolute modal gap. It uses shared district boundary segments in the Survey of India geometry, supplemented for newer districts using official maps and district sources. District adjacency is a geographic screen. Road distance, access and selling costs require verification. Generic labels such as `Other` and `I Sort` need lot-level checks. [District geometry](https://nwdp.nwic.gov.in/dataset/district-boundary/resource/8d9aa2e9-9806-4f26-a4ac-48ba21e9b96d) · [Madhya Pradesh district map](https://surveyofindia.gov.in/UserFiles/files/Madhya%20Pradesh.pdf) · [Tamil Nadu district map](https://surveyofindia.gov.in/UserFiles/files/TAMILNADU.pdf) · [Malerkotla district boundaries](https://malerkotla.nic.in/about-district/)
+
+| State | Commodity | Variety / grade | Lower market (district), ₹/q | Higher market (district), ₹/q | Gap ₹/q | Gap % |
+|---|---|---|---|---|---:|---:|
+| Tamil Nadu | Coriander(Leaves) | I Sort / Local | Ammapet(Uzhavar Sandhai ) (Salem), 1,700 | Paramathivelur(Uzhavar Sandhai ) (Namakkal), 10,500 | 8,800.00 | 517.6% |
+| Tamil Nadu | Coriander(Leaves) | I Sort / Local | Elampillai(Uzhavar Sandhai ) (Salem), 1,700 | Paramathivelur(Uzhavar Sandhai ) (Namakkal), 10,500 | 8,800.00 | 517.6% |
+| Tamil Nadu | Coriander(Leaves) | I Sort / Local | Hasthampatti(Uzhavar Sandhai ) (Salem), 1,700 | Paramathivelur(Uzhavar Sandhai ) (Namakkal), 10,500 | 8,800.00 | 517.6% |
+| Tamil Nadu | Coriander(Leaves) | I Sort / Local | Jalagandapuram(Uzhavar Sandhai ) (Salem), 1,700 | Paramathivelur(Uzhavar Sandhai ) (Namakkal), 10,500 | 8,800.00 | 517.6% |
+| Tamil Nadu | Coriander(Leaves) | I Sort / Local | Mecheri(Uzhavar Sandhai) (Salem), 1,750 | Paramathivelur(Uzhavar Sandhai ) (Namakkal), 10,500 | 8,750.00 | 500.0% |
+| Madhya Pradesh | Cotton | Without Ginned Cotton / FAQ | Petlawad APMC (Jhabua), 8,400 | Thandla APMC (Jhabua), 11,300 | 2,900.00 | 34.5% |
+| Madhya Pradesh | Cotton | Without Ginned Cotton / FAQ | Alirajpur APMC (Alirajpur), 8,600 | Thandla APMC (Jhabua), 11,300 | 2,700.00 | 31.4% |
+| Madhya Pradesh | Cotton | Without Ginned Cotton / FAQ | Dhamnod APMC (Dhar), 8,700 | Thandla APMC (Jhabua), 11,300 | 2,600.00 | 29.9% |
+| Madhya Pradesh | Cotton | Without Ginned Cotton / FAQ | Petlawad APMC (Jhabua), 8,400 | Sailana APMC (Ratlam), 11,000 | 2,600.00 | 31.0% |
+| Madhya Pradesh | Cotton | Without Ginned Cotton / Non-FAQ | Dhamnod APMC (Dhar), 9,001 | Sailana APMC (Ratlam), 11,600 | 2,599.00 | 28.9% |
+| Uttar Pradesh | Garlic | Other / FAQ | Agra APMC (Agra), 8,500 | Mathura APMC (Mathura), 12,000 | 3,500.00 | 41.2% |
+| Uttar Pradesh | Paddy(Common) | Other / FAQ | Shahabad(New Mandi) APMC (Hardoi), 2,009.62 | Chhibramau APMC (Kannauj), 4,500 | 2,490.38 | 123.9% |
+| Uttar Pradesh | Paddy(Common) | Other / FAQ | Auraiya APMC (Auraiya), 2,134.79 | Jalaun APMC (Jalaun), 4,600 | 2,465.21 | 115.5% |
+| Uttar Pradesh | Paddy(Common) | Other / FAQ | Auraiya APMC (Auraiya), 2,134.79 | Chhibramau APMC (Kannauj), 4,500 | 2,365.21 | 110.8% |
+| Uttar Pradesh | Paddy(Common) | Common / FAQ | Prayagraj APMC (Prayagraj), 2,278.58 | Karvi APMC (Chitrakoot), 4,610.55 | 2,331.97 | 102.3% |
+| Punjab | Raddish | Raddish / Grade A | Tanda Urmur APMC (Hoshiarpur), 1,200 | Kalanaur APMC (Gurdaspur), 1,700 | 500.00 | 41.7% |
+| Punjab | Carrot | Carrot / Grade A | Kalanaur APMC (Gurdaspur), 2,400 | Tanda Urmur APMC (Hoshiarpur), 2,800 | 400.00 | 16.7% |
+| Punjab | Paddy(Basmati) | 1121 / FAQ | Rayya(Sathiala) APMC (Amritsar), 4,015 | Rayya APMC (Amritsar), 4,050 | 35.00 | 0.9% |
+
+Punjab had three eligible local pairs. Haryana and Rajasthan had none. The Tamil Nadu leaders are direct-sale farmers' markets. Their large gaps warrant checks on units, lot comparability and local price setting. [Tamil Nadu Department of Agricultural Marketing](https://www.agrimark.tn.gov.in/index.php/Infra/us_details) · [Tamil Nadu Agriculture Budget 2026–27, item 68](https://tnhorticulture.tn.gov.in/tnhorticulture/site_assets/site-pdfs/budget_speech/Agri-BS-English-2026.pdf)
+
+### MVP coverage and source decision
+
+**Pilot in Punjab, Madhya Pradesh and Uttar Pradesh.** Keep all five crops that matched in Punjab on this date. Choose the other ten by the number of screened matching quotes across the three states, with alphabetical ties and raw crop commodities only. Compare quotes within each state's local market network. This 15-commodity basket contains **415 comparable quotes across 53 groups**. It supports 3 positive local pairs in Punjab, 450 in Madhya Pradesh and 197 in Uttar Pradesh on the observed day.
+
+| Commodity | Punjab quotes | Madhya Pradesh quotes | Uttar Pradesh quotes |
+|---|---:|---:|---:|
+| Paddy(Common) | 0 | 53 | 75 |
+| Wheat | 0 | 53 | 16 |
+| Maize | 0 | 59 | 3 |
+| Cotton | 0 | 31 | 0 |
+| Bajra(Pearl Millet/Cumbu) | 0 | 10 | 9 |
+| Potato | 2 | 0 | 17 |
+| Soyabean | 0 | 19 | 0 |
+| Paddy(Basmati) | 2 | 0 | 13 |
+| Onion | 2 | 0 | 10 |
+| Tomato | 0 | 0 | 12 |
+| Bengal Gram(Gram)(Whole) | 0 | 8 | 0 |
+| Mustard | 0 | 5 | 3 |
+| Ginger(Green) | 0 | 0 | 7 |
+| Raddish | 2 | 0 | 2 |
+| Carrot | 2 | 0 | 0 |
+| **Total** | **10** | **238** | **167** |
+
+Tamil Nadu leads in raw coverage, but **5,827 of 6,207 rows** come from **148 Uzhavar Sandhai markets**, which the state operates for farmers selling directly to consumers. The nine Tamil Nadu markets labelled `RM` contributed 380 rows and 369 matched quotes when profiled on their own. Their quotes were spread across many labels, with at most nine per commodity. With Punjab's five matched crops reserved and the same 15-crop rule, Punjab plus Madhya Pradesh and the Tamil Nadu `RM` markets yielded **303** quotes. Punjab plus Madhya Pradesh and Maharashtra yielded **308**. Madhya Pradesh and Uttar Pradesh supplied **405** of the recommended basket's 415 quotes. Punjab supplies the field-validation routes for the user's region, starting with radish and carrot at Kalanaur and Tanda Urmur. [Tamil Nadu Department of Agricultural Marketing](https://www.agrimark.tn.gov.in/index.php/Infra/us_details)
+
+**GO conditions.** Capture dated snapshots across weekdays and market closures, check that quotes arrive before typical departure and measure how often the same local pairs recur. Keep the last complete snapshot with its timestamp and treat a failed or partial fetch as a gap in freshness. Audit unusual units, market identity, sale channel and variety or grade with committees and sale slips. Automated destination or net-earnings advice remains **NO-GO** until those checks confirm attainable prices and the product has route costs, fees, load size and arrival constraints.
+
+To reproduce the profile offline:
+
+```sh
+python3 scripts/explore/profile.py data/snapshots/2026-11-29.json \
+  --geography data/snapshots/2026-11-29-district-adjacency.json
+```
