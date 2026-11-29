@@ -1,6 +1,6 @@
 # Web
 
-This directory contains the BUILD track B foundation. Follow the UX, JSON and accessibility contracts in [the plan](../docs/02-plan.md) and [design system](../docs/design-system.md).
+This directory contains the BUILD track B foundation and track D data, history and offline app. Follow the UX, JSON and accessibility contracts in [the plan](../docs/02-plan.md) and [design system](../docs/design-system.md).
 
 From this directory, use Node.js 20.19+ on the 20.x line or 22.12+ and run `npm ci` to install locked dependencies.
 
@@ -11,7 +11,18 @@ From this directory, use Node.js 20.19+ on the 20.x line or 22.12+ and run `npm 
 | `npm run lint` | Checks source with ESLint |
 | `npm run typecheck` | Checks strict TypeScript |
 | `npm run build` | Type-checks and writes the Pages bundle to `dist/` |
+| `npm exec vite preview` | Previews the built PWA locally at `/mandi-pulse/` |
 
-The UI uses `fixtures/nov-29.ts`, a dated v1 sample with explicitly illustrative routes, costs, GPS boundaries and additional quotes. Live publisher integration, install and offline reload are later slices. Cache a complete bundle for the selected district and crop when adding the service worker. Recompute quote freshness against IST on resume. Keep GPS on-device and label every distance origin. Test degraded states with offline fixtures.
+Generate the local v1 bundle from the repo root. This uses the recorded snapshot clock and requires no API key.
 
-The bundled Inter and Noto Sans Devanagari WOFF2 subsets are derived from the pinned Fontsource packages. To regenerate them after a font update, run `python3 scripts/subset-fonts.py` with FontTools and Brotli in a Python environment. The original licenses ship with the build.
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m pipeline run --date 2026-11-29 \
+  --offline data/snapshots/2026-11-29.json \
+  --archive-dir /tmp/mandi-pulse-track-d-archive --output-dir web/public
+```
+
+The publisher writes `web/public/data/v1/`. Keep the archive outside the public tree. The dev copy is ignored and the typed fixture is used only in tests. Serve the production publisher output at `data/v1/` under the app base. If regenerating the local example after a newer local capture, use a fresh archive and clear the generated public copy to avoid retaining the newer pointer.
+
+The first visit opens the Hoshiarpur radish example. It uses the published exact-lot quotes, with explicitly illustrative trip inputs when the pilot crop-serving registry is unverified. A dated comparison can be reopened offline with editable costs after the production shell and selected release finish downloading. Warm a mandi history page online before reopening that history offline. The service worker is registered only in production builds. Public health is available at `#/health` before onboarding. Keep GPS on-device, label each distance origin and recompute freshness against IST on resume.
+
+The Inter and Noto Sans Devanagari WOFF2 subsets come from the pinned Fontsource packages. The Hindi view loads the narrower Inter numeral subset and uses system Latin for other characters. Regenerate the fonts with `python3 scripts/subset-fonts.py` in a Python environment with FontTools and Brotli. The original licenses ship with the build.

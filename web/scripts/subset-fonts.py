@@ -40,6 +40,10 @@ make_subset(
     [*range(0x20, 0x7F), 0x00A0, 0x00B7, 0x00D7, 0x2013, 0x2014, 0x2018, 0x2019, 0x2026, 0x2212],
 )
 make_subset(
+    "inter", "latin", "Mandi Pulse Inter Numerals", "inter-numerals.woff2",
+    [*range(0x002B, 0x002F), *range(0x0030, 0x003A), 0x2212],
+)
+make_subset(
     "inter", "latin-ext", "Mandi Pulse Inter", "inter-rupee.woff2", [0x20B9],
 )
 make_subset(

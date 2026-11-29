@@ -1,0 +1,136 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { release } from '../../fixtures/nov-29'
+import { loadBundle, loadHealth, reconcileHealth } from './published'
+import type { HealthReport } from './contracts'
+import { InvalidBundle } from './validate'
+
+const selection = { districtId: 'hoshiarpur', cropId: 'radish' }
+const prefix = 'data/v1/'
+const latest = prefix + 'latest.json'
+const { manifest, catalogue, boundaries, rules, markets, routes, quotes } = release
+const active = manifest.basePath
+const quotePath = `${active}quotes/pb/radish.json`
+const complete = {
+  schemaVersion: 1, releaseId: manifest.releaseId, qualityReleaseId: manifest.releaseId, coverageReleaseId: manifest.releaseId,
+  status: 'ok', attemptedAt: manifest.fetchedAt, sourceUpdatedAt: null, targetDate: manifest.arrivalDate, reason: null,
+  receivedRows: 10, expectedRows: 10, nextAttemptAt: '2026-11-30T01:45:00Z',
+  lastComplete: { releaseId: manifest.releaseId, arrivalDate: manifest.arrivalDate, fetchedAt: manifest.fetchedAt },
+  quality: { raw: 10, screened: 9, excluded: 1, reasons: { modal_below_100: 1 } },
+  coverage: [{ stateId: 'pb', cropId: 'radish', markets: 2, groups: 1, matchedQuotes: 2, positiveLocalPairs: 1 }],
+  missingDates: ['2026-11-28'],
+} satisfies HealthReport & { releaseId: string; qualityReleaseId: string; coverageReleaseId: string }
+
+function stableReport({ releaseId, ...report }: HealthReport & { releaseId: string; qualityReleaseId: string; coverageReleaseId: string }) {
+  void releaseId
+  return report
+}
+
+let files: Map<string, unknown>
+let stored: Map<string, Response>
+let offline: boolean
+const fetchFile = vi.fn(async (url: string) => {
+  if (offline) throw new TypeError('Network unavailable')
+  const path = new URL(url).pathname.replace(/^\/mandi-pulse\//, '')
+  return files.has(path) ? Response.json(files.get(path)) : new Response(null, { status: 404 })
+})
+
+beforeEach(() => {
+  vi.stubEnv('BASE_URL', '/mandi-pulse/')
+  offline = false
+  stored = new Map()
+  files = new Map<string, unknown>([
+    [latest, manifest], [manifest.cataloguePath, catalogue], [active + catalogue.boundaryPath, boundaries],
+    [active + catalogue.rulesPath, rules], [active + 'markets/pb.json', markets.pb],
+    [active + 'routes/hoshiarpur.json', routes.hoshiarpur], [quotePath, quotes[0]],
+    [active + 'health.json', complete], [prefix + 'health.json', stableReport(complete)],
+  ])
+  fetchFile.mockClear()
+  vi.stubGlobal('fetch', fetchFile)
+  vi.stubGlobal('caches', { open: async () => ({
+    match: async (key: string) => stored.get(key)?.clone(),
+    put: async (key: string, value: Response) => { stored.set(key, value.clone()) },
+  }) })
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  vi.stubGlobal('fetch', () => { throw new Error('Network access is disabled in unit tests') })
+})
+
+describe('published v1 bundle', () => {
+  it('loads a coherent selected bundle from the app base and revalidates the pointer', async () => {
+    const { release, saved } = await loadBundle(selection)
+    expect(release.quotes).toEqual([quotes[0]])
+    expect(release.manifest).toEqual(manifest)
+    expect(saved).toBe(false)
+    expect(fetchFile.mock.calls[0]?.[0]).toMatch(/\/mandi-pulse\/data\/v1\/latest\.json$/)
+  })
+
+  it.each([
+    ['unsupported schema', { ...manifest, schemaVersion: 2 }],
+    ['invalid day', { ...manifest, arrivalDate: '2026-11-31' }],
+    ['unexpected path', { ...manifest, cataloguePath: '/elsewhere/catalogue.json' }],
+  ])('rejects a manifest with %s', async (_, pointer) => {
+    files.set(latest, pointer)
+    await expect(loadBundle(selection)).rejects.toBeInstanceOf(InvalidBundle)
+    expect(fetchFile).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [quotePath, { ...quotes[0], releaseId: 'newer' }],
+    [quotePath, { ...quotes[0], cropId: 'carrot' }],
+    [quotePath, { ...quotes[0], arrivalDate: '2026-11-28' }],
+    [quotePath, { ...quotes[0], quotes: [{ ...quotes[0]!.quotes[0], modal: '1200' }] }],
+    [quotePath, { ...quotes[0], quotes: [{ ...quotes[0]!.quotes[0], marketId: 'unknown' }] }],
+    [active + 'routes/hoshiarpur.json', { ...routes.hoshiarpur, releaseId: 'different' }],
+    [manifest.cataloguePath, { ...catalogue, releaseId: 'different' }],
+  ])('rejects malformed or mismatched shard at %s', async (path, data) => {
+    files.set(path, data)
+    await expect(loadBundle(selection)).rejects.toBeInstanceOf(InvalidBundle)
+    expect(stored.size).toBe(0)
+  })
+
+  it('keeps the whole validated release through a mixed online publish and cold offline reload', async () => {
+    await loadBundle(selection)
+    files.set(quotePath, { ...quotes[0], releaseId: 'newer', quotes: [] })
+    expect(await loadBundle(selection)).toMatchObject({ saved: true, invalid: true, release: { manifest, quotes: [quotes[0]] } })
+    offline = true
+    expect(await loadBundle(selection)).toMatchObject({ saved: true, release: { manifest, quotes: [quotes[0]] } })
+    await expect(loadBundle({ ...selection, cropId: 'carrot' })).rejects.toThrow('Network unavailable')
+  })
+})
+
+describe('published health', () => {
+  it('preserves the current release details and overlays only the independently newer attempt', async () => {
+    const other = 'other-release'
+    const newer = {
+      ...complete, releaseId: other, qualityReleaseId: other, coverageReleaseId: other,
+      lastComplete: { ...complete.lastComplete, releaseId: other },
+      status: 'partial' as const, reason: 'short_tail', receivedRows: 7,
+      targetDate: '2026-11-30', attemptedAt: '2026-11-30T01:46:00Z',
+      quality: { raw: 20, screened: 16, excluded: 4, reasons: {} },
+    }
+    files.set(prefix + 'health.json', stableReport(newer))
+    const { report } = await loadHealth()
+    expect(report).toMatchObject({
+      status: 'partial', receivedRows: 7, lastComplete: complete.lastComplete, quality: complete.quality,
+      missingDates: ['2026-11-28', '2026-11-30'],
+    })
+    offline = true
+    expect(await loadHealth()).toMatchObject({ report, saved: true })
+  })
+
+  it('ignores attempt fields from an older mismatched report', () => {
+    expect(reconcileHealth(manifest, complete, {
+      ...complete, targetDate: '2026-11-28', status: 'failed', lastComplete: null,
+    })).toEqual(complete)
+  })
+
+  it('shows valid first-run attempt health without a pointer', async () => {
+    files.delete(latest)
+    files.set(prefix + 'health.json', { ...complete, status: 'empty', lastComplete: null, quality: null, coverage: [] })
+    expect(await loadHealth()).toMatchObject({ manifest: null, report: { status: 'empty', lastComplete: null } })
+  })
+})

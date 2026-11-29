@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Carrot, LocateFixed, MapPin, Search, Sprout, Wheat } from 'lucide-react'
-import type { FixtureRelease, Language } from '../lib/contracts'
+import type { ReleaseBundle, Language } from '../lib/contracts'
 import type { Settings } from '../lib/settings'
 import { resolveDistrict } from '../lib/market-data'
 import type { Messages } from '../i18n/en'
 
 interface Props {
-  release: FixtureRelease | null
+  release: ReleaseBundle | null
   settings: Settings
   update: (patch: Partial<Settings>) => void
   t: Messages

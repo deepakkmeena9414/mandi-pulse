@@ -28,7 +28,7 @@ export interface Vehicle {
   id: string
   names: Names
   ratePerVehicleKm: number | null
-  source: string
+  source: string | null
   asOf: string | null
 }
 
@@ -44,10 +44,10 @@ export interface Catalogue extends ReleaseShard {
 export interface Market {
   id: string
   sourceTuple: readonly [state: string, district: string, market: string]
-  displayDistrictId: string
+  displayDistrictId: string | null
   names: Names
   cropIds: readonly string[]
-  channel: string
+  channel: string | null
   gate: Coordinates | null
   verifiedOn: string | null
   feePct: number | null
@@ -116,7 +116,7 @@ export interface Rules extends ReleaseShard {
   minDaysPerWeek: number
 }
 
-export interface FixtureRelease {
+export interface ReleaseBundle {
   manifest: Manifest
   catalogue: Catalogue
   boundaries: Boundaries
@@ -124,4 +124,46 @@ export interface FixtureRelease {
   markets: Readonly<Record<string, MarketShard>>
   routes: Readonly<Record<string, RouteShard>>
   quotes: readonly QuoteShard[]
+}
+
+export interface HistoryDay {
+  date: string
+  min: number | null
+  modal: number | null
+  max: number | null
+}
+
+export interface HistoryShard extends ReleaseShard {
+  marketId: string
+  stateId: string
+  cropId: string
+  throughDate: string
+  series: readonly (Lot & { days: readonly HistoryDay[] })[]
+}
+
+export interface Capture {
+  releaseId: string
+  arrivalDate: string
+  fetchedAt: string
+}
+
+export interface Attempt {
+  attemptedAt: string
+  targetDate: string
+  status: 'ok' | 'empty' | 'partial' | 'failed'
+  reason: string | null
+  expectedRows: number | null
+  receivedRows: number | null
+  sourceUpdatedAt: string | null
+  nextAttemptAt: string
+}
+
+export interface HealthReport extends Attempt {
+  schemaVersion: 1
+  lastComplete: Capture | null
+  quality: { raw: number; screened: number; excluded: number; reasons: Record<string, number> } | null
+  coverage: readonly {
+    stateId: string; cropId: string; markets: number; groups: number; matchedQuotes: number; positiveLocalPairs: number
+  }[]
+  missingDates: readonly string[]
 }

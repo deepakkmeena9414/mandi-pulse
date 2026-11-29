@@ -7,13 +7,14 @@ import { release } from '../fixtures/nov-29'
 import { App } from './App'
 import { en } from './i18n/en'
 import { hi } from './i18n/hi'
-import { loadFixture } from './lib/market-data'
+import { loadBundle, loadHealth } from './lib/published'
 import { loadSettings, saveSettings } from './lib/settings'
 import type { Settings } from './lib/settings'
 
-vi.mock('./lib/market-data', async (importOriginal) => ({
-  ...await importOriginal<typeof import('./lib/market-data')>(),
-  loadFixture: vi.fn(),
+vi.mock('./lib/published', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./lib/published')>(),
+  loadBundle: vi.fn(),
+  loadHealth: vi.fn(),
 }))
 
 let root: Root
@@ -52,8 +53,8 @@ async function openDistrictStep() {
   expect(find('button', en.finding)).toBeTruthy()
 }
 
-function completeGps(longitude: number, accuracy: number) {
-  act(() => returnPosition({
+async function completeGps(longitude: number, accuracy: number) {
+  await act(async () => returnPosition({
     coords: { longitude, latitude: 31.53, accuracy, altitude: null, altitudeAccuracy: null, heading: null, speed: null },
     timestamp: Date.now(),
   } as GeolocationPosition))
@@ -74,10 +75,12 @@ beforeEach(() => {
     configurable: true,
     value(this: HTMLDialogElement) { this.open = true },
   })
-  vi.mocked(loadFixture).mockResolvedValue(release)
+  vi.mocked(loadBundle).mockResolvedValue({ release, saved: false })
+  vi.mocked(loadHealth).mockRejectedValue(new Error('No report in this fixture'))
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-11-29T12:30:00Z'))
   localStorage.clear()
+  history.replaceState(null, '', '/')
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -108,7 +111,7 @@ describe('review regressions', () => {
     await openDistrictStep()
     click(find<HTMLButtonElement>('button', en.theme))
     click(find<HTMLButtonElement>('button', `${en.language} · ${en.hindi}`))
-    completeGps(75.91, 30)
+    await completeGps(75.91, 30)
     expect(loadSettings()).toMatchObject({ ...hoshiarpur, language: 'hi', theme: 'dark' })
     expect(find('h1').textContent).toContain(hi.today)
     expect(document.documentElement.dataset.theme).toBe('dark')
@@ -116,7 +119,7 @@ describe('review regressions', () => {
 
   it('keeps the district picker open when a 5 km GPS fix crosses Hoshiarpur’s western boundary', async () => {
     await openDistrictStep()
-    completeGps(75.701, 5000)
+    await completeGps(75.701, 5000)
     expect(loadSettings().districtId).toBeNull()
     expect(find('h1').textContent).toBe(en.chooseDistrict)
     expect(find('[role="status"]', en.locationFallback)).toBeTruthy()
@@ -127,7 +130,8 @@ describe('review regressions', () => {
 
   it('labels the effective 12 km Kalanaur override as farmer-entered in the breakdown and editor', async () => {
     await openApp(hoshiarpur)
-    click(find<HTMLButtonElement>('button', en.edit))
+    await act(async () => find<HTMLButtonElement>('button', en.edit).click())
+    await act(async () => { await import('./components/TripEditor') })
     click(find<HTMLElement>('summary', en.perMandi))
     changeInput('km-pb-kalanaur', '12')
 
@@ -156,7 +160,8 @@ describe('review regressions', () => {
 
   it('identifies the collapsed 101% Kalanaur fee and reopens its section with focus on the field', async () => {
     await openApp(hoshiarpur)
-    click(find<HTMLButtonElement>('button', en.edit))
+    await act(async () => find<HTMLButtonElement>('button', en.edit).click())
+    await act(async () => { await import('./components/TripEditor') })
     const summary = find<HTMLElement>('summary', en.perMandi)
     click(summary)
     changeInput('fee-pb-kalanaur', '101')
@@ -178,13 +183,63 @@ describe('review regressions', () => {
   it.each([
     ['en', en],
     ['hi', hi],
-  ] as const)('uses a plain offline notice when the fixture chunk fails to load (%s)', async (language, t) => {
-    vi.mocked(loadFixture).mockRejectedValue(new Error('Offline chunk unavailable'))
+  ] as const)('uses a plain offline notice when the published data fails to load (%s)', async (language, t) => {
+    vi.mocked(loadBundle).mockRejectedValue(new Error('Offline data unavailable'))
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     await openApp({ ...hoshiarpur, language })
     expect(find('[role="alert"] h1').textContent).toBe(t.error)
     expect(find('[role="alert"] p').textContent).toBe(t.errorOfflineBody)
     expect(find<HTMLButtonElement>('[role="alert"] button', t.retry)).toBeTruthy()
     expect(find('.banners .notice').textContent).toBe(language === 'en' ? 'Offline' : 'ऑफ़लाइन')
+  })
+})
+
+describe('answer-first Today', () => {
+  const publishedDistrict = { districtId: 'pb-hoshiarpur' }
+  const selectedIds = ['pb-tanda-urmur', 'pb-kalanaur']
+
+  beforeEach(() => {
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false,
+      release: {
+        ...release,
+        catalogue: {
+          ...release.catalogue,
+          districts: release.catalogue.districts.map((district) => ({
+            ...district, id: `pb-${district.id}`, neighbourIds: district.neighbourIds.map((id) => `pb-${id}`), anchor: null,
+          })),
+          vehicles: [{ ...release.catalogue.vehicles[0]!, id: 'tractor-trolley', ratePerVehicleKm: null }],
+        },
+        markets: { pb: { ...release.markets.pb!, markets: release.markets.pb!.markets.filter(({ id }) => selectedIds.includes(id))
+          .map((market) => ({ ...market, channel: null, cropIds: [], feePct: null, feeSource: null, displayDistrictId: `pb-${market.displayDistrictId}` })) } },
+        routes: {},
+        quotes: [{ ...release.quotes[0]!, quotes: release.quotes[0]!.quotes.filter(({ marketId }) => selectedIds.includes(marketId)) }],
+      },
+    })
+  })
+
+  it('opens to the ₹9,200 estimate on first visit with no saved or confirmed lot', async () => {
+    await act(async () => root.render(<StrictMode><App /></StrictMode>))
+    expect(loadBundle).toHaveBeenCalledWith({ ...publishedDistrict, cropId: 'radish' })
+    expect(find('.hero h2').textContent).toContain('Kalanaur')
+    expect(find('.answer-gain').textContent).toBe('+₹9,200 this trip')
+    expect(find('.hero').textContent).toContain('₹1,640')
+    expect(find('.hero .baseline').textContent).toContain('Tanda Urmur')
+    expect(find('.context-strip').textContent).toBe('Today’s quotes · 29 Nov')
+    expect(host.querySelectorAll('.date-link')).toHaveLength(1)
+    const lot = find<HTMLDetailsElement>('.lot-panel')
+    expect(lot.open).toBe(false)
+    expect(lot.querySelector('summary')?.textContent).toContain('Your lot: Radish · Grade A')
+    expect(find('.hero').compareDocumentPosition(lot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(loadSettings().lot).toBeNull()
+  })
+
+  it('keeps saved estimates editable when the date rolls over, without highlighting a winner', async () => {
+    vi.setSystemTime(new Date('2026-11-29T18:31:00Z'))
+    await openApp(publishedDistrict)
+    expect(find('.context-strip').textContent).toBe('Last quote · 29 Nov')
+    expect(find('.hero').getAttribute('data-winner')).toBe('false')
+    expect(find('.rank-list').textContent).toContain('+₹9,200')
+    expect(find('button', en.edit)).toBeTruthy()
   })
 })
