@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import sys
+from contextlib import ExitStack
 from datetime import date
 from pathlib import Path
 
@@ -24,14 +25,16 @@ def run(target: date, offline: Path | None, archive_path: Path, site: Path) -> d
     if archive_path.resolve().is_relative_to(site.resolve()):
         raise ValueError("Archive directory must be outside the public output directory")
     config = Coverage(ROOT)
-    archive_path.mkdir(parents=True, exist_ok=True)
-    archive = Archive(archive_path)
-    # One lock spans collect, archive, release and mutable health for scheduled invocations.
-    with (archive_path / ".run.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        attempted_at = utc_now()
-        capture = None
+    attempted_at = utc_now()
+    capture = None
+    with ExitStack() as stack:
         try:
+            archive_path.mkdir(parents=True, exist_ok=True)
+            archive = Archive(archive_path)
+            # Hold the lock through failure reporting when it can be acquired.
+            lock = stack.enter_context((archive_path / ".run.lock").open("a"))
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            attempted_at = utc_now()
             if offline is not None:
                 capture = read_capture(offline, target)
                 attempted_at = capture.fetched_at

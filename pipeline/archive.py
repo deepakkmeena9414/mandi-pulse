@@ -12,7 +12,7 @@ from .collect import Capture
 from .coverage import Coverage
 from .screen import Quote, Screened, screen
 
-SCREEN_VERSION = 1
+SCREEN_VERSION = 2
 
 
 def atomic_write(path: Path, data: bytes) -> None:

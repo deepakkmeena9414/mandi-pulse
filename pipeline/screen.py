@@ -13,6 +13,8 @@ from .coverage import Coverage
 
 KEY_FIELDS = ("state", "district", "market", "commodity", "variety", "grade", "arrival_date")
 PRICE_FIELDS = ("min_price", "modal_price", "max_price")
+# At this binary64 rounding boundary, JSON.parse returns infinity.
+BROWSER_OVERFLOW = 2**1024 - 2**970
 
 
 @dataclass(frozen=True)
@@ -45,9 +47,10 @@ def _price(value) -> int | Decimal:
     if isinstance(value, str) and value.strip():
         # Retain the raw string in the archive. Only accept plain decimal syntax.
         if fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value):
-            return Decimal(value)
+            value = Decimal(value)
     if type(value) is int or isinstance(value, Decimal) and value.is_finite():
-        return value
+        if -BROWSER_OVERFLOW < value < BROWSER_OVERFLOW:
+            return value
     raise ValueError("Invalid price")
 
 

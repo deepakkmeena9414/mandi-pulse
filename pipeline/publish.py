@@ -8,7 +8,7 @@ from itertools import combinations
 from pathlib import Path
 
 from .archive import Archive, Receipt, write_json
-from .codec import digest, encode, parse_iso_date, read_json, timestamp
+from .codec import digest, encode, parse_iso_date, parse_timestamp, read_json, timestamp
 from .collect import CaptureError
 from .coverage import Coverage
 from .screen import Quote, Screened
@@ -130,6 +130,53 @@ def _attempt_health(attempted_at: datetime, target: date, status: str, reason: s
     }
 
 
+def _read_optional(path: Path) -> dict | None:
+    try:
+        return read_json(path)
+    except FileNotFoundError:
+        return None
+
+
+def _attempt_order(health: dict) -> tuple[date, datetime]:
+    return parse_iso_date(health["targetDate"]), parse_timestamp(health["attemptedAt"])
+
+
+def _attempt_gaps(missing_dates: list[str], arrival: str, target: date) -> list[str]:
+    if target <= parse_iso_date(arrival):
+        return missing_dates
+    return [day for day in _history_days(target) if day > arrival or day in missing_dates]
+
+
+def _resolve_health(site: Path, manifest: dict | None) -> dict | None:
+    health = _read_optional(site / "data/v1/health.json")
+    last = health["lastComplete"] if health else None
+    if manifest is None:
+        return health if last is None else None
+    if last and last["releaseId"] == manifest["releaseId"]:
+        return health
+    complete = read_json(site / manifest["basePath"] / "health.json")
+    return _preserve_newer_attempt(complete, health)
+
+
+def _preserve_newer_attempt(health: dict, previous: dict | None) -> dict:
+    if previous is None or _attempt_order(previous) <= _attempt_order(health):
+        return health
+    target = parse_iso_date(previous["targetDate"])
+    return {
+        **health,
+        **{field: previous[field] for field in (
+            "attemptedAt", "targetDate", "status", "reason", "expectedRows",
+            "receivedRows", "sourceUpdatedAt", "nextAttemptAt",
+        )},
+        "missingDates": _attempt_gaps(health["missingDates"], health["lastComplete"]["arrivalDate"], target),
+    }
+
+
+def read_health(site: Path) -> dict | None:
+    """Resolve public attempt health against the active manifest."""
+    return _resolve_health(site, _read_optional(site / "data/v1/latest.json"))
+
+
 def _install_release(directory: Path, release_id: str, shards: dict) -> None:
     if directory.exists():
         return
@@ -187,9 +234,19 @@ def publish(archive: Archive, site: Path, config: Coverage, attempted_at: dateti
         **report,
     }
     stable = site / "data/v1"
-    # Commit the pointer last. If it fails, run() rebuilds attempt health from the old pointer.
-    write_json(stable / "health.json", health)
-    write_json(stable / "latest.json", manifest)
+    latest_path = stable / "latest.json"
+    prior_manifest = _read_optional(latest_path)
+    health = _preserve_newer_attempt(health, _resolve_health(site, prior_manifest))
+    write_json(latest_path, manifest)
+    # After the pointer commits, the release's own health is available if this write is interrupted.
+    try:
+        write_json(stable / "health.json", health)
+    except OSError:
+        if prior_manifest is None:
+            latest_path.unlink()
+        else:
+            write_json(latest_path, prior_manifest)
+        raise
     return manifest
 
 
@@ -200,19 +257,14 @@ def record_failure(site: Path, config: Coverage, attempted_at: datetime,
         "lastComplete": None, "quality": None, "coverage": [],
         "qualityReleaseId": None, "coverageReleaseId": None, "missingDates": _history_days(target),
     }
-    try:
-        manifest = read_json(stable / "latest.json")
-    except FileNotFoundError:
-        pass
-    else:
+    manifest = _read_optional(stable / "latest.json")
+    previous = _resolve_health(site, manifest)
+    if previous and _attempt_order(previous) > (target, attempted_at):
+        return
+    if manifest is not None:
         complete = read_json(site / manifest["basePath"] / "health.json")
         report = {field: complete[field] for field in report}
-        arrival = parse_iso_date(manifest["arrivalDate"])
-        if target > arrival:
-            window = _history_days(target)
-            report["missingDates"] = [
-                day for day in window if day > manifest["arrivalDate"] or day in complete["missingDates"]
-            ]
+        report["missingDates"] = _attempt_gaps(complete["missingDates"], manifest["arrivalDate"], target)
     health = {
         **_attempt_health(attempted_at, target, error.status, str(error), error.expected,
                           error.received, timestamp(error.updated) if error.updated else None, config),

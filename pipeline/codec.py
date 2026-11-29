@@ -27,7 +27,8 @@ def _encode(value):
     if isinstance(value, Decimal):
         if not value.is_finite():
             raise ValueError("Non-finite JSON number")
-        yield str(value)
+        number = str(value)
+        yield "-0e0" if number == "-0" else number
     elif isinstance(value, dict):
         yield "{"
         for index, key in enumerate(sorted(value)):

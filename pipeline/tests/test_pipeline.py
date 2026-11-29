@@ -1,5 +1,6 @@
 import gzip
 import io
+import math
 import os
 import socket
 import tempfile
@@ -13,7 +14,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
-from pipeline import archive, collect
+from pipeline import archive, collect, publish
 from pipeline.__main__ import main, run
 from pipeline.codec import IST, ROOT, decode, encode, read_json
 from pipeline.collect import CaptureError, collect_pages, read_capture
@@ -23,9 +24,11 @@ from pipeline.screen import screen
 FIXTURES = ROOT / "data/fixtures"
 DAY = date(2026, 11, 29)
 FETCHED = datetime(2026, 11, 29, 15, 30, 38, tzinfo=timezone.utc)
+TEST_TMP = ROOT / "pipeline/.tmp"
 
 
 def setUpModule():
+    TEST_TMP.mkdir(exist_ok=True)
     # Every network path, including accidental DNS or direct socket use, fails offline.
     for attribute in ("socket", "create_connection", "getaddrinfo", "gethostbyname",
                       "gethostbyname_ex", "gethostbyaddr", "getnameinfo"):
@@ -141,7 +144,7 @@ class CollectionTests(unittest.TestCase):
                 collect_pages(DAY, pages)
 
     def test_key_env_precedes_dotenv(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=TEST_TMP) as directory:
             root = Path(directory)
             (root / ".env").write_text('export DATA_GOV_IN_API_KEY="fixture-local"\n')
             with patch.dict(os.environ, {}, clear=True):
@@ -162,7 +165,7 @@ class CoverageAndScreeningTests(unittest.TestCase):
         self.assertEqual(self.config.defaults["minimumAlertGainInrPerTrip"], 1000)
 
     def test_coverage_change_and_dangling_reference(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=TEST_TMP) as directory:
             root = Path(directory)
             config = read_json(ROOT / "config/coverage.json")
             geography = root / config["geographySource"]
@@ -222,7 +225,7 @@ class CoverageAndScreeningTests(unittest.TestCase):
 
 class PublishTests(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
+        folder = tempfile.TemporaryDirectory(dir=TEST_TMP)
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.archive = self.root / "archive"
@@ -298,6 +301,153 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(health["missingDates"][-1], "2026-11-30")
         self.assertNotIn("2026-11-29", health["missingDates"])
         self.assertEqual(health["lastComplete"]["releaseId"], complete["releaseId"])
+
+    def test_historical_replay_preserves_newer_empty_attempt_and_gap(self):
+        self.publish()
+        pointer = (self.stable / "latest.json").read_bytes()
+        with self.assertRaisesRegex(CaptureError, "no_rows"):
+            self.publish("empty-capture", target=date(2026, 11, 30))
+        failed = read_json(self.stable / "health.json")
+        self.assertEqual((failed["targetDate"], failed["status"]), ("2026-11-30", "empty"))
+        self.assertIn("2026-11-30", failed["missingDates"])
+
+        self.publish()
+
+        self.assertEqual((self.stable / "latest.json").read_bytes(), pointer)
+        self.assertEqual(read_json(self.stable / "health.json"), failed)
+
+    def test_keyboard_interrupt_before_pointer_commit_preserves_public_health(self):
+        previous = self.publish()
+        pointer = (self.stable / "latest.json").read_bytes()
+        prior_health = read_json(self.stable / "health.json")
+
+        def interrupted(path, value):
+            if path == self.stable / "latest.json":
+                raise KeyboardInterrupt
+            archive.write_json(path, value)
+
+        with patch("pipeline.publish.write_json", side_effect=interrupted):
+            with self.assertRaises(KeyboardInterrupt):
+                self.publish("screening-adversarial")
+
+        self.assertEqual((self.stable / "latest.json").read_bytes(), pointer)
+        health = read_json(self.stable / "health.json")
+        self.assertEqual(health["lastComplete"]["releaseId"], previous["releaseId"])
+        self.assertEqual(health, prior_health)
+
+    def test_keyboard_interrupt_after_pointer_commit_resolves_active_release_health(self):
+        previous = self.publish()
+
+        def interrupted(path, value):
+            if path == self.stable / "health.json":
+                raise KeyboardInterrupt
+            archive.write_json(path, value)
+
+        with patch("pipeline.publish.write_json", side_effect=interrupted):
+            with self.assertRaises(KeyboardInterrupt):
+                self.publish("screening-adversarial")
+
+        manifest = read_json(self.stable / "latest.json")
+        self.assertNotEqual(manifest["releaseId"], previous["releaseId"])
+        self.assertEqual(read_json(self.stable / "health.json")["lastComplete"]["releaseId"],
+                         previous["releaseId"])
+        self.assertEqual(publish.read_health(self.site),
+                         read_json(self.site / manifest["basePath"] / "health.json"))
+
+    def test_health_write_failure_restores_previous_pointer(self):
+        previous = self.publish()
+
+        def interrupted(path, value):
+            if path == self.stable / "health.json" and value["status"] == "ok":
+                raise OSError("Synthetic health write failure")
+            archive.write_json(path, value)
+
+        with patch("pipeline.publish.write_json", side_effect=interrupted):
+            with self.assertRaisesRegex(CaptureError, "archive_or_publish_failed"):
+                self.publish("screening-adversarial")
+
+        self.assertEqual(read_json(self.stable / "latest.json"), previous)
+        health = publish.read_health(self.site)
+        self.assertEqual((health["status"], health["lastComplete"]["releaseId"]),
+                         ("failed", previous["releaseId"]))
+
+    def test_historical_correction_refreshes_release_without_hiding_newer_failure(self):
+        previous = self.publish()
+        with self.assertRaisesRegex(CaptureError, "no_rows"):
+            self.publish("empty-capture", target=date(2026, 11, 30))
+
+        corrected = self.publish("screening-adversarial")
+
+        self.assertNotEqual(corrected["releaseId"], previous["releaseId"])
+        health = publish.read_health(self.site)
+        self.assertEqual((health["targetDate"], health["status"]), ("2026-11-30", "empty"))
+        self.assertEqual(health["missingDates"][-1], "2026-11-30")
+        self.assertEqual(health["lastComplete"]["releaseId"], corrected["releaseId"])
+        self.assertEqual(health["qualityReleaseId"], corrected["releaseId"])
+
+    def test_signed_zero_minimum_round_trips_in_raw_archive(self):
+        original = fixture("punjab-markets").read_bytes()
+        path = self.root / "signed-zero.json"
+        path.write_bytes(original.replace(b'"min_price": 400', b'"min_price": -0e0', 1))
+        minimum = read_json(path)["records"][0]["min_price"]
+        self.assertIsInstance(minimum, Decimal)
+        self.assertTrue(minimum.is_zero() and minimum.is_signed())
+
+        manifest = run(DAY, path, self.archive, self.site)
+
+        raw = self.archive / DAY.isoformat() / f"{manifest['captureSha256']}.json.gz"
+        archived = decode(gzip.decompress(raw.read_bytes()))[0]["min_price"]
+        self.assertIsInstance(archived, Decimal)
+        self.assertEqual(archived.as_tuple(), minimum.as_tuple())
+        public = self.site / manifest["basePath"] / "quotes/pb/potato.json"
+        quote = next(row for row in read_json(public)["quotes"] if row["marketId"] == "pb-ahmedgarh")
+        self.assertEqual(quote["min"], 0)
+
+    def test_cli_reports_regular_file_archive_as_failed_attempt(self):
+        previous = self.publish()
+        pointer = (self.stable / "latest.json").read_bytes()
+        invalid_archive = self.root / "not-a-directory"
+        invalid_archive.touch()
+        argv = ["pipeline", "run", "--date", DAY.isoformat(), "--offline", str(fixture("punjab-markets")),
+                "--archive-dir", str(invalid_archive), "--output-dir", str(self.site)]
+
+        with patch("sys.argv", argv), patch("sys.stderr", new_callable=io.StringIO):
+            self.assertEqual(main(), 1)
+
+        self.assertEqual((self.stable / "latest.json").read_bytes(), pointer)
+        health = read_json(self.stable / "health.json")
+        self.assertEqual((health["status"], health["reason"]), ("failed", "archive_or_publish_failed"))
+        self.assertEqual(health["lastComplete"]["releaseId"], previous["releaseId"])
+
+    def test_archive_lock_failure_reports_failed_attempt(self):
+        previous = self.publish()
+        with patch("pipeline.__main__.fcntl.flock", side_effect=OSError):
+            with self.assertRaisesRegex(CaptureError, "archive_or_publish_failed"):
+                self.publish()
+
+        self.assertEqual(read_json(self.stable / "latest.json"), previous)
+        health = publish.read_health(self.site)
+        self.assertEqual(health["status"], "failed")
+        self.assertEqual(health["lastComplete"]["releaseId"], previous["releaseId"])
+
+    def test_browser_number_overflow_is_quarantined_but_archived(self):
+        capture = read_json(fixture("punjab-markets"))
+        row = capture["records"][0]
+        row["modal_price"] = row["max_price"] = "1e309"
+        path = self.root / "overflow.json"
+        path.write_bytes(encode(capture))
+
+        manifest = run(DAY, path, self.archive, self.site)
+
+        raw = self.archive / DAY.isoformat() / f"{manifest['captureSha256']}.json.gz"
+        self.assertEqual(decode(gzip.decompress(raw.read_bytes()))[0], row)
+        public = self.site / manifest["basePath"] / "quotes/pb/potato.json"
+        quotes = read_json(public)["quotes"]
+        self.assertTrue(all(math.isfinite(float(quote[field]))
+                            for quote in quotes for field in ("min", "modal", "max")))
+        self.assertFalse(any(quote["marketId"] == "pb-ahmedgarh" for quote in quotes))
+        health = read_json(self.stable / "health.json")
+        self.assertEqual(health["quality"]["reasons"], {"invalid_price": 1})
 
     def test_archive_and_public_prices_preserve_raw_representation(self):
         manifest = self.publish("screening-adversarial")
