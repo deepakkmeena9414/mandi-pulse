@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { districtMarkets, loadFixture, lotOptions, resolveDistrict, todayInIst } from './market-data'
+import { release } from '../../fixtures/nov-29'
+import { districtMarkets, lotOptions, resolveDistrict, todayInIst } from './market-data'
 
 describe('bundled v1 data', () => {
   it('uses the Kolkata calendar boundary independently of the local time zone', () => {
@@ -8,18 +9,16 @@ describe('bundled v1 data', () => {
     expect(todayInIst(new Date('2026-11-28T18:30:00Z'))).toBe('2026-11-29')
   })
 
-  it('loads matching release shards with more candidates than displayed ranks', async () => {
-    const release = await loadFixture()
+  it('loads matching release shards with more candidates than displayed ranks', () => {
     const district = release.catalogue.districts[0]!
     expect(districtMarkets(release, district, 'radish')).toHaveLength(6)
     expect(districtMarkets(release, district, 'wheat')).toHaveLength(0)
   })
 
-  it('traces the two observed radish quotes to exact market tuples in the saved capture', async () => {
+  it('traces the two observed radish quotes to exact market tuples in the saved capture', () => {
     const capture = JSON.parse(readFileSync(
       new URL('../../../data/snapshots/2026-11-29.json', import.meta.url), 'utf8',
     )) as { records: Record<string, string | number>[] }
-    const release = await loadFixture()
     const shard = release.quotes.find(({ stateId, cropId }) => stateId === 'pb' && cropId === 'radish')!
     for (const [id, displayName] of [['pb-tanda-urmur', 'Tanda Urmur'], ['pb-kalanaur', 'Kalanaur']]) {
       const market = release.markets.pb!.markets.find((entry) => entry.id === id)!
@@ -35,8 +34,8 @@ describe('bundled v1 data', () => {
     }
   })
 
-  it('resolves a point on device and sends boundary edges and uncovered points to manual selection', async () => {
-    const { boundaries } = await loadFixture()
+  it('resolves a point on device and sends boundary edges and uncovered points to manual selection', () => {
+    const { boundaries } = release
     expect(resolveDistrict(boundaries, [75.91, 31.53])).toBe('hoshiarpur')
     expect(resolveDistrict(boundaries, [75.70, 31.53])).toBeNull()
     expect(resolveDistrict(boundaries, [72, 30])).toBeNull()

@@ -1,0 +1,17 @@
+// @vitest-environment jsdom
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, it } from 'vitest'
+import { en } from '../i18n/en'
+import { formatters } from '../lib/format'
+import HistoryChart from './HistoryChart'
+
+it('labels the padded price scale for the ₹1,200–₹1,201 history', () => {
+  const days = [
+    { date: '2026-11-28', min: 1200, modal: 1200, max: 1200 },
+    { date: '2026-11-29', min: 1201, modal: 1201, max: 1201 },
+  ]
+  const host = document.createElement('div')
+  host.innerHTML = renderToStaticMarkup(<HistoryChart days={days} format={formatters('en')} t={en} />)
+  expect([...host.querySelectorAll('.chart-axis span')].map((label) => label.textContent)).toEqual(['₹1,202', '₹1,199'])
+  expect(host.querySelector('.chart-modal')?.getAttribute('points')).toBe('10,71 310,39')
+})
