@@ -7,3 +7,7 @@ dist/
 coverage/
 playwright-report/
 test-results/
+
+# secrets
+*.pdf
+keys.*
