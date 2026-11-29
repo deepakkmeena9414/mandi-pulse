@@ -29,8 +29,8 @@ it('keeps the current quote and dated price table when the lazy chart chunk reje
       estimate={undefined} origin="" feeSource="" currentDate={date} language="en" format={formatters('en')} t={en}
     />))
     await vi.waitFor(() => expect(host.querySelector('[role="status"]')?.textContent).toBe('Price chart unavailable.'))
-    expect(host.querySelector('h1')?.textContent).toBe('Tanda Urmur')
-    expect(host.querySelector('.metrics-grid')?.textContent).toContain('₹1,200')
+    expect(host.querySelector('h1')?.textContent).toBe('Tanda Urmur mandi')
+    expect(host.querySelector('.detail-prices h2')?.textContent).toContain('₹1,200')
     const table = host.querySelector('details')!
     act(() => table.querySelector('summary')!.click())
     expect(table.open).toBe(true)

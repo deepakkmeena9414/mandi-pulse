@@ -1,28 +1,33 @@
-import { useEffect, useRef, useState } from 'react'
-import { Carrot, LocateFixed, MapPin, Search, Sprout, Wheat } from 'lucide-react'
-import type { ReleaseBundle, Language } from '../lib/contracts'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { LocateFixed, MapPin, Search } from 'lucide-react'
+import type { ReleaseBundle } from '../lib/contracts'
 import type { Settings } from '../lib/settings'
 import { resolveDistrict } from '../lib/market-data'
+import { SeparatedText } from './Sep'
+import { LanguageGrid } from './LanguageGrid'
 import type { Messages } from '../i18n/en'
+
+const CropIcon = lazy(() => import('./CropIcon').then(({ CropIcon }) => ({ default: CropIcon })))
 
 interface Props {
   release: ReleaseBundle | null
   settings: Settings
   update: (patch: Partial<Settings>) => void
   t: Messages
+  initialStep?: number
+  notice?: string
+  cancel?: () => void
 }
 
-const cropIcons = { radish: Sprout, carrot: Carrot, wheat: Wheat }
-
-export function Onboarding({ release, settings, update, t }: Props) {
+export function Onboarding({ release, settings, update, t, initialStep, notice, cancel }: Props) {
   const { language, cropId } = settings
-  const [step, setStep] = useState(cropId ? 2 : 1)
+  const [step, setStep] = useState(initialStep ?? (cropId ? 2 : 1))
   const [search, setSearch] = useState('')
   const [gps, setGps] = useState<'idle' | 'pending' | 'failed'>('idle')
   const request = useRef(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const districtSearch = useRef<HTMLInputElement>(null)
-  const [moved, setMoved] = useState(cropId !== null)
+  const [moved, setMoved] = useState(cropId !== null || initialStep !== undefined)
   useEffect(() => {
     if (moved) heading.current?.focus()
   }, [step, moved])
@@ -93,27 +98,20 @@ export function Onboarding({ release, settings, update, t }: Props) {
         <p className="lede">{[t.languageIntro, t.cropIntro, t.districtIntro][step - 1]}</p>
       </div>
       {step === 1 && <>
-        <div className="tile-grid">
-          {(['en', 'hi'] as const).map((choice: Language) =>
-            <button className="tile" key={choice} aria-pressed={language === choice} lang={choice}
-              onClick={() => update({ language: choice })}>
-              <span className="script-mark" aria-hidden="true">{choice === 'en' ? 'Aa' : 'अ'}</span>
-              {choice === 'en' ? t.english : t.hindi}
-            </button>,
-          )}
-        </div>
+        <LanguageGrid language={language} choose={(choice) => update({ language: choice })} t={t} />
         <button className="button primary full" onClick={() => changeStep(2)}>{t.next}</button>
+        <p className="meta"><SeparatedText text={t.languageTrust} /></p>
       </>}
       {step === 2 && <>
+        {notice && <p className="notice" role="status">{notice}</p>}
         {release ? <>
           {searchBox}
           {filteredCrops.length ? <div className="tile-grid crops">
-            {filteredCrops.map(({ id, names }) => {
-              const Icon = cropIcons[id as keyof typeof cropIcons] ?? Sprout
-              return <button className="tile" key={id} aria-pressed={cropId === id} onClick={() => update({ cropId: id })}>
-                <Icon size={32} strokeWidth={1.5} aria-hidden="true" />{names[language]}
+            {filteredCrops.map(({ id, names }) => (
+              <button className="tile" key={id} aria-pressed={cropId === id} onClick={() => update({ cropId: id })}>
+                <Suspense fallback={<span className="crop-icon-placeholder" aria-hidden="true" />}><CropIcon cropId={id} /></Suspense>{names[language]}
               </button>
-            })}
+            ))}
           </div> : <p role="status">{t.noMatches}</p>}
         </> : <div className="skeleton" role="status" aria-busy="true"><span className="sr-only">{t.loading}</span></div>}
         <div className="actions">
@@ -148,6 +146,7 @@ export function Onboarding({ release, settings, update, t }: Props) {
         </div>
         <button className="button" onClick={() => changeStep(2)}>{t.back}</button>
       </>}
+      {cancel && <button className="button" onClick={cancel}>{t.backToSaved}</button>}
     </section>
   )
 }

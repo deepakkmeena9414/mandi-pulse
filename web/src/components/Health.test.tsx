@@ -69,9 +69,26 @@ describe('public health', () => {
   it('shows complete attempt, IST timestamp, exclusions, and named coverage for the current release', async () => {
     await open()
     expect(host.querySelector('.chip')?.textContent).toBe(en.attemptOk)
-    for (const text of ['IST', en.lastGood, manifest.releaseId, en.reasonLow, 'Punjab', 'Radish']) {
+    for (const text of ['IST', en.lastGood, manifest.releaseId.slice(0, 8), en.reasonLow, 'Punjab', 'Radish']) {
       expect(host.textContent).toContain(text)
     }
+  })
+
+  it('copies the full release ID and reports the result', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
+    await open()
+    const code = host.querySelector('.release-id code')!
+    const button = host.querySelector<HTMLButtonElement>('.release-id button')!
+    expect(code.textContent).toBe(manifest.releaseId.slice(0, 8))
+    expect(code.getAttribute('title')).toBe(manifest.releaseId)
+    expect(button.getAttribute('aria-label')).toBe(en.copyReleaseId)
+    await act(async () => button.click())
+    expect(writeText).toHaveBeenCalledWith(manifest.releaseId)
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(en.releaseCopied)
+    writeText.mockRejectedValueOnce(new Error('Clipboard denied'))
+    await act(async () => button.click())
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(en.releaseCopyError)
   })
 
   it.each([['failed', en.attemptFailed], ['partial', en.attemptPartial]] as const)(
@@ -84,7 +101,7 @@ describe('public health', () => {
       expect(host.querySelectorAll('.chip')[0]?.textContent).toBe(label)
       expect(host.querySelectorAll('.chip')[1]?.textContent).toContain(en.stale)
       expect(host.textContent).toContain('short capture')
-      expect(host.textContent).toContain(manifest.releaseId)
+      expect(host.querySelector('.release-id code')?.getAttribute('title')).toBe(manifest.releaseId)
     },
   )
 
@@ -98,8 +115,8 @@ describe('public health', () => {
     const check = [...host.querySelectorAll('button')].find((button) => button.textContent === en.checkMandis)!
     await act(async () => check.click())
     const results = host.querySelector('[aria-live]')?.textContent
-    expect(results).toContain(`${en.staleMandis} · 1Kalanaur`)
-    expect(results).toContain(`${en.missingMandis} · 5Tanda Urmur`)
+    expect(results).toContain(`${en.staleMandis} 1Kalanaur`)
+    expect(results).toContain(`${en.missingMandis} 5Tanda Urmur`)
   })
 
   it('labels a stale offline report with its retrieval time in Hindi', async () => {

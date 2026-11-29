@@ -1,0 +1,26 @@
+import { Activity, Bell, House, Map, Mic } from 'lucide-react'
+import type { Messages } from '../i18n/en'
+
+export function BottomNav({ route, speak, speechDisabled, t }: { route: string; speak: () => void; speechDisabled: boolean; t: Messages }) {
+  const links = [
+    { route: '#/', label: t.today, Icon: House },
+    { route: '#/map', label: t.mapTab, Icon: Map },
+    { route: '#/alerts', label: t.alertsTab, Icon: Bell },
+    { route: '#/health', label: t.dataNav, Icon: Activity },
+  ]
+  return (
+    <nav className="bottom-nav" aria-label={t.siteNavigation}>
+      {links.map(({ route: target, label, Icon }, index) => {
+        const active = route === target || (target === '#/' && (!route || route.startsWith('#/mandi/')))
+        return <div className="nav-slot" key={target}>
+          {index === 2 && <button type="button" className="nav-item nav-mic" onClick={speak} disabled={speechDisabled}>
+            <span className="mic-haldi"><Mic size={27} aria-hidden="true" /></span>{t.speak}
+          </button>}
+          <a className="nav-item" href={target} aria-current={active ? 'page' : undefined}>
+            <span className="nav-pill"><Icon size={24} aria-hidden="true" /></span>{label}
+          </a>
+        </div>
+      })}
+    </nav>
+  )
+}

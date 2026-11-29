@@ -1,3 +1,4 @@
+import { Sep, SeparatedText } from './Sep'
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import type { Language, Market, Route, Vehicle } from '../lib/contracts'
@@ -58,12 +59,12 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, exampl
               setFields((previous) => ({ ...previous, [id]: { text, invalid: !valid, labelKey, marketId } }))
               if (valid) update(number)
             }} />
-          {reset && <button type="button" className="button" aria-label={`${t.reset} · ${label}`}
+          {reset && <button type="button" className="button" aria-label={`${t.reset}, ${label}`}
             onClick={() => { clearField(id); reset() }}>{t.reset}</button>}
         </div>
         <small id={`${id}-hint`} className="meta">
           {current?.invalid ? t.invalidInput
-            : reset ? `${t.defaultValue} · ${defaultValue == null ? t.unknown : format.number(defaultValue)}${defaultLabel ? ` · ${defaultLabel}` : ''}`
+            : reset ? <>{t.defaultValue}<Sep />{defaultValue == null ? t.unknown : format.number(defaultValue)}{defaultLabel && <><Sep />{defaultLabel}</>}</>
             : id === 'load' ? t.unitExplained : ''}
         </small>
       </div>
@@ -123,7 +124,7 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, exampl
           {vehicle && <>
             {field('rate', 'rate', trip.rates[vehicle.id] ?? vehicle.ratePerVehicleKm, 0, Infinity,
               setRate, setRate, vehicle.ratePerVehicleKm)}
-            <p className="meta">{t.sampleCost}{vehicle.asOf && ` · ${format.date(vehicle.asOf)}`}. {t.rateNote}</p>
+            <p className="meta">{t.sampleCost}{vehicle.asOf && <><Sep />{format.date(vehicle.asOf)}</>}. {t.rateNote}</p>
           </>}
           <details className="market-editor">
             <summary>{t.perMandi}</summary>
@@ -139,8 +140,8 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, exampl
                   {field(`fee-${market.id}`, 'feePct', override?.feePct ?? market.feePct, 0, 100,
                     (value) => setMarket(market.id, 'feePct', value), () => setMarket(market.id, 'feePct'), market.feePct, market.id)}
                   <p className="meta">{override?.oneWayKm !== undefined ? t.manual
-                    : exampleDistance ? t.exampleOrigin : route?.oneWayKm != null ? `${t.origin} · ${t[route.method]}` : t.unknown}</p>
-                  {market.feeAsOf && <p className="meta">{t.fee} · {t.sampleCost} · {format.date(market.feeAsOf)}</p>}
+                    : exampleDistance ? t.exampleOrigin : route?.oneWayKm != null ? <>{t.origin}<Sep />{t[route.method]}</> : t.unknown}</p>
+                  {market.feeAsOf && <p className="meta">{t.fee}<Sep />{t.sampleCost}<Sep />{format.date(market.feeAsOf)}</p>}
                 </fieldset>
               )
             })}
@@ -149,7 +150,7 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, exampl
         <div className="editor-footer">
           <div className="preview">
             <p className="eyebrow">{t.preview}</p>
-            <p>{preview}</p>
+            <p><SeparatedText text={preview} /></p>
             <div role="status">
               {invalid && <>
                 <p className="meta">{t.pending}</p>
@@ -157,7 +158,7 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, exampl
                   {invalidFields.map(([id, { labelKey, marketId }]) => {
                     const market = markets.find(({ id }) => id === marketId)
                     return <li key={id}><button type="button" className="button" onClick={() => focusField(id)}>
-                      {market && `${market.names[language]} · `}{t[labelKey]}
+                      {market && <>{market.names[language]}<Sep /></>}{t[labelKey]}
                     </button></li>
                   })}
                 </ul>
