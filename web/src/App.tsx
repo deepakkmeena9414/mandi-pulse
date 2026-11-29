@@ -1,11 +1,12 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CircleAlert, Languages, Moon, Sprout, Sun, WifiOff } from 'lucide-react'
 import { en } from './i18n/en'
 import { hi } from './i18n/hi'
 import type { ReleaseBundle } from './lib/contracts'
 import { formatters } from './lib/format'
 import { todayInIst } from './lib/market-data'
-import { loadBundle, loadHealth } from './lib/published'
+import { loadBundle, loadHealth, supportedSelection } from './lib/published'
+import type { Selection } from './lib/published'
 import { defaultSelection } from './lib/pilot-example'
 import { InvalidBundle } from './lib/validate'
 import { loadSettings, saveSettings } from './lib/settings'
@@ -27,6 +28,7 @@ export function App() {
   const latestSettings = useRef(settings)
   const [storageError, setStorageError] = useState(false)
   const [landing, setLanding] = useState(() => !settings.cropId && !settings.districtId)
+  const [areaDraft, setAreaDraft] = useState<Selection | null>(null)
   const [route, setRoute] = useState(() => window.location.hash)
   const [data, setData] = useState<DataState | null>(null)
   const [retry, setRetry] = useState(0)
@@ -34,7 +36,8 @@ export function App() {
   const [install, setInstall] = useState<InstallPrompt | null>(null)
   const isHealth = route === '#/health'
   const detailId = /^#\/mandi\/([a-z0-9_-]+)$/.exec(route)?.[1]
-  const { cropId, districtId } = landing ? defaultSelection : settings
+  const { cropId, districtId } = areaDraft ?? (landing ? defaultSelection : settings)
+  const switchingArea = areaDraft !== null
   const key = cropId && districtId ? `${districtId}/${cropId}` : 'catalogue'
   const [offline, setOffline] = useState(() => !navigator.onLine)
   const [now, setNow] = useState(() => Date.now())
@@ -43,6 +46,13 @@ export function App() {
   const dark = settings.theme === 'dark' || (settings.theme === 'system' && systemDark)
   const t = settings.language === 'hi' ? hi : en
   const format = useMemo(() => formatters(settings.language), [settings.language])
+
+  function update(patch: Partial<Settings>) {
+    const next = { ...latestSettings.current, ...patch }
+    latestSettings.current = next
+    setSettings(next)
+    setStorageError(!saveSettings(next))
+  }
 
   useEffect(() => {
     const changeRoute = () => setRoute(window.location.hash)
@@ -58,16 +68,33 @@ export function App() {
     }
   }, [])
 
+  const showBundle = useEffectEvent((selection: Selection, loadedKey: string, result: Awaited<ReturnType<typeof loadBundle>>) => {
+    if (loadedKey !== key || isHealth) return
+    if (switchingArea && selection.districtId) {
+      if (!supportedSelection(result.release.catalogue, selection)) {
+        setData({ key, status: 'error', invalid: true })
+        return
+      }
+      update(selection)
+      setLanding(false)
+      setAreaDraft(null)
+    }
+    setData({ key, status: 'ready', ...result })
+  })
+
   useEffect(() => {
     if (isHealth) return
     let active = true
-    loadBundle(cropId && districtId ? { cropId, districtId } : { cropId: null, districtId: null }).then(
+    const selection = cropId && districtId ? { cropId, districtId } : { cropId: null, districtId: null }
+    loadBundle(selection, (snapshot) => {
+      if (active) showBundle(selection, key, snapshot)
+    }).then(
       (result) => {
         if (!active) return
-        setData({ key, status: 'ready', ...result })
+        showBundle(selection, key, result)
         if (result.saved && offline) return
-        void loadHealth().then(({ report, saved }) => {
-          if (active) setAttemptFailed(!saved && report.status !== 'ok')
+        void loadHealth().then(({ report }) => {
+          if (active) setAttemptFailed(report.status !== 'ok')
         }, () => { if (active) setAttemptFailed(false) })
       },
       (error: unknown) => {
@@ -107,13 +134,6 @@ export function App() {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#111613' : '#F7F8F6')
   }, [settings.language, dark, t.brand])
 
-  function update(patch: Partial<Settings>) {
-    const next = { ...latestSettings.current, ...patch }
-    latestSettings.current = next
-    setSettings(next)
-    setStorageError(!saveSettings(next))
-  }
-
   const selectedData = data?.key === key ? data : null
   const release = selectedData?.status === 'ready' ? selectedData.release : null
   const crop = release?.catalogue.crops.find(({ id }) => id === cropId)
@@ -130,13 +150,16 @@ export function App() {
   }
 
   function updateOnboarding(patch: Partial<Settings>) {
-    if (patch.cropId || patch.districtId) setLanding(false)
-    update(patch)
+    if (areaDraft && (patch.cropId || patch.districtId)) {
+      setAreaDraft({ ...areaDraft, ...patch })
+    } else {
+      if (patch.cropId || patch.districtId) setLanding(false)
+      update(patch)
+    }
   }
 
   function changeArea() {
-    update({ cropId, districtId: null })
-    setLanding(false)
+    setAreaDraft({ cropId, districtId: null })
   }
 
   return (
@@ -177,7 +200,10 @@ export function App() {
           : selectedData?.status === 'error' ? <section className="state-panel" role="alert">
             <CircleAlert size={28} aria-hidden="true" /><h1>{t.error}</h1>
             <p>{offline ? t.errorOfflineBody : selectedData.invalid ? t.invalidData : t.errorBody}</p>
-            <button className="button primary" onClick={() => setRetry(retry + 1)}>{t.retry}</button>
+            <div className="actions">
+              <button className="button primary" onClick={() => setRetry(retry + 1)}>{t.retry}</button>
+              {switchingArea && <button className="button" onClick={() => setAreaDraft(null)}>{t.backToSaved}</button>}
+            </div>
           </section> : release && district && crop ? <Today key={`${district.id}/${crop.id}`} {...{
             release, district, crop, settings, saveTrip, saveLot, changeArea, currentDate, format, t, detailId,
           }} />
@@ -185,7 +211,7 @@ export function App() {
             <span className="sr-only">{t.loading}</span>
             <div className="skeleton skeleton-heading" /><div className="skeleton skeleton-hero" />
             <div className="skeleton" /><div className="skeleton" />
-          </div> : <Onboarding release={release} settings={settings} update={updateOnboarding} t={t} />}
+          </div> : <Onboarding release={release} settings={areaDraft ? { ...settings, ...areaDraft } : settings} update={updateOnboarding} t={t} />}
         <nav className="page-links" aria-label={t.siteNavigation}>
           <a className="button" href={isHealth ? '#/' : '#/health'}>{isHealth ? t.backToToday : t.health}</a>
           {install ? <button className="button" onClick={() => { void install.prompt(); setInstall(null) }}>{t.install}</button>

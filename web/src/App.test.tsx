@@ -96,6 +96,100 @@ afterEach(() => {
 })
 
 describe('review regressions', () => {
+  it.each([
+    ['en', en, 'For Radish · Grade A', null],
+    ['hi', hi, 'इस उपज के लिए मूली · ग्रेड ए', { ...freshLot, confirmed: false }],
+  ] as const)('shows the covered estimate as an assumption until the lot is confirmed (%s)', async (language, t, assumption, lot) => {
+    await openApp({ ...hoshiarpur, lot, language, theme: language === 'hi' ? 'dark' : 'light' })
+    const hero = find('.hero')
+    expect(find('.hero h2').textContent).toBe(language === 'hi' ? 'कलानौर' : 'Kalanaur')
+    expect(hero.getAttribute('data-winner')).toBe('false')
+    expect(hero.textContent).toContain(assumption)
+    expect(hero.textContent).not.toContain(t.aboveMinimum)
+    expect(hero.textContent).not.toContain(t.belowMinimum)
+
+    click(find<HTMLAnchorElement>('.hero a', t.changeLot))
+    const panel = find<HTMLDetailsElement>('.lot-panel')
+    expect(panel.open).toBe(true)
+    expect(document.activeElement).toBe(panel.querySelector('summary'))
+    click(find<HTMLButtonElement>('.hero button', t.confirmAssumedLot))
+    expect(loadSettings().lot).toEqual(freshLot)
+    expect(hero.getAttribute('data-winner')).toBe('true')
+    expect(hero.textContent).toContain(t.aboveMinimum)
+  })
+
+  it('requires fresh confirmation when the farmer changes from a confirmed Grade A to Grade B', async () => {
+    const radish = release.quotes[0]!
+    const gradeB = radish.quotes.slice(0, 2).map((quote) => ({ ...quote, grade: 'Grade B' }))
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false,
+      release: { ...release, quotes: [{ ...radish, quotes: [...radish.quotes, ...gradeB] }] },
+    })
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    const hero = find('.hero')
+    expect(hero.getAttribute('data-winner')).toBe('true')
+    click(find<HTMLElement>('.lot-panel summary'))
+    const picker = find<HTMLSelectElement>('.lot-picker select')
+    act(() => {
+      picker.selectedIndex = 1
+      picker.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(loadSettings().lot).toMatchObject({ grade: 'Grade B', confirmed: false })
+    expect(hero.getAttribute('data-winner')).toBe('false')
+    expect(hero.textContent).toContain('For Radish · Grade B')
+    expect(hero.textContent).not.toContain(en.aboveMinimum)
+  })
+
+  it('preserves the saved Hoshiarpur comparison when an offline Gurdaspur switch fails', async () => {
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    vi.mocked(loadBundle).mockImplementation(async ({ districtId }) => {
+      if (districtId === 'gurdaspur') throw new Error('Gurdaspur is not cached')
+      return { release, saved: true }
+    })
+    await act(async () => window.dispatchEvent(new Event('offline')))
+    click(find<HTMLButtonElement>('button', en.changeArea))
+    await act(async () => {})
+    click(find<HTMLButtonElement>('button', en.next))
+    await act(async () => find<HTMLButtonElement>('button', 'Gurdaspur').click())
+    expect(find('[role="alert"] h1').textContent).toBe(en.error)
+    expect(loadSettings()).toMatchObject({ ...hoshiarpur, lot: freshLot })
+
+    await act(async () => find<HTMLButtonElement>('[role="alert"] button', 'Back to saved comparison').click())
+    expect(find('.today-header .eyebrow').textContent).toBe('Hoshiarpur')
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<StrictMode><App /></StrictMode>))
+    expect(find('.today-header .eyebrow').textContent).toBe('Hoshiarpur')
+  })
+
+  it('replaces the warm dated comparison only when the new bundle is ready', async () => {
+    const cached = { ...release, manifest: { ...release.manifest, arrivalDate: '2026-11-28' } }
+    let finishRefresh!: (result: Awaited<ReturnType<typeof loadBundle>>) => void
+    vi.mocked(loadBundle).mockImplementation(async (_, showSaved) => {
+      showSaved?.({ release: cached, saved: true })
+      return new Promise((resolve) => { finishRefresh = resolve })
+    })
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    expect(find('.context-strip').textContent).toBe('Last quote · 28 Nov')
+    expect(find('.refresh-notice p').textContent).toBe(en.savedQuotes)
+    await act(async () => finishRefresh({ release, saved: false }))
+    expect(find('.context-strip').textContent).toBe('Today’s quotes · 29 Nov')
+    expect(host.querySelector('.refresh-notice')).toBeNull()
+  })
+
+  it('shows paise in the edited Hoshiarpur net and whole rupees for small trip totals', async () => {
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    await act(async () => find<HTMLButtonElement>('button', en.edit).click())
+    await act(async () => { await import('./components/TripEditor') })
+    changeInput('load', '0.02')
+    changeInput('rate', '0.020163')
+    click(find<HTMLButtonElement>('button', en.save))
+    expect(find('.hero-price').textContent).toBe('₹1,639.51/q')
+    expect(find('.hero').textContent).toContain('Estimated net · ₹33/trip')
+    expect(find('.answer-gain').textContent).toBe('+₹9 this trip')
+  })
+
   it('keeps the exact ₹1,000 Hoshiarpur radish gain within the threshold', async () => {
     await openApp({
       ...hoshiarpur, lot: freshLot,
@@ -220,9 +314,12 @@ describe('answer-first Today', () => {
 
   it('opens to the ₹9,200 estimate on first visit with no saved or confirmed lot', async () => {
     await act(async () => root.render(<StrictMode><App /></StrictMode>))
-    expect(loadBundle).toHaveBeenCalledWith({ ...publishedDistrict, cropId: 'radish' })
+    expect(loadBundle).toHaveBeenCalledWith({ ...publishedDistrict, cropId: 'radish' }, expect.any(Function))
     expect(find('.hero h2').textContent).toContain('Kalanaur')
     expect(find('.answer-gain').textContent).toBe('+₹9,200 this trip')
+    expect(find('.hero').getAttribute('data-winner')).toBe('false')
+    expect(find('.hero').textContent).toContain(en.exampleEstimate)
+    expect(find('.hero').textContent).not.toContain(en.aboveMinimum)
     expect(find('.hero').textContent).toContain('₹1,640')
     expect(find('.hero .baseline').textContent).toContain('Tanda Urmur')
     expect(find('.context-strip').textContent).toBe('Today’s quotes · 29 Nov')
@@ -232,6 +329,25 @@ describe('answer-first Today', () => {
     expect(lot.querySelector('summary')?.textContent).toContain('Your lot: Radish · Grade A')
     expect(find('.hero').compareDocumentPosition(lot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(loadSettings().lot).toBeNull()
+  })
+
+  it('labels both example distances and retains the example label when an override is reset', async () => {
+    await openApp(publishedDistrict)
+    await act(async () => find<HTMLButtonElement>('button', en.edit).click())
+    await act(async () => { await import('./components/TripEditor') })
+    click(find<HTMLElement>('summary', en.perMandi))
+    const tanda = find('legend', 'Tanda Urmur').closest('fieldset')!
+    const kalanaur = find('legend', 'Kalanaur').closest('fieldset')!
+    expect(tanda.textContent).toContain('Default · 10 · Example distance')
+    expect(kalanaur.textContent).toContain('Default · 30 · Example distance')
+    expect(kalanaur.querySelector('p.meta')?.textContent).toContain('Example distance')
+
+    changeInput('km-pb-kalanaur', '12')
+    expect(kalanaur.querySelector('p.meta')?.textContent).toBe(en.manual)
+    expect(kalanaur.textContent).toContain('Default · 30 · Example distance')
+    click(kalanaur.querySelector<HTMLButtonElement>('button[aria-label="Reset · One-way km"]')!)
+    expect(find<HTMLInputElement>('#km-pb-kalanaur').value).toBe('30')
+    expect(kalanaur.querySelector('p.meta')?.textContent).toContain('Example distance')
   })
 
   it('keeps saved estimates editable when the date rolls over, without highlighting a winner', async () => {

@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { District, HistoryShard, Market, Quote, ReleaseBundle } from '../lib/contracts'
 import type { Formatters } from '../lib/format'
 import type { Messages } from '../i18n/en'
@@ -7,6 +8,18 @@ import { loadHistory } from '../lib/published'
 import type { TripEstimate } from '../lib/trip'
 
 const HistoryChart = lazy(() => import('./HistoryChart'))
+
+class ChartBoundary extends Component<{ fallback: ReactNode; children: ReactNode }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children
+  }
+}
 
 interface Props {
   release: ReleaseBundle
@@ -63,9 +76,11 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
         <button className="button" onClick={() => { setResult(null); setRetry(retry + 1) }}>{t.retry}</button>
       </> : days.length === 0 ? <p>{t.historyEmpty}</p> : <>
         <p className="meta">{format.date(days[0]!.date)} – {format.date(result.throughDate)} · {t.gapLegend}</p>
-        <Suspense fallback={<div className="skeleton full" aria-hidden="true" />}>
-          <HistoryChart days={days} format={format} t={t} />
-        </Suspense>
+        <ChartBoundary fallback={<p role="status">{t.chartUnavailable}</p>}>
+          <Suspense fallback={<div className="skeleton full" aria-hidden="true" />}>
+            <HistoryChart days={days} format={format} t={t} />
+          </Suspense>
+        </ChartBoundary>
         <details className="full">
           <summary>{t.historyTable}</summary>
           <div className="table-scroll" role="region" aria-label={t.historyTable} tabIndex={0}>
@@ -93,7 +108,7 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
       {estimate ? <>
         <dl className="metrics-grid">
           <div><dt>{t.distance}</dt><dd>{format.number(estimate.oneWayKm)} {t.km}</dd></div>
-          <div><dt>{t.transport}{t.unitTrip}</dt><dd>{money(estimate.freightPerTrip)}</dd></div>
+          <div><dt>{t.transport}{t.unitTrip}</dt><dd>{format.rupees(estimate.freightPerTrip, 0)}</dd></div>
           <div><dt>{t.fee}{t.unitQ}</dt><dd>{money(estimate.feePerQuintal)}</dd></div>
           <div><dt>{t.net}{t.unitQ}</dt><dd>{money(estimate.netPerQuintal)}</dd></div>
         </dl>

@@ -12,18 +12,20 @@ export default function HistoryChart({ days, format, t }: { days: readonly Histo
   const lowest = Math.min(...points.map(({ day }) => day.min))
   const highest = Math.max(...points.map(({ day }) => day.max))
   const padding = Math.max((highest - lowest) * .1, 1)
+  const axisMin = lowest - padding
+  const axisMax = highest + padding
   const x = (index: number) => 10 + index * 300 / Math.max(1, days.length - 1)
-  const y = (value: number) => 103 - 96 * (value - lowest + padding) / (highest - lowest + 2 * padding)
+  const y = (value: number) => 103 - 96 * (value - axisMin) / (axisMax - axisMin)
   return (
     <figure className="history-chart">
-      <div className="chart-axis meta" aria-hidden="true"><span>{format.rupees(highest)}</span><span>{format.rupees(lowest)}</span></div>
+      <div className="chart-axis meta" aria-hidden="true"><span>{format.rupees(axisMax)}</span><span>{format.rupees(axisMin)}</span></div>
       <svg viewBox="0 0 320 110" aria-hidden="true">
         <defs>
           <pattern id={pattern} width="4" height="4" patternUnits="userSpaceOnUse">
             <path className="chart-hatch" d="M0 4L4 0" />
           </pattern>
         </defs>
-        <path className="chart-grid" d="M10 1V103H310" />
+        <path className="chart-grid" d="M10 7V103H310" />
         {segments.map((segment) => {
           const first = segment[0]!
           const area = [...segment.map(({ index, day }) => `${x(index)},${y(day.max)}`),

@@ -57,7 +57,7 @@ describe('direction gate', () => {
     const series = weekly(1000, 1040)
     expect(directionBand(series, today, { ...rules, deadbandPct: 4 }).label).toBe('likelyFlat')
     expect(directionBand(series, today, { ...rules, directionEnabled: false })).toMatchObject({
-      label: 'insufficientHistory', changePct: 4,
+      label: 'outlookUnavailable', changePct: 4, prior: { count: 7 }, recent: { count: 7 },
     })
   })
 })

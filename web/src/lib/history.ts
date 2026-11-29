@@ -51,7 +51,7 @@ export function directionBand(days: readonly HistoryDay[], today: string, rules:
   const boundary = base.times(rules.deadbandPct)
   return {
     ...windows,
-    label: !rules.directionEnabled ? 'insufficientHistory' as const : change.gt(boundary) ? 'likelyUp' as const
+    label: !rules.directionEnabled ? 'outlookUnavailable' as const : change.gt(boundary) ? 'likelyUp' as const
       : change.lt(boundary.neg()) ? 'likelyDown' as const : 'likelyFlat' as const,
     changePct: Number(change.div(base)),
   }

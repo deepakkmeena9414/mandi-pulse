@@ -54,6 +54,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.stubGlobal('fetch', () => { throw new Error('Network access is disabled in unit tests') })
@@ -92,6 +93,23 @@ describe('published v1 bundle', () => {
     expect(stored.size).toBe(0)
   })
 
+  it('delivers the validated cached bundle while latest.json is pending and keeps it through an invalid refresh', async () => {
+    await loadBundle(selection)
+    let finishLatest!: (response: Response) => void
+    fetchFile.mockImplementationOnce(() => new Promise((resolve) => { finishLatest = resolve }))
+    const showSaved = vi.fn()
+    files.set(quotePath, { ...quotes[0], releaseId: 'newer' })
+    const refreshing = loadBundle(selection, showSaved)
+    try {
+      await vi.waitFor(() => expect(showSaved).toHaveBeenCalledWith(expect.objectContaining({
+        saved: true, release: expect.objectContaining({ manifest, quotes: [quotes[0]] }),
+      })), { timeout: 500 })
+    } finally {
+      finishLatest(Response.json(manifest))
+      expect(await refreshing).toMatchObject({ saved: true, invalid: true, release: { manifest, quotes: [quotes[0]] } })
+    }
+  })
+
   it('keeps the whole validated release through a mixed online publish and cold offline reload', async () => {
     await loadBundle(selection)
     files.set(quotePath, { ...quotes[0], releaseId: 'newer', quotes: [] })
@@ -120,6 +138,23 @@ describe('published health', () => {
     })
     offline = true
     expect(await loadHealth()).toMatchObject({ report, saved: true })
+  })
+
+  it('preserves a newer cached partial attempt and its retrieval time when stable health returns 503', async () => {
+    const partial = {
+      ...complete, status: 'partial' as const, reason: 'short_tail', receivedRows: 7,
+      attemptedAt: '2026-11-29T12:15:00Z',
+    }
+    files.set(prefix + 'health.json', stableReport(partial))
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
+    const snapshot = await loadHealth()
+    expect(snapshot).toMatchObject({ retrievedAt: 1000, report: { status: 'partial' } })
+    clock.mockReturnValue(2000)
+    fetchFile.mockImplementationOnce(fetchFile.getMockImplementation()!)
+    fetchFile.mockResolvedValueOnce(new Response(null, { status: 503 }))
+    expect(await loadHealth()).toEqual({ ...snapshot, saved: true })
+    offline = true
+    expect(await loadHealth()).toEqual({ ...snapshot, saved: true })
   })
 
   it('ignores attempt fields from an older mismatched report', () => {

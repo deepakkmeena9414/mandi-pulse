@@ -12,6 +12,7 @@ interface Props {
   vehicles: readonly Vehicle[]
   markets: readonly Market[]
   routes: readonly Route[]
+  exampleDistanceIds: ReadonlySet<string>
   language: Language
   t: Messages
   format: Formatters
@@ -20,7 +21,7 @@ interface Props {
   close: (save: boolean) => void
 }
 
-export function TripEditor({ trip, districtId, vehicles, markets, routes, language, t, format, preview, change, close }: Props) {
+export function TripEditor({ trip, districtId, vehicles, markets, routes, exampleDistanceIds, language, t, format, preview, change, close }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [fields, setFields] = useState<Record<string, {
     text: string; invalid: boolean; labelKey: keyof Messages; marketId?: string
@@ -40,7 +41,7 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, langua
   }
 
   function field(id: string, labelKey: keyof Messages, value: number | null, min: number, max: number,
-    update: (number: number) => void, reset?: () => void, defaultValue?: number | null, marketId?: string) {
+    update: (number: number) => void, reset?: () => void, defaultValue?: number | null, marketId?: string, defaultLabel?: string) {
     const current = fields[id]
     const label = labelKey === 'rate' ? `${t.rate} (${t.rateUnit})` : t[labelKey]
     return (
@@ -62,7 +63,7 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, langua
         </div>
         <small id={`${id}-hint`} className="meta">
           {current?.invalid ? t.invalidInput
-            : reset ? `${t.defaultValue} · ${defaultValue == null ? t.unknown : format.number(defaultValue)}`
+            : reset ? `${t.defaultValue} · ${defaultValue == null ? t.unknown : format.number(defaultValue)}${defaultLabel ? ` · ${defaultLabel}` : ''}`
             : id === 'load' ? t.unitExplained : ''}
         </small>
       </div>
@@ -128,16 +129,17 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, langua
             <summary>{t.perMandi}</summary>
             {markets.map((market) => {
               const route = routes.find(({ marketId }) => marketId === market.id)
+              const exampleDistance = exampleDistanceIds.has(market.id)
               const override = trip.overridesByDistrict[districtId]?.[market.id]
               return (
                 <fieldset className="market-fields" key={market.id}>
                   <legend>{market.names[language]}</legend>
                   {field(`km-${market.id}`, 'oneWayKm', override?.oneWayKm ?? route?.oneWayKm ?? null, 0, Infinity,
-                    (value) => setMarket(market.id, 'oneWayKm', value), () => setMarket(market.id, 'oneWayKm'), route?.oneWayKm, market.id)}
+                    (value) => setMarket(market.id, 'oneWayKm', value), () => setMarket(market.id, 'oneWayKm'), route?.oneWayKm, market.id, exampleDistance ? t.exampleDistance : undefined)}
                   {field(`fee-${market.id}`, 'feePct', override?.feePct ?? market.feePct, 0, 100,
                     (value) => setMarket(market.id, 'feePct', value), () => setMarket(market.id, 'feePct'), market.feePct, market.id)}
                   <p className="meta">{override?.oneWayKm !== undefined ? t.manual
-                    : route?.oneWayKm != null ? `${t.origin} · ${t[route.method]}` : t.unknown}</p>
+                    : exampleDistance ? t.exampleOrigin : route?.oneWayKm != null ? `${t.origin} · ${t[route.method]}` : t.unknown}</p>
                   {market.feeAsOf && <p className="meta">{t.fee} · {t.sampleCost} · {format.date(market.feeAsOf)}</p>}
                 </fieldset>
               )

@@ -54,6 +54,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const pilotDistrict = district.id === pilotExample.districtId && crop.id === pilotExample.cropId
   const lot = savedLot ?? (pilotDistrict ? options.find((option) => sameLot(option, pilotExample.lot)) : undefined) ?? options[0]
   const selectedKey = lot ? lotKey(lot) : ''
+  const lotName = lot && `${lot.variety === crop.sourceLabel ? crop.names[language] : lot.variety} · ${lot.grade === 'Grade A' ? t.gradeA : lot.grade}`
   const lotConfirmed = savedLot?.confirmed === true
   const illustrative = pilotDistrict && !covered.length && Boolean(lot && sameLot(lot, pilotExample.lot))
   const exampleRoutes = illustrative ? Object.entries(pilotExample.routes).map(([marketId, oneWayKm]) =>
@@ -70,7 +71,9 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const rate = vehicle ? trip.rates[vehicle.id] ?? vehicle.ratePerVehicleKm : null
   const overrides = trip.overridesByDistrict[district.id] ?? {}
   const publishedRoutes = release.routes[district.id]?.routes ?? []
-  const routes = [...publishedRoutes, ...exampleRoutes.filter(({ marketId }) => !publishedRoutes.some((route) => route.marketId === marketId))]
+  const exampleDefaults = exampleRoutes.filter(({ marketId }) => !publishedRoutes.some((route) => route.marketId === marketId))
+  const routes = [...publishedRoutes, ...exampleDefaults]
+  const exampleDistanceIds = new Set(exampleDefaults.map(({ marketId }) => marketId))
   const matching = lot ? quotes.filter((quote) => sameLot(lot, quote)) : []
   const lookup = new Map(matching.map((quote) => [quote.marketId, quote]))
   const candidates = markets.map((market) => ({
@@ -79,13 +82,18 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     feePct: overrides[market.id]?.feePct ?? market.feePct,
     modalPerQuintal: lookup.get(market.id)?.modal ?? null,
   }))
-  const result = compareTrips(candidates, { ...trip, ratePerVehicleKm: rate }, { fresh, lotConfirmed: Boolean(lot) })
-  const best = markets.find(({ id }) => id === result.best?.mandiId)
+  const result = compareTrips(candidates, { ...trip, ratePerVehicleKm: rate }, { fresh, lotConfirmed: lotConfirmed && !illustrative })
+  const assumed = !lotConfirmed && !illustrative
+  const leading = result.ranked[0]
+  const answer = result.best ?? ((assumed || illustrative) && fresh && result.ranked.length >= 2
+    && leading?.gainPerQuintal != null && leading.gainPerTrip != null
+    ? { ...leading, gainPerQuintal: leading.gainPerQuintal, gainPerTrip: leading.gainPerTrip } : null)
+  const answerMarket = markets.find(({ id }) => id === answer?.mandiId)
   const baseline = markets.find(({ id }) => id === result.baselineId)
   const baselineRoute = routes.find(({ marketId }) => marketId === baseline?.id)
   const baselineOverride = baseline ? overrides[baseline.id]?.oneWayKm : undefined
   const baselineDistance = baselineOverride ?? baselineRoute?.oneWayKm
-  const baselineMethod = baselineOverride !== undefined ? t.manual : illustrative && exampleRoutes.some(({ marketId }) => marketId === baseline?.id) ? t.exampleDistance : baselineRoute ? t[baselineRoute.method] : t.unknown
+  const baselineMethod = baselineOverride !== undefined ? t.manual : baseline && exampleDistanceIds.has(baseline.id) ? t.exampleDistance : baselineRoute ? t[baselineRoute.method] : t.unknown
   const freshness = fresh ? t.freshQuotes : arrivalDate < currentDate ? t.stale : t.future
   const status = !fresh ? arrivalDate > currentDate ? t.futureNote : t.historicalNote
     : result.baselineStatus === 'missing-quote' ? t.missingBaselineQuote
@@ -94,7 +102,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     : matching.length === 1 ? t.singleQuote
     : result.ranked.length < 2 ? t.comparisonUnavailable
     : t.comparisonUnavailable
-  const previewEstimate = result.ranked[0]
+  const previewEstimate = leading
   const previewName = markets.find(({ id }) => id === previewEstimate?.mandiId)?.names[language]
   const preview = previewEstimate && previewName
     ? `${previewName} · ${format.rupees(previewEstimate.netPerQuintal, 2)}${t.unitQ} · ${previewEstimate.gainPerTrip == null
@@ -124,7 +132,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     const route = routes.find(({ marketId }) => marketId === market.id)
     const manual = overrides[market.id]?.oneWayKm
     const distance = manual ?? route?.oneWayKm
-    const method = manual !== undefined ? t.manual : illustrative && exampleRoutes.some(({ marketId }) => marketId === market.id) ? t.exampleDistance : route ? t[route.method] : t.unknown
+    const method = manual !== undefined ? t.manual : exampleDistanceIds.has(market.id) ? t.exampleDistance : route ? t[route.method] : t.unknown
     return (
       <li className="market-row" key={market.id}>
         <div className="market-heading">
@@ -152,7 +160,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             <div><dt>{t.priceRange}</dt><dd>{format.rupees(quote.min, 2)}–{format.rupees(quote.max, 2)}<small>{t.unitQ}</small></dd></div>
             {estimate && <>
               <div><dt>{t.fee}</dt><dd>{format.rupees(estimate.feePerQuintal, 2)}<small>{t.unitQ}</small></dd></div>
-              <div><dt>{t.netTrip}</dt><dd>{format.rupees(estimate.netPerTrip)}</dd></div>
+              <div><dt>{t.netTrip}</dt><dd>{format.rupees(estimate.netPerTrip, 0)}</dd></div>
             </>}
           </dl>
           <p className="meta">{manual !== undefined ? t.manual : distance == null ? t.unknown : `${illustrative ? t.exampleOrigin : t.origin} · ${districtName}`}</p>
@@ -174,9 +182,17 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     }} /></Suspense>
   }
 
+  function confirmLot() {
+    if (!lot) return
+    saveLot({ ...lot, cropId: crop.id, districtId: district.id, confirmed: true })
+    setAnnouncement(t.lotConfirmed)
+    setChangingLot(false)
+    requestAnimationFrame(() => lotSummary.current?.focus())
+  }
+
   const lotPanel = lot && (
-    <details className="lot-panel" open={changingLot} onToggle={(event) => setChangingLot(event.currentTarget.open)}>
-      <summary ref={lotSummary}><span>{t.chooseLot}: {sameLot(lot, pilotExample.lot) ? crop.names[language] : lot.variety} · {lot.grade === 'Grade A' ? t.gradeA : lot.grade}</span>
+    <details id="lot-options" className="lot-panel" open={changingLot} onToggle={(event) => setChangingLot(event.currentTarget.open)}>
+      <summary ref={lotSummary}><span>{t.chooseLot}: {lotName}</span>
         <span className="lot-change">{t.changeLot}<ChevronDown size={16} aria-hidden="true" /></span></summary>
       <div className="lot-edit stack compact">
         {(options.length > 1 || (options.length > 0 && !matching.length)) && <label className="lot-picker">
@@ -190,12 +206,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           </select>
         </label>}
         <p className="meta">{t.lotNote}</p>
-        {matching.length > 0 && (lotConfirmed ? <p className="meta">{t.lotConfirmed}</p> : <button className="button" onClick={() => {
-          saveLot({ ...lot, cropId: crop.id, districtId: district.id, confirmed: true })
-          setAnnouncement(t.lotConfirmed)
-          setChangingLot(false)
-          requestAnimationFrame(() => lotSummary.current?.focus())
-        }}>{t.confirmLot}</button>)}
+        {matching.length > 0 && (lotConfirmed ? <p className="meta">{t.lotConfirmed}</p> : <button className="button" onClick={confirmLot}>{t.confirmLot}</button>)}
       </div>
     </details>
   )
@@ -220,23 +231,32 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           {lotPanel}
         </>
       ) : <>
-        <section className="hero" data-winner={Boolean(best && result.best)}>
-          {best && result.best ? <>
-            <p className="eyebrow"><Store size={17} aria-hidden="true" />{illustrative ? t.exampleEstimate : t.best}</p>
+        <section className="hero" data-winner={Boolean(answerMarket && result.best)}>
+          {answerMarket && answer ? <>
+            <p className="eyebrow"><Store size={17} aria-hidden="true" />{illustrative ? t.exampleEstimate : assumed ? t.net : t.best}</p>
             <div className="hero-answer">
-              <h2>{illustrative && <span className="answer-prefix">{t.sellAt} </span>}{best.names[language]}</h2>
-              <p className="answer-gain amount">{format.rupees(result.best.gainPerTrip, 0, true)} <span>{t.thisTrip}</span></p>
+              <h2>{illustrative && <span className="answer-prefix">{t.sellAt} </span>}{answerMarket.names[language]}</h2>
+              <p className="answer-gain amount">{format.rupees(answer.gainPerTrip, 0, true)} <span>{t.thisTrip}</span></p>
             </div>
-            <p className="hero-price amount">{format.rupees(result.best.netPerQuintal, 2)}<small>{t.unitQ}</small></p>
-            <p className="meta">{t.net} · {format.rupees(result.best.netPerTrip)}{t.unitTrip}</p>
+            <p className="hero-price amount">{format.rupees(answer.netPerQuintal, 2)}<small>{t.unitQ}</small></p>
+            <p className="meta">{t.net} · {format.rupees(answer.netPerTrip, 0)}{t.unitTrip}</p>
             <dl className="hero-gains">
-              <div><dt>{t.gainQ}</dt><dd>{format.rupees(result.best.gainPerQuintal, 2, true)}<small>{t.unitQ}</small></dd></div>
+              <div><dt>{t.gainQ}</dt><dd>{format.rupees(answer.gainPerQuintal, 2, true)}<small>{t.unitQ}</small></dd></div>
             </dl>
-            <p className="meta">{result.exceedsMinimumGain ? t.aboveMinimum : t.belowMinimum} {format.rupees(trip.minimumGainPerTrip)}{t.unitTrip}</p>
+            {lotConfirmed && !illustrative && <p className="meta">{result.exceedsMinimumGain ? t.aboveMinimum : t.belowMinimum} {format.rupees(trip.minimumGainPerTrip, 0)}{t.unitTrip}</p>}
           </> : <>
             <p className="eyebrow"><Store size={17} aria-hidden="true" />{arrivalDate > currentDate ? t.future : !fresh ? t.historical : t.comparison}</p>
             <p>{result.ranked.length === 0 ? markets.length ? t.missingCosts : t.noCoveredMandis : status}</p>
           </>}
+          {assumed && lot && <div className="assumed-lot">
+            <p className="meta">{t.assumedLot} {lotName}</p>
+            <button className="button" onClick={confirmLot}>{t.confirmAssumedLot}</button>
+            <a className="button" href="#lot-options" onClick={(event) => {
+              event.preventDefault()
+              setChangingLot(true)
+              lotSummary.current?.focus()
+            }}>{t.changeLot}</a>
+          </div>}
           {baseline && <p className="baseline"><span>{illustrative ? t.exampleBaseline : t.baseline}</span> <strong>{baseline.names[language]}{baselineDistance != null && ` · ${format.number(baselineDistance)} ${t.km} · ${baselineMethod}`}</strong></p>}
           <div className="hero-footer">
             <div>
@@ -276,7 +296,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
         <p>{t.unitExplained}</p>
       </footer>
       <p className="sr-only" aria-live="polite">{announcement}</p>
-      {draft && <Suspense fallback={<p role="status">{t.loadingTrip}</p>}><TripEditor trip={draft} districtId={district.id} vehicles={vehicles} markets={markets} routes={routes}
+      {draft && <Suspense fallback={<p role="status">{t.loadingTrip}</p>}><TripEditor trip={draft} districtId={district.id} vehicles={vehicles} markets={markets} routes={routes} exampleDistanceIds={exampleDistanceIds}
         language={language} t={t} format={format} preview={preview} change={setDraft} close={closeEditor} /></Suspense>}
     </article>
   )

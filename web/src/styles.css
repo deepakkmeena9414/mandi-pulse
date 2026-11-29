@@ -252,7 +252,7 @@ input::placeholder { color: var(--secondary); opacity: 1; }
   padding: 24px;
 }
 .hero[data-winner="true"] { background: var(--best-tint); border-color: var(--best); }
-.hero[data-winner="true"] .eyebrow, .hero[data-winner="true"] .hero-price { color: var(--best); }
+.hero[data-winner="true"] :is(.eyebrow, .hero-price, .answer-gain) { color: var(--best); }
 .hero-price { font-size: clamp(2rem, 7vw, 3rem); line-height: 1.2; letter-spacing: -0.045em; }
 .hero-price small { letter-spacing: 0; }
 .hero-gains, .row-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
@@ -367,7 +367,7 @@ summary::-webkit-details-marker { display: none; }
 .date-link:hover, .page-links a:hover, .row-footer a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .hero-answer { display: grid; gap: 4px; }
 .answer-prefix { font-size: .9rem; color: var(--secondary); font-weight: 500; letter-spacing: 0; display: block; }
-.answer-gain { color: var(--best); font-size: clamp(1.7rem, 6vw, 2.75rem); line-height: 1.25; letter-spacing: -0.03em; }
+.answer-gain { font-size: clamp(1.7rem, 6vw, 2.75rem); line-height: 1.25; letter-spacing: -0.03em; }
 .answer-gain span { font-size: 1rem; font-weight: 500; letter-spacing: normal; }
 .hero .hero-price { font-size: 1.25rem; letter-spacing: 0; }
 .hero .hero-gains { display: block; padding: 0; }
@@ -379,6 +379,7 @@ summary::-webkit-details-marker { display: none; }
 .lot-change svg, .breakdown summary svg { transition: transform 240ms ease; }
 .lot-edit { padding-block: 8px 16px; justify-items: start; }
 .lot-edit label { max-width: 100%; }
+.assumed-lot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .row-footer { justify-content: space-between; }
 .page-links { display: flex; flex-wrap: wrap; align-items: start; gap: 8px 16px; padding-block-start: 24px; }
 .page-links details { flex: 1; min-width: 8rem; }
@@ -397,7 +398,10 @@ thead th { white-space: normal; vertical-align: bottom; font-size: 0.875rem; }
 td { text-align: end; }
 .history-chart { display: grid; grid-template-columns: auto minmax(0, 1fr); width: 100%; gap: 0 4px; }
 .history-chart svg { display: block; width: 100%; }
-.chart-axis { display: flex; flex-direction: column; justify-content: space-between; text-align: end; }
+/* The plot runs from y=7 to y=103 in the 110-unit SVG. */
+.chart-axis { display: grid; grid-template-rows: 7fr 96fr 7fr; min-height: 0; text-align: end; }
+.chart-axis span { grid-column: 1; grid-row: 2; align-self: start; height: 0; line-height: 0; }
+.chart-axis span:last-child { grid-row: 3; }
 .chart-labels { grid-column: 2; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
 .chart-labels span { display: inline-flex; align-items: center; gap: 4px; }
 .history-chart figcaption { grid-column: 1 / -1; margin-block-start: 8px; }

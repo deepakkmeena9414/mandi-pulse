@@ -77,9 +77,28 @@ async function assemble(read: Read, selection: Selection): Promise<ReleaseBundle
   return { manifest, catalogue, boundaries, rules, markets: {}, routes: {}, quotes: [], ...selectedShards }
 }
 
-export async function loadBundle(selection: Selection): Promise<{ release: ReleaseBundle; saved: boolean; invalid?: boolean; cacheUnavailable?: boolean }> {
+type BundleSnapshot = { release: ReleaseBundle; saved: boolean; invalid?: boolean; cacheUnavailable?: boolean }
+
+async function readSavedBundle(key: string, selection: Selection): Promise<BundleSnapshot | null> {
+  try {
+    const documents = await saved(key)
+    validate.requireValid(validate.record(documents))
+    return { release: await assemble(async (path) => documents[path], selection), saved: true }
+  } catch {
+    return null
+  }
+}
+
+export async function loadBundle(selection: Selection, showSaved?: (snapshot: BundleSnapshot) => void): Promise<BundleSnapshot> {
   const key = validate.id(selection.districtId) && validate.id(selection.cropId)
     ? `selection/${selection.districtId}/${selection.cropId}` : 'catalogue'
+  const cachedBundle = showSaved ? readSavedBundle(key, selection) : null
+  let updated = false
+  if (showSaved) {
+    void cachedBundle?.then((snapshot) => {
+      if (snapshot && !updated) showSaved(snapshot)
+    })
+  }
   const documents: Record<string, unknown> = {}
   try {
     const release = await assemble(async (path) => {
@@ -94,16 +113,12 @@ export async function loadBundle(selection: Selection): Promise<{ release: Relea
       const paths = [latestPath, manifest.cataloguePath, manifest.basePath + catalogue.boundaryPath, manifest.basePath + catalogue.rulesPath]
       await save('catalogue', Object.fromEntries(paths.map((path) => [path, documents[path]])))
     }
+    updated = true
     return { release, saved: false, cacheUnavailable: !cached }
   } catch (error) {
-    try {
-      const documents = await saved(key)
-      validate.requireValid(validate.record(documents))
-      const release = await assemble(async (path) => documents[path], selection)
-      return { release, saved: true, invalid: error instanceof validate.InvalidBundle }
-    } catch {
-      throw error
-    }
+    const snapshot = await (cachedBundle ?? readSavedBundle(key, selection))
+    if (!snapshot) throw error
+    return { ...snapshot, invalid: error instanceof validate.InvalidBundle }
   }
 }
 
@@ -181,6 +196,19 @@ export interface HealthSnapshot {
   saved: boolean
 }
 
+async function readSavedHealth(): Promise<HealthSnapshot | null> {
+  try {
+    const copy = await saved('health')
+    validate.requireValid(validate.record(copy) && typeof copy.retrievedAt === 'number')
+    const manifest = copy.manifest === null ? null : validate.manifest(copy.manifest)
+    const report = validate.health(copy.report)
+    validate.requireValid(manifest ? matchesCapture(report, manifest) : report.lastComplete === null)
+    return { manifest, report, retrievedAt: copy.retrievedAt, saved: true }
+  } catch {
+    return null
+  }
+}
+
 export async function loadHealth(): Promise<HealthSnapshot> {
   try {
     const [pointer, stable] = await Promise.all([
@@ -190,6 +218,10 @@ export async function loadHealth(): Promise<HealthSnapshot> {
       }),
       request(healthPath, true).then(validate.health).catch(() => null),
     ])
+    if (!stable) {
+      const cached = await readSavedHealth()
+      if (cached && (pointer ? matchesCapture(cached.report, pointer) : cached.manifest === null)) return cached
+    }
     const report = pointer
       ? stable && matchesCapture(stable, pointer) ? stable
         : await request(pointer.basePath + 'health.json').then((value) => {
@@ -202,18 +234,8 @@ export async function loadHealth(): Promise<HealthSnapshot> {
     await save('health', { manifest: pointer, report, retrievedAt })
     return { manifest: pointer, report, retrievedAt, saved: false }
   } catch (error) {
-    try {
-      const copy = await saved('health')
-      // Only load copies written after validation and reconciliation completed.
-      if (validate.record(copy) && typeof copy.retrievedAt === 'number') {
-        const pointer = copy.manifest === null ? null : validate.manifest(copy.manifest)
-        const report = validate.health(copy.report)
-        validate.requireValid(pointer ? matchesCapture(report, pointer) : report.lastComplete === null)
-        return { manifest: pointer, report, retrievedAt: copy.retrievedAt, saved: true }
-      }
-    } catch {
-      throw error
-    }
+    const cached = await readSavedHealth()
+    if (cached) return cached
     throw error
   }
 }

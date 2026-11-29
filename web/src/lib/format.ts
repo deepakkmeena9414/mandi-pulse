@@ -3,9 +3,8 @@ import type { Language } from './contracts'
 export function formatters(language: Language) {
   const locale = language === 'hi' ? 'hi-IN' : 'en-IN'
   function rupees(value: number, digits = 2, showGain = false) {
-    const fractionDigits = Math.abs(value) >= 100 ? 0 : digits
     return new Intl.NumberFormat(locale, {
-      style: 'currency', currency: 'INR', minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits,
+      style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: digits,
       signDisplay: showGain ? 'exceptZero' : 'auto',
     }).format(value)
   }
