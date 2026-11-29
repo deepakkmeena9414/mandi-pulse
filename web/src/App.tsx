@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CircleAlert, Languages, Moon, Sprout, Sun, WifiOff } from 'lucide-react'
 import { en } from './i18n/en'
 import { hi } from './i18n/hi'
@@ -14,6 +14,7 @@ type DataState = { status: 'loading' | 'error' } | { status: 'ready'; release: F
 
 export function App() {
   const [settings, setSettings] = useState(loadSettings)
+  const latestSettings = useRef(settings)
   const [storageError, setStorageError] = useState(false)
   const [data, setData] = useState<DataState>({ status: 'loading' })
   const [offline, setOffline] = useState(() => !navigator.onLine)
@@ -61,7 +62,8 @@ export function App() {
   }, [settings.language, dark, t.brand])
 
   function update(patch: Partial<Settings>) {
-    const next = { ...settings, ...patch }
+    const next = { ...latestSettings.current, ...patch }
+    latestSettings.current = next
     setSettings(next)
     setStorageError(!saveSettings(next))
   }
@@ -95,7 +97,7 @@ export function App() {
           {storageError && <p className="notice"><CircleAlert size={18} aria-hidden="true" />{t.storage}</p>}
         </div>
         {data.status === 'error' ? <section className="state-panel" role="alert">
-          <CircleAlert size={28} aria-hidden="true" /><h1>{t.error}</h1><p>{t.errorBody}</p>
+          <CircleAlert size={28} aria-hidden="true" /><h1>{t.error}</h1><p>{offline ? t.errorOfflineBody : t.errorBody}</p>
           <button className="button primary" onClick={() => window.location.reload()}>{t.retry}</button>
         </section> : release && district && crop ? <Today key={`${district.id}/${crop.id}`} release={release} district={district}
           crop={crop} settings={settings} saveTrip={(trip) => update({ trip })} saveLot={(lot) => update({ lot })} changeArea={() => update({ districtId: null })}

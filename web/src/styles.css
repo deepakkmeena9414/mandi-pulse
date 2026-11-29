@@ -313,6 +313,8 @@ summary::-webkit-details-marker { display: none; }
 .editor-body { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .editor-footer { border-top: 1px solid var(--divider); display: grid; gap: 8px; }
 .preview { overflow-wrap: anywhere; }
+.invalid-fields { display: grid; gap: 4px; max-height: 25dvh; overflow: auto; padding: 4px; }
+.invalid-fields .button { max-width: 100%; text-align: start; }
 .editor-grid { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .field { display: grid; gap: 4px; align-content: start; min-width: 0; }
 .field label, .market-fields legend { font-weight: 600; font-size: 0.875rem; }

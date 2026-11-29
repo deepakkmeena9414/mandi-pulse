@@ -53,12 +53,44 @@ function ringContains([x, y]: Coordinates, ring: readonly Coordinates[]) {
   return inside ? 'inside' : 'outside'
 }
 
-export function resolveDistrict(boundaries: Boundaries, point: Coordinates) {
+function edgeWithinAccuracy(ring: readonly Coordinates[], [longitude, latitude]: Coordinates,
+  metresPerLongitude: number, metresPerLatitude: number, accuracyMetres: number) {
+  for (let index = 1; index < ring.length; index++) {
+    const [lon1, lat1] = ring[index - 1]!
+    const [lon2, lat2] = ring[index]!
+    const x = (lon1 - longitude) * metresPerLongitude
+    const y = (lat1 - latitude) * metresPerLatitude
+    const dx = (lon2 - lon1) * metresPerLongitude
+    const dy = (lat2 - lat1) * metresPerLatitude
+    const lengthSquared = dx * dx + dy * dy
+    const fraction = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, -(x * dx + y * dy) / lengthSquared))
+    if (Math.hypot(x + fraction * dx, y + fraction * dy) <= accuracyMetres) return true
+  }
+  return false
+}
+
+export function resolveDistrict(boundaries: Boundaries, point: Coordinates, accuracyMetres = 0) {
+  const [longitude, latitude] = point
+  if (!Number.isFinite(accuracyMetres) || accuracyMetres < 0
+    || !Number.isFinite(longitude) || Math.abs(longitude) > 180
+    || !Number.isFinite(latitude) || Math.abs(latitude) > 90) return null
+
+  // Lower bounds on metres per degree over the accuracy area give a conservative distance to each edge.
+  const metresPerLatitude = 6_330_000 * Math.PI / 180
+  const farthestLatitude = Math.abs(latitude) + accuracyMetres / metresPerLatitude
+  const metresPerLongitude = metresPerLatitude * Math.cos(farthestLatitude * Math.PI / 180)
+  if (accuracyMetres > 0 && (farthestLatitude >= 90
+    || Math.abs(longitude) + accuracyMetres / metresPerLongitude >= 180)) return null
+
   const matches = []
   for (const { properties, geometry } of boundaries.features) {
     const [exterior, ...holes] = geometry.coordinates
     if (!exterior) continue
-    const sides = [exterior, ...holes].map((ring) => ringContains(point, ring))
+    const rings = [exterior, ...holes]
+    if (accuracyMetres > 0 && rings.some((ring) =>
+      edgeWithinAccuracy(ring, point, metresPerLongitude, metresPerLatitude, accuracyMetres),
+    )) return null
+    const sides = rings.map((ring) => ringContains(point, ring))
     if (sides.includes('edge')) return null
     if (sides[0] === 'inside' && !sides.slice(1).includes('inside')) matches.push(properties.districtId)
   }

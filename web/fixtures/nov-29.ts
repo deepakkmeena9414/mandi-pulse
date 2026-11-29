@@ -9,16 +9,16 @@ const gurdaspur = [75.40, 32.04] as const
 // The Tanda Urmur and Kalanaur radish prices come from the plan's example.
 // Additional quotes, all costs, routes and GPS polygons are demonstration inputs.
 const marketData = [
-  { id: 'pb-tanda-urmur', district: 'hoshiarpur', en: 'Tanda Urmur', hi: 'टांडा उरमुड़', km: 10, reverseKm: 42, bounds: [1000, 1200, 1500], fee: 0 },
-  { id: 'pb-kalanaur', district: 'gurdaspur', en: 'Kalanaur', hi: 'कलानौर', km: 30, reverseKm: 10, bounds: [1700, 1700, 1700], fee: 0 },
+  { id: 'pb-tanda-urmur', district: 'hoshiarpur', en: 'Tanda Urmur', hi: 'टांडा उरमुड़', sourceName: 'Tanda Urmur APMC', km: 10, reverseKm: 42, bounds: [1000, 1200, 1500], fee: 0 },
+  { id: 'pb-kalanaur', district: 'gurdaspur', en: 'Kalanaur', hi: 'कलानौर', sourceName: 'Kalanaur APMC', km: 30, reverseKm: 10, bounds: [1700, 1700, 1700], fee: 0 },
   { id: 'pb-dasuya', district: 'hoshiarpur', en: 'Dasuya', hi: 'दसूया', km: 18, reverseKm: 34, bounds: [1350, 1510, 1600], fee: 1 },
   { id: 'pb-mukerian', district: 'hoshiarpur', en: 'Mukerian', hi: 'मुकेरियां', km: 26, reverseKm: 28, bounds: [1400, 1550, 1660], fee: 2 },
   { id: 'pb-dinanagar', district: 'gurdaspur', en: 'Dinanagar', hi: 'दीनानगर', km: 43, reverseKm: 16, bounds: [1170, 1260, 1380], fee: 0 },
   { id: 'pb-garhdiwala', district: 'hoshiarpur', en: 'Garhdiwala', hi: 'गढ़दीवाला', km: 14, reverseKm: 46, bounds: [970, 1130, 1210], fee: 0 },
 ] as const
 
-const markets: Market[] = marketData.map(({ id, district, en, hi, fee }) => ({
-  id, sourceTuple: ['Punjab', district === 'hoshiarpur' ? 'Hoshiarpur' : 'Gurdaspur', en],
+const markets: Market[] = marketData.map(({ id, district, en, hi, fee, ...source }) => ({
+  id, sourceTuple: ['Punjab', district === 'hoshiarpur' ? 'Hoshiarpur' : 'Gurdaspur', 'sourceName' in source ? source.sourceName : en],
   displayDistrictId: district, names: { en, hi }, cropIds: ['radish', 'carrot'],
   channel: 'wholesale', gate: null, verifiedOn: null,
   feePct: fee, feeSource: 'illustrative', feeAsOf: arrivalDate,

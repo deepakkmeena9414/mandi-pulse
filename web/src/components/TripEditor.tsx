@@ -22,8 +22,11 @@ interface Props {
 
 export function TripEditor({ trip, districtId, vehicles, markets, routes, language, t, format, preview, change, close }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [fields, setFields] = useState<Record<string, { text: string; invalid: boolean }>>({})
-  const invalid = Object.values(fields).some((field) => field.invalid)
+  const [fields, setFields] = useState<Record<string, {
+    text: string; invalid: boolean; labelKey: keyof Messages; marketId?: string
+  }>>({})
+  const invalidFields = Object.entries(fields).filter(([, field]) => field.invalid)
+  const invalid = invalidFields.length > 0
   const vehicle = vehicles.find(({ id }) => id === trip.vehicleId)
 
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -36,9 +39,10 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, langua
     })
   }
 
-  function field(id: string, label: string, value: number | null, min: number, max: number,
-    update: (number: number) => void, reset?: () => void, defaultValue?: number | null) {
+  function field(id: string, labelKey: keyof Messages, value: number | null, min: number, max: number,
+    update: (number: number) => void, reset?: () => void, defaultValue?: number | null, marketId?: string) {
     const current = fields[id]
+    const label = labelKey === 'rate' ? `${t.rate} (${t.rateUnit})` : t[labelKey]
     return (
       <div className="field">
         <label htmlFor={id}>{label}</label>
@@ -50,7 +54,7 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, langua
               const decimal = text.trim().replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - '०'.charCodeAt(0)))
               const number = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(decimal) ? Number(decimal) : NaN
               const valid = isInRange(number, min, max) && (id !== 'load' || number > 0)
-              setFields((previous) => ({ ...previous, [id]: { text, invalid: !valid } }))
+              setFields((previous) => ({ ...previous, [id]: { text, invalid: !valid, labelKey, marketId } }))
               if (valid) update(number)
             }} />
           {reset && <button type="button" className="button" aria-label={`${t.reset} · ${label}`}
@@ -63,6 +67,13 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, langua
         </small>
       </div>
     )
+  }
+
+  function focusField(id: string) {
+    const input = dialog.current?.ownerDocument.getElementById(id)
+    const details = input?.closest('details')
+    if (details) details.open = true
+    input?.focus()
   }
 
   function setRate(rate?: number) {
@@ -104,12 +115,12 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, langua
             </select>
           </div>
           <div className="editor-grid">
-            {field('load', t.load, trip.loadQuintals, 0, Infinity, (loadQuintals) => change({ ...trip, loadQuintals }))}
-            {field('minimum', t.minimum, trip.minimumGainPerTrip, 0, Infinity,
+            {field('load', 'load', trip.loadQuintals, 0, Infinity, (loadQuintals) => change({ ...trip, loadQuintals }))}
+            {field('minimum', 'minimum', trip.minimumGainPerTrip, 0, Infinity,
               (minimumGainPerTrip) => change({ ...trip, minimumGainPerTrip }))}
           </div>
           {vehicle && <>
-            {field('rate', `${t.rate} (${t.rateUnit})`, trip.rates[vehicle.id] ?? vehicle.ratePerVehicleKm, 0, Infinity,
+            {field('rate', 'rate', trip.rates[vehicle.id] ?? vehicle.ratePerVehicleKm, 0, Infinity,
               setRate, setRate, vehicle.ratePerVehicleKm)}
             <p className="meta">{t.sampleCost}{vehicle.asOf && ` · ${format.date(vehicle.asOf)}`}. {t.rateNote}</p>
           </>}
@@ -121,11 +132,12 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, langua
               return (
                 <fieldset className="market-fields" key={market.id}>
                   <legend>{market.names[language]}</legend>
-                  {field(`km-${market.id}`, t.oneWayKm, override?.oneWayKm ?? route?.oneWayKm ?? null, 0, Infinity,
-                    (value) => setMarket(market.id, 'oneWayKm', value), () => setMarket(market.id, 'oneWayKm'), route?.oneWayKm)}
-                  {field(`fee-${market.id}`, t.feePct, override?.feePct ?? market.feePct, 0, 100,
-                    (value) => setMarket(market.id, 'feePct', value), () => setMarket(market.id, 'feePct'), market.feePct)}
-                  <p className="meta">{t.origin} · {route ? t[route.method] : t.unknown}</p>
+                  {field(`km-${market.id}`, 'oneWayKm', override?.oneWayKm ?? route?.oneWayKm ?? null, 0, Infinity,
+                    (value) => setMarket(market.id, 'oneWayKm', value), () => setMarket(market.id, 'oneWayKm'), route?.oneWayKm, market.id)}
+                  {field(`fee-${market.id}`, 'feePct', override?.feePct ?? market.feePct, 0, 100,
+                    (value) => setMarket(market.id, 'feePct', value), () => setMarket(market.id, 'feePct'), market.feePct, market.id)}
+                  <p className="meta">{override?.oneWayKm !== undefined ? t.manual
+                    : route?.oneWayKm != null ? `${t.origin} · ${t[route.method]}` : t.unknown}</p>
                   {market.feeAsOf && <p className="meta">{t.fee} · {t.sampleCost} · {format.date(market.feeAsOf)}</p>}
                 </fieldset>
               )
@@ -136,7 +148,19 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, langua
           <div className="preview">
             <p className="eyebrow">{t.preview}</p>
             <p>{preview}</p>
-            {invalid && <p className="meta" role="status">{t.pending}</p>}
+            <div role="status">
+              {invalid && <>
+                <p className="meta">{t.pending}</p>
+                <ul className="invalid-fields">
+                  {invalidFields.map(([id, { labelKey, marketId }]) => {
+                    const market = markets.find(({ id }) => id === marketId)
+                    return <li key={id}><button type="button" className="button" onClick={() => focusField(id)}>
+                      {market && `${market.names[language]} · `}{t[labelKey]}
+                    </button></li>
+                  })}
+                </ul>
+              </>}
+            </div>
           </div>
           <div className="actions">
             <button type="button" className="button" onClick={() => close(false)}>{t.cancel}</button>

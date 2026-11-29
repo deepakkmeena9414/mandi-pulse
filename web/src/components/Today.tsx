@@ -133,7 +133,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
               <div><dt>{t.netTrip}</dt><dd>{format.rupees(estimate.netPerTrip)}</dd></div>
             </>}
           </dl>
-          <p className="meta">{t.origin} · {districtName}</p>
+          <p className="meta">{manual !== undefined ? t.manual : distance == null ? t.unknown : `${t.origin} · ${districtName}`}</p>
         </details>
       </li>
     )
@@ -201,7 +201,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
               <p className="meta"><Truck size={16} aria-hidden="true" />{format.number(trip.loadQuintals)} {t.quintals}
                 {vehicle && ` · ${vehicle.names[language]}`}
                 {rate != null && ` · ${format.number(rate)} ${t.rateUnit}`}</p>
-              <p className="meta">{t.origin} · {districtName}</p>
+              {baselineDistance != null && <p className="meta">{baselineOverride !== undefined ? t.manual : `${t.origin} · ${districtName}`}</p>}
             </div>
             <button ref={edit} className="button" onClick={() => setDraft({ ...settings.trip, vehicleId: vehicle?.id ?? '' })}>
               <Settings2 size={17} aria-hidden="true" />{t.edit}

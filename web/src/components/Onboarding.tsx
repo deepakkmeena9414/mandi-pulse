@@ -22,7 +22,7 @@ export function Onboarding({ release, settings, update, t }: Props) {
   const request = useRef(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const districtSearch = useRef<HTMLInputElement>(null)
-  const [moved, setMoved] = useState(false)
+  const [moved, setMoved] = useState(cropId !== null)
   useEffect(() => {
     if (moved) heading.current?.focus()
   }, [step, moved])
@@ -61,7 +61,7 @@ export function Onboarding({ release, settings, update, t }: Props) {
     }
     navigator.geolocation.getCurrentPosition(({ coords }) => {
       if (activeRequest !== request.current) return
-      const districtId = resolveDistrict(release.boundaries, [coords.longitude, coords.latitude])
+      const districtId = resolveDistrict(release.boundaries, [coords.longitude, coords.latitude], coords.accuracy)
       if (districtId && availableDistricts.some(({ id }) => id === districtId)) update({ districtId })
       else fallback()
     }, fallback, { timeout: 8_000, maximumAge: 0 })

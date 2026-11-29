@@ -36,6 +36,14 @@ describe('trip comparison', () => {
     expect(run([{ ...exactly, modalPerQuintal: 1290.01 }, tanda]).exceedsMinimumGain).toBe(true)
   })
 
+  it('uses the shorter route when both radish markets net exactly ₹950/q', () => {
+    const result = run([kalanaur, tanda], { loadQuintals: 1.312, ratePerVehicleKm: 16.4 })
+    expect(result.ranked.map(({ mandiId, netPerQuintal, gainPerTrip }) =>
+      [mandiId, netPerQuintal, gainPerTrip],
+    )).toEqual([[tanda.mandiId, 950, 0], [kalanaur.mandiId, 950, 0]])
+    expect(result.best?.mandiId).toBe(tanda.mandiId)
+  })
+
   it('applies percentage points to gross modal on a fractional load', () => {
     const result = run([{ ...tanda, modalPerQuintal: 1234.56, feePct: 2.5 }], { loadQuintals: 12.5 })
     expect(result.ranked[0]?.feePerQuintal).toBeCloseTo(30.864)
