@@ -1,0 +1,96 @@
+name: Capture mandi data
+
+on:
+  schedule:
+    - cron: '45 1,11 * * *' # 07:15 and 17:15 IST, matching config/coverage.json
+  workflow_dispatch:
+    inputs:
+      arrival_date:
+        description: IST arrival date (YYYY-MM-DD, blank for today)
+        type: string
+        required: false
+      recover:
+        description: Rebuild from the archived receipt for arrival_date
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: mandi-data-capture
+  queue: max
+
+jobs:
+  capture:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      ARCHIVE_DIR: pipeline/.tmp/capture/archive
+      SITE_DIR: pipeline/.tmp/capture/site
+      PRIOR_DIR: pipeline/.tmp/capture/prior
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+      - name: Restore the last published bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.ci.releases get-bundle "$SITE_DIR"
+      - name: Prepare seed data on first run
+        run: |
+          if [[ ! -f "$SITE_DIR/data/v1/latest.json" ]]; then
+            python3 -m pipeline run --date 2026-11-29 --offline data/snapshots/2026-11-29.json \
+              --seed --archive-dir "$ARCHIVE_DIR" --output-dir "$SITE_DIR"
+          fi
+          cp -R "$SITE_DIR" "$PRIOR_DIR"
+      - name: Restore raw history and resolve the target date
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_DATE: ${{ inputs.arrival_date }}
+          RECOVER: ${{ inputs.recover }}
+        run: |
+          if [[ "$RECOVER" == true && -z "$REQUESTED_DATE" ]]; then
+            echo 'Archive recovery requires arrival_date (YYYY-MM-DD).' >&2
+            exit 1
+          fi
+          target="${REQUESTED_DATE:-$(TZ=Asia/Kolkata date +%F)}"
+          python3 -m scripts.ci.releases restore-archive "$ARCHIVE_DIR" "$SITE_DIR" "$target"
+          printf 'date=%s\n' "$target" >> "$GITHUB_OUTPUT"
+      - name: Collect, screen, archive and publish
+        id: collect
+        if: inputs.recover != true
+        env:
+          # Actions masks repository secrets in logs. An unset secret yields an empty environment value.
+          DATA_GOV_IN_API_KEY: ${{ secrets.DATA_GOV_IN_API_KEY }}
+          CAPTURE_DATE: ${{ steps.target.outputs.date }}
+        run: |
+          capture_status=0
+          python3 -m pipeline run --date "$CAPTURE_DATE" \
+            --archive-dir "$ARCHIVE_DIR" --output-dir "$SITE_DIR" || capture_status=$?
+          case "$capture_status" in
+            0) ;;
+            1) cmp "$PRIOR_DIR/data/v1/latest.json" "$SITE_DIR/data/v1/latest.json" ;;
+            *) exit "$capture_status" ;;
+          esac
+          printf 'status=%s\n' "$capture_status" >> "$GITHUB_OUTPUT"
+      - name: Rebuild the public bundle from the archived receipt
+        if: inputs.recover == true
+        env:
+          CAPTURE_DATE: ${{ steps.target.outputs.date }}
+        run: python3 -m scripts.ci.releases recover "$ARCHIVE_DIR" "$SITE_DIR" "$CAPTURE_DATE"
+      - name: Persist raw revisions and the public bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.ci.releases save "$ARCHIVE_DIR" "$SITE_DIR" "$PRIOR_DIR"
+      - name: Report the collection result
+        if: steps.collect.outputs.status == '1'
+        env:
+          STATUS: ${{ steps.collect.outputs.status }}
+        run: exit "$STATUS"

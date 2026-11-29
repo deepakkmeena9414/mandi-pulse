@@ -9,7 +9,7 @@ The token column follows the ledger order **input / cached input / output / reas
 | Plan · 29 Nov, 21:10 IST | Codex CLI repository inspection, offline verification, openai-docs skill and custom role authoring | gpt-6.2-astra | high | Trip economics, data eligibility and release design need consistent decisions across web, pipeline and bot. | [Session prompt](evidence/sessions/20261129-211016-plan.prompt.md) · [Plan](docs/02-plan.md) · [ADRs](docs/adr/) · [Issue queue](docs/backlog.md) · [Guidance](AGENTS.md) · [Role TOMLs](docs/codex-agents/) | see ledger |
 | Build | | | | | | |
 | Test | | | | | | |
-| Review | | | | | | |
+| Review · 29 Nov, 23:10 IST | Codex fix pass for the Automate deployment review | gpt-6.2-sol | high | The release and Pages workflows share data, and retry ordering affects clients with cached manifests. | [Automate fix evidence](evidence/sessions/20261129-231017-fix-automate-deploy.md) | see ledger |
 | Document | | | | | | |
 | Ship | | | | | | |
 | Automate | | | | | | |

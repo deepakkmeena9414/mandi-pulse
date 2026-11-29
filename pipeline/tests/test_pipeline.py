@@ -151,6 +151,9 @@ class CollectionTests(unittest.TestCase):
                 self.assertEqual(collect.load_key(root), "fixture-local")
             with patch.dict(os.environ, {"DATA_GOV_IN_API_KEY": "fixture-env"}, clear=True):
                 self.assertEqual(collect.load_key(root), "fixture-env")
+            with patch.dict(os.environ, {"DATA_GOV_IN_API_KEY": ""}, clear=True):
+                with self.assertRaisesRegex(CaptureError, "^missing_or_invalid_api_key$"):
+                    collect.load_key(root)
 
 
 class CoverageAndScreeningTests(unittest.TestCase):

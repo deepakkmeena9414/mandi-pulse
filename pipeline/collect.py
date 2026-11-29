@@ -28,14 +28,18 @@ class Capture:
     source_updated_at: datetime | None
     records: list[dict]
     request_count: int
+    seed: bool = False
 
     def metadata(self) -> dict:
-        return {
+        metadata = {
             "arrivalDate": self.arrival_date.isoformat(),
             "fetchedAt": timestamp(self.fetched_at),
             "sourceUpdatedAt": timestamp(self.source_updated_at) if self.source_updated_at else None,
             "total": len(self.records), "requestCount": self.request_count,
         }
+        if self.seed:
+            metadata["captureKind"] = "seed"
+        return metadata
 
 
 class CaptureError(Exception):
@@ -53,7 +57,7 @@ class CaptureError(Exception):
 
 def load_key(root: Path) -> str:
     key = os.environ.get("DATA_GOV_IN_API_KEY")
-    if not key:
+    if key is None:
         try:
             for line in (root / ".env").read_text(encoding="utf-8").splitlines():
                 match = re.fullmatch(r"\s*(?:export\s+)?DATA_GOV_IN_API_KEY\s*=\s*(.*?)\s*", line)

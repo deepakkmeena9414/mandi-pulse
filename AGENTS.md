@@ -24,9 +24,11 @@ Plan-stage repository. The exploration scripts and saved observations run today.
 | Available, offline | `python3 scripts/explore/profile.py data/snapshots/2026-11-29.json --geography data/snapshots/2026-11-29-district-adjacency.json` | Prints full profile. Read-only. |
 | Available, offline | `python3 scripts/explore/profile.py` | Rebuilds data/samples/combined.csv from sample pages and prints sample profile. |
 | Available, live collection only | `python3 scripts/explore/fetch_snapshot.py` | Reads DATA_GOV_IN_API_KEY from local .env, requests the current IST date and writes dated JSON/CSV. Re-running overwrites that day’s exploratory files. |
-| Planned, unavailable | `python3 -m unittest discover -s pipeline/tests` | Offline pipeline unit and golden tests |
-| Planned, unavailable | `npm --prefix web run dev`, `npm --prefix web run build` | Local PWA and production bundle |
-| Planned, unavailable | `npm --prefix web test`, `npm --prefix web run e2e`, `npm --prefix web run audit:mobile` | Unit, Playwright/axe and Lighthouse gates |
+| Available, offline | `python3 -m unittest discover -s pipeline/tests`, `python3 -m unittest discover -s scripts/ci` | Pipeline unit, golden and publication tests |
+| Available, offline | `python3 -m pipeline run --date 2026-11-29 --offline data/snapshots/2026-11-29.json --seed --archive-dir pipeline/.tmp/seed/archive --output-dir pipeline/.tmp/seed/site` | Builds a labelled seed bundle from the saved snapshot. |
+| Available, after `npm ci` in `web/` | `npm --prefix web run dev`, `npm --prefix web run build` | Local PWA and production bundle |
+| Available, after `npm ci` in `web/` | `npm --prefix web run lint`, `npm --prefix web run typecheck`, `npm --prefix web test` | Lint, type and offline unit checks |
+| Planned, unavailable | `npm --prefix web run e2e`, `npm --prefix web run audit:mobile` | Playwright/axe and Lighthouse gates |
 
 ## Engineering and data rules
 

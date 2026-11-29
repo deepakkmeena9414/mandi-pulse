@@ -1,0 +1,276 @@
+import os
+import shutil
+import subprocess
+import unittest
+from contextlib import ExitStack
+from datetime import date, datetime, timezone
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from textwrap import dedent
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from unittest.mock import patch
+from zipfile import ZipFile
+
+from pipeline.__main__ import run
+from pipeline.archive import write_json
+from pipeline.codec import ROOT, encode, read_json
+from pipeline.collect import CaptureError
+from scripts.ci.releases import VERSION, Releases, main, recover, unpack
+
+DAY = date(2026, 11, 29)
+FIXTURES = ROOT / "data/fixtures"
+TEST_TMP = ROOT / "pipeline/.tmp"
+
+
+def setUpModule():
+    TEST_TMP.mkdir(exist_ok=True)
+
+
+class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(TemporaryDirectory(dir=TEST_TMP)))
+        self.assets = {}
+        self.fail_bundle = None
+        stack.enter_context(patch.dict(os.environ, {"GITHUB_REPOSITORY": "owner/mandi-pulse"}))
+        stack.enter_context(patch("scripts.ci.releases.gh", side_effect=self.github))
+        stack.enter_context(patch("urllib.request.OpenerDirector.open",
+                                  side_effect=AssertionError("HTTP disabled in release tests")))
+
+    def github(self, *args):
+        """Return the response shapes used from gh without a network or credentials."""
+        endpoint = "repos/owner/mandi-pulse/releases"
+        if args == ("api", "--paginate", "--slurp", f"{endpoint}?per_page=100"):
+            return encode([[{"draft": False, "tag_name": tag, "id": tag} for tag in self.assets]])
+        if args[:3] == ("api", "--paginate", "--slurp"):
+            tag = args[3].removeprefix(f"{endpoint}/").removesuffix("/assets?per_page=100")
+            return encode([[asset for asset, _ in self.assets[tag].values()]])
+        if args[0] == "api" and args[1].startswith(f"{endpoint}/tags/"):
+            return encode({"id": args[1].split("/")[-1]})
+        if args[0] == "api" and args[1].startswith(f"{endpoint}/assets/"):
+            asset_id = int(args[1].split("/")[-1])
+            self.assertEqual(args[2:], ("-H", "Accept: application/octet-stream"))
+            return next(data for assets in self.assets.values() for meta, data in assets.values()
+                        if meta["id"] == asset_id)
+        if args[:2] == ("release", "create"):
+            self.assertNotIn(args[2], self.assets)
+            self.assets[args[2]] = {}
+            return b""
+        if args[:2] == ("release", "upload"):
+            assets = self.assets[args[2]]
+            for filename in args[5:]:
+                path = Path(filename)
+                if path.name == self.fail_bundle:
+                    raise subprocess.CalledProcessError(1, ["gh", "release", "upload"])
+                self.assertNotIn(path.name, assets)
+                data = path.read_bytes()
+                asset_id = 1 + sum(map(len, self.assets.values()))
+                assets[path.name] = ({
+                    "name": path.name, "id": asset_id, "state": "uploaded", "size": len(data),
+                    "created_at": "2026-11-29T21:00:00Z", "digest": "sha256:" + sha256(data).hexdigest(),
+                }, data)
+            return b""
+        self.fail(f"Unexpected gh call {args}")
+
+    def publish_bundle(self, run_id, *, fetched_at, seed=False):
+        runner = self.root / str(run_id)
+        site, archive, prior = runner / "site", runner / "archive", runner / "prior"
+        storage = Releases()
+        storage.get_bundle(site, "")
+        if site.exists():
+            shutil.copytree(site, prior)
+            storage.restore_archive(archive, site, DAY)
+        fixture = read_json(FIXTURES / "punjab-markets.json")
+        fixture["metadata"]["fetched_at"] = fetched_at
+        replay = runner / "replay.json"
+        write_json(replay, fixture)
+        manifest = run(DAY, replay, archive, site, seed=seed)
+        if not prior.exists():
+            shutil.copytree(site, prior)
+        storage.save(archive, site, prior, f"bundle-2026-11-{run_id}-1.zip")
+        return manifest
+
+    def test_recovers_complete_receipt_after_only_bundle_upload_fails(self):
+        served = self.publish_bundle(200, fetched_at="2026-11-29T12:00:00Z", seed=True)
+        self.fail_bundle = "bundle-2026-11-201-1.zip"
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.publish_bundle(201, fetched_at="2026-11-29T16:00:00Z")
+        captured = read_json(self.root / "201/site" / VERSION / "latest.json")
+        self.fail_bundle = None
+        site, archive, prior = (self.root / name for name in ("retry", "archive", "prior"))
+        storage = Releases()
+        storage.get_bundle(site, "")
+        self.assertEqual(read_json(site / VERSION / "latest.json"), served)
+        shutil.copytree(site, prior)
+        storage.restore_archive(archive, site, DAY)
+        self.assertEqual(len(list(archive.glob("*/captures/*.json"))), 2)
+        after_midnight = datetime(2026, 11, 29, 19, tzinfo=timezone.utc)
+        empty_page = {"status": "ok", "offset": 0, "total": 0, "count": 0, "records": []}
+        live_retry = self.root / "live-retry"
+        shutil.copytree(site, live_retry)
+        with (patch.dict(os.environ, {"DATA_GOV_IN_API_KEY": "offline-test-key"}),
+              patch("pipeline.__main__.utc_now", return_value=after_midnight),
+              patch("pipeline.__main__.LivePages") as upstream):
+            upstream.return_value.return_value = empty_page
+            with self.assertRaisesRegex(CaptureError, "no_rows"):
+                run(DAY, None, archive, live_retry)
+            self.assertEqual(read_json(live_retry / VERSION / "latest.json"), served)
+            upstream.reset_mock()
+            with patch("sys.argv", ["releases", "recover", str(archive), str(site), DAY.isoformat()]):
+                main()
+            upstream.assert_not_called()
+        Releases().save(archive, site, prior, "bundle-2026-11-202-1.zip")
+        deployed = self.root / "deployed"
+        Releases().get_bundle(deployed, "")
+        self.assertEqual(read_json(deployed / VERSION / "latest.json"), captured)
+        health = read_json(deployed / VERSION / "health.json")
+        self.assertEqual(health["lastComplete"]["releaseId"], captured["releaseId"])
+        self.assertEqual((health["status"], health["attemptedAt"]), ("ok", captured["fetchedAt"]))
+
+    def test_recovery_requires_an_archived_live_receipt(self):
+        seed = self.publish_bundle(203, fetched_at="2026-11-29T12:00:00Z", seed=True)
+        site, archive = self.root / "site", self.root / "archive"
+        storage = Releases()
+        storage.get_bundle(site, "")
+        storage.restore_archive(archive, site, DAY)
+        with self.assertRaisesRegex(ValueError, "No archived live capture receipt"):
+            recover(archive, site, DAY)
+        self.assertEqual(read_json(site / VERSION / "latest.json"), seed)
+
+    def test_failed_deployment_does_not_displace_served_shards(self):
+        manifest_a = self.publish_bundle(300, fetched_at="2026-11-29T12:00:00Z")
+        served = self.root / "empty-origin"
+        pages_url = "https://owner.github.io/mandi-pulse"
+
+        def public_pages(request, *, timeout):
+            relative = urlsplit(request.full_url).path.removeprefix("/mandi-pulse/")
+            self.assertTrue(relative.startswith("data/v1/"))
+            path = served / relative
+            if not path.is_file():
+                raise HTTPError(request.full_url, 404, "Not found", {}, None)
+            return BytesIO(path.read_bytes())
+
+        storage = Releases()
+        initial = self.root / "initial"
+        storage.get_bundle(initial, "")
+        with patch("scripts.ci.releases.urlopen", side_effect=public_pages):
+            storage.prepare_deployment(initial, pages_url)
+            served = initial
+            manifest_b = self.publish_bundle(301, fetched_at="2026-11-29T13:00:00Z")
+            failed = self.root / "failed"
+            Releases().get_bundle(failed, "")
+            Releases().prepare_deployment(failed, pages_url)
+            # The Pages deployment for B fails, leaving A on the public origin.
+            manifest_c = self.publish_bundle(302, fetched_at="2026-11-29T14:00:00Z")
+            candidate = self.root / "candidate"
+            Releases().get_bundle(candidate, "")
+            self.assertFalse((candidate / manifest_a["cataloguePath"]).exists())
+            Releases().prepare_deployment(candidate, pages_url)
+            self.assertEqual(read_json(candidate / VERSION / "latest.json"), manifest_c)
+            self.assertTrue((candidate / manifest_a["cataloguePath"]).is_file())
+            self.assertFalse((candidate / manifest_b["basePath"]).exists())
+            for path in (served / manifest_a["basePath"]).rglob("*"):
+                if path.is_file():
+                    self.assertEqual((candidate / path.relative_to(served)).read_bytes(), path.read_bytes())
+
+            served = candidate  # C succeeds. A still backs cached manifests on a redeploy of C.
+            redeploy = self.root / "redeploy"
+            Releases().get_bundle(redeploy, "")
+            Releases().prepare_deployment(redeploy, pages_url)
+            self.assertTrue((redeploy / manifest_a["cataloguePath"]).is_file())
+            self.assertFalse((redeploy / manifest_b["cataloguePath"]).exists())
+
+            rollback = self.root / "rollback"
+            Releases().get_bundle(rollback, "bundle-2026-11-301-1.zip")
+            Releases().prepare_deployment(rollback, pages_url)
+            self.assertEqual(read_json(rollback / VERSION / "latest.json"), manifest_b)
+            self.assertTrue((rollback / manifest_c["cataloguePath"]).is_file())
+            self.assertFalse((rollback / manifest_a["cataloguePath"]).exists())
+
+    def test_release_fixture_blocks_http_even_if_key_is_loaded(self):
+        with (patch("pipeline.__main__.load_key", return_value="offline-test-key"),
+              patch("urllib.request.OpenerDirector._open", side_effect=AssertionError("HTTP transport reached"))
+              as transport):
+            with self.assertRaisesRegex(AssertionError, "HTTP disabled in release tests"):
+                run(DAY, None, self.root / "archive", self.root / "site")
+            transport.assert_not_called()
+
+    def test_history_and_failed_attempt_survive_fresh_runners(self):
+        first = self.root / "first"
+        site, archive, prior = first / "site", first / "archive", first / "prior"
+        Releases().get_bundle(site, "")
+        self.assertFalse(site.exists())
+        seed = run(DAY, FIXTURES / "punjab-markets.json", archive, site, seed=True)
+        shutil.copytree(site, prior)
+        # Give the complete replay a later receipt while keeping the same raw rows.
+        fixture = read_json(FIXTURES / "punjab-markets.json")
+        fixture["metadata"]["fetched_at"] = "2026-11-29T16:00:00Z"
+        replay = first / "replay.json"
+        write_json(replay, fixture)
+        live = run(DAY, replay, archive, site)
+        self.assertNotIn("captureKind", live)
+        first_bundle = "bundle-2026-11-100-1.zip"
+        Releases().save(archive, site, prior, first_bundle)
+
+        second = self.root / "second"
+        site, archive, prior = second / "site", second / "archive", second / "prior"
+        Releases().get_bundle(site, "")
+        Releases().restore_archive(archive, site, DAY)
+        self.assertEqual(len(list(archive.rglob("*.json.gz"))), 1)
+        self.assertEqual(len(list(archive.glob("*/captures/*.json"))), 2)
+        shutil.copytree(site, prior)
+        attempted_at = datetime(2026, 11, 29, 17, tzinfo=timezone.utc)
+        with (patch.dict(os.environ, {"DATA_GOV_IN_API_KEY": ""}),
+              patch("pipeline.__main__.utc_now", return_value=attempted_at)):
+            with self.assertRaisesRegex(CaptureError, "missing_or_invalid_api_key"):
+                run(DAY, None, archive, site)
+        # An interrupted publish can leave an unreferenced directory beside the retained releases.
+        (site / VERSION / "r" / ("a" * 64)).mkdir()
+        Releases().save(archive, site, prior, "bundle-2026-11-101-1.zip")
+
+        deployed = self.root / "deployed"
+        Releases().get_bundle(deployed, "")
+        self.assertEqual(read_json(deployed / VERSION / "latest.json"), live)
+        health = read_json(deployed / VERSION / "health.json")
+        self.assertEqual(health["status"], "failed")
+        self.assertEqual(health["lastComplete"]["releaseId"], live["releaseId"])
+        self.assertEqual({path.name for path in (deployed / VERSION / "r").iterdir()},
+                         {seed["releaseId"], live["releaseId"]})
+        self.assertEqual(len(self.assets["data-archive-2026-11"]), 5)
+
+        rollback = self.root / "rollback"
+        Releases().get_bundle(rollback, first_bundle)
+        self.assertEqual(read_json(rollback / VERSION / "health.json")["deploymentNote"], "operator_rollback")
+
+    def test_invalid_archive_path_cannot_escape_the_site(self):
+        bundle = self.root / "malformed.zip"
+        with ZipFile(bundle, "w") as output:
+            output.writestr("../outside.json", "{}")
+        with self.assertRaisesRegex(ValueError, "Unexpected file"):
+            unpack(bundle, self.root / "site")
+        self.assertFalse((self.root / "outside.json").exists())
+
+
+class DeployWorkflowTests(unittest.TestCase):
+    def test_pages_checkout_stays_on_queued_workflow_sha(self):
+        definition = (ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
+        checkout = definition.split("uses: actions/checkout@", 1)[1].split("      - ", 1)[0]
+        self.assertRegex(checkout, r"(?m)^\s+ref: \$\{\{ github\.sha \}\}$")
+        self.assertIn("if: needs.revision.outputs.current == 'true'", definition)
+        check = dedent(definition.split("        run: |\n", 1)[1].split("\n\n  build:", 1)[0])
+        revision_a, revision_b = "a" * 40, "b" * 40
+        for head, expected in ((revision_a, "true"), (revision_b, "false")):
+            with self.subTest(head=head), TemporaryDirectory(dir=TEST_TMP) as directory:
+                output = Path(directory) / "workflow-output"
+                result = subprocess.run(
+                    ["bash", "-ec", 'gh() { printf "%s\\n" "$MAIN_HEAD"; }\n' + check],
+                    env={**os.environ, "GITHUB_REPOSITORY": "owner/mandi-pulse", "GITHUB_SHA": revision_a,
+                         "MAIN_HEAD": head, "GITHUB_OUTPUT": str(output)},
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output.read_text(encoding="utf-8"), f"current={expected}\n")

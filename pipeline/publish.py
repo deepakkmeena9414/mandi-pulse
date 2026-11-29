@@ -118,7 +118,8 @@ def _shards(active: dict[date, Receipt], config: Coverage) -> tuple[dict, Screen
 
 
 def _last_complete(manifest: dict) -> dict:
-    return {field: manifest[field] for field in ("releaseId", "arrivalDate", "fetchedAt")}
+    return {field: manifest[field] for field in ("releaseId", "arrivalDate", "fetchedAt", "captureKind")
+            if field in manifest}
 
 
 def _attempt_health(attempted_at: datetime, target: date, status: str, reason: str | None,
@@ -203,6 +204,8 @@ def publish(archive: Archive, site: Path, config: Coverage, attempted_at: dateti
         "sourceUpdatedAt": metadata["sourceUpdatedAt"], "configRevision": config.revision,
         "captureSha256": metadata["recordsSha256"],
     }
+    if "captureKind" in metadata:
+        provenance["captureKind"] = metadata["captureKind"]
     quality = screened.quality
     missing_dates = sorted(set(days) - {d.isoformat() for d in active})
     complete_health = {
