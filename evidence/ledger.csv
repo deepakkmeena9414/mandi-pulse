@@ -1,2 +1,3 @@
 time,stage,model,effort,rationale,input_tokens,cached_input_tokens,output_tokens,reasoning_tokens,exit_code,thread_id,log
 20261129-204112,understand,gpt-6.2-astra,high,"Understand stage: unfamiliar API and data quality analysis, where wrong conclusions are expensive, so the strongest reasoning model at high effort",1127353,1082624,11429,1085,0,01a227dc-3641-7893-a937-3f9edd35e3e1,20261129-204112-understand.jsonl
+20261129-205406,understand-full,gpt-6.2-sol,medium,"Follow-up data pull and re-analysis that reuses the existing profiler and method: well-scoped, so the default model at medium is enough",3022009,2859136,20848,3359,0,01a227e8-066b-7f51-bef4-77535e1dc871,20261129-205406-understand-full.jsonl
