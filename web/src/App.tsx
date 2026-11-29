@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { CircleAlert, Languages, Moon, Sprout, Sun, WifiOff } from 'lucide-react'
+import { CircleAlert, Moon, Sun, WifiOff } from 'lucide-react'
 import { en } from './i18n/en'
 import { hi } from './i18n/hi'
 import type { ReleaseBundle } from './lib/contracts'
@@ -13,8 +13,18 @@ import { loadSettings, saveSettings } from './lib/settings'
 import type { Settings } from './lib/settings'
 import { Onboarding } from './components/Onboarding'
 import { Today } from './components/Today'
+import { Logo } from './components/Logo'
+import { Splash } from './components/Splash'
+import { BottomNav } from './components/BottomNav'
+import { VoiceOverlay } from './components/VoiceOverlay'
+import type { VoiceState } from './components/VoiceOverlay'
+import { matchTranscript, startRecognition } from './lib/voice'
+import type { VoiceFailure } from './lib/voice'
 
 const Health = lazy(() => import('./components/Health').then(({ Health }) => ({ default: Health })))
+
+const SettingsScreen = lazy(() => import('./components/SettingsScreen').then(({ SettingsScreen }) => ({ default: SettingsScreen })))
+const Alerts = lazy(() => import('./components/Alerts').then(({ Alerts }) => ({ default: Alerts })))
 
 type DataState = { key: string; status: 'error'; invalid: boolean } |
   { key: string; status: 'ready'; release: ReleaseBundle; saved: boolean; invalid?: boolean; cacheUnavailable?: boolean }
@@ -34,9 +44,19 @@ export function App() {
   const [retry, setRetry] = useState(0)
   const [attemptFailed, setAttemptFailed] = useState(false)
   const [install, setInstall] = useState<InstallPrompt | null>(null)
+  const [voice, setVoice] = useState<VoiceState | null>(null)
+  const [voiceFailure, setVoiceFailure] = useState<VoiceFailure | null>(null)
+  const stopSpeech = useRef<(() => void) | undefined>(undefined)
+  const voiceDestination = useRef<string | null>(null)
+  const voiceTrigger = useRef<HTMLElement | null>(null)
   const isHealth = route === '#/health'
-  const detailId = /^#\/mandi\/([a-z0-9_-]+)$/.exec(route)?.[1]
-  const { cropId, districtId } = areaDraft ?? (landing ? defaultSelection : settings)
+  const isSettings = route === '#/settings' || route === '#/lang'
+  const isOnboarding = route === '#/onboarding'
+  const detail = /^#\/mandi\/([a-z0-9_-]+)(\?from=map)?$/.exec(route)
+  const detailId = detail?.[1]
+  const view = route === '#/map' || detail?.[2] ? 'map' : route === '#/alerts' ? 'alerts' : 'today'
+  const screen = isHealth ? 'health' : isSettings ? 'settings' : isOnboarding ? 'onboarding' : view
+  const { cropId, districtId } = areaDraft ?? (isOnboarding ? { cropId: null, districtId: null } : landing ? defaultSelection : settings)
   const switchingArea = areaDraft !== null
   const key = cropId && districtId ? `${districtId}/${cropId}` : 'catalogue'
   const [offline, setOffline] = useState(() => !navigator.onLine)
@@ -53,6 +73,8 @@ export function App() {
     setSettings(next)
     setStorageError(!saveSettings(next))
   }
+
+  useEffect(() => () => stopSpeech.current?.(), [])
 
   useEffect(() => {
     const changeRoute = () => setRoute(window.location.hash)
@@ -78,6 +100,10 @@ export function App() {
       update(selection)
       setLanding(false)
       setAreaDraft(null)
+      if (voiceDestination.current || isOnboarding) {
+        window.location.hash = voiceDestination.current ?? '#/'
+        voiceDestination.current = null
+      }
     }
     setData({ key, status: 'ready', ...result })
   })
@@ -129,15 +155,75 @@ export function App() {
 
   useLayoutEffect(() => {
     document.documentElement.lang = settings.language === 'hi' ? 'hi-IN' : 'en-IN'
+    document.documentElement.dataset.textScale = String(settings.textScale)
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     document.title = t.brand
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#111613' : '#F7F8F6')
-  }, [settings.language, dark, t.brand])
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0D1611' : '#F5F6F1')
+  }, [settings.language, settings.textScale, dark, t.brand])
+
+  useLayoutEffect(() => {
+    if (document.scrollingElement) document.scrollingElement.scrollTop = 0
+  }, [screen])
 
   const selectedData = data?.key === key ? data : null
   const release = selectedData?.status === 'ready' ? selectedData.release : null
   const crop = release?.catalogue.crops.find(({ id }) => id === cropId)
   const district = release?.catalogue.districts.find(({ id, stateId }) => id === districtId && crop?.stateIds.includes(stateId))
+
+  const localDistricts = new Set(district ? [district.id, ...district.neighbourIds] : [])
+  const voiceMarkets = district ? (release?.markets[district.stateId]?.markets ?? []).filter(
+    (market) => market.displayDistrictId !== null && localDistricts.has(market.displayDistrictId),
+  ) : []
+  const speechMatch = voice?.transcript
+    ? matchTranscript(voice.transcript, release?.catalogue.crops ?? [], voiceMarkets) : null
+
+  function closeVoice(restoreFocus = true) {
+    stopSpeech.current?.()
+    stopSpeech.current = undefined
+    setVoice(null)
+    if (restoreFocus) requestAnimationFrame(() => voiceTrigger.current?.focus())
+  }
+
+  function openCropPicker(reason: VoiceFailure | null = null) {
+    closeVoice(false)
+    voiceDestination.current = null
+    setVoiceFailure(reason)
+    setAreaDraft({ cropId, districtId: null })
+    window.location.hash = '#/'
+  }
+
+  function speak() {
+    voiceTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setVoice({ transcript: '', phase: 'starting' })
+    stopSpeech.current = startRecognition(settings.language, {
+      listening: () => setVoice({ transcript: '', phase: 'listening' }),
+      result: (transcript, final) => {
+        if (final) {
+          const match = matchTranscript(transcript, release?.catalogue.crops ?? [], voiceMarkets)
+          if (!match.crop && !match.market) { openCropPicker('voiceNoMatch'); return }
+        }
+        setVoice({ transcript, phase: final ? 'ready' : 'listening' })
+      },
+      fallback: openCropPicker,
+    })
+  }
+
+  function useVoiceResult() {
+    const selectedCrop = speechMatch?.crop ?? crop
+    if (!selectedCrop) { openCropPicker('voiceNoMatch'); return }
+    const destination = speechMatch?.market ? `#/mandi/${speechMatch.market.id}` : '#/'
+    closeVoice(false)
+    if (selectedCrop.id === cropId && districtId) {
+      window.location.hash = destination
+      if (destination === '#/' && view === 'today') document.querySelector<HTMLElement>('.today-header h1')?.focus()
+    } else if (district && selectedCrop.stateIds.includes(district.stateId)) {
+      voiceDestination.current = destination
+      setAreaDraft({ cropId: selectedCrop.id, districtId: district.id })
+    } else {
+      setAreaDraft({ cropId: selectedCrop.id, districtId: null })
+      window.location.hash = '#/'
+    }
+  }
 
   function saveTrip(trip: Settings['trip']) {
     update({ trip, cropId, districtId })
@@ -150,15 +236,24 @@ export function App() {
   }
 
   function updateOnboarding(patch: Partial<Settings>) {
-    if (areaDraft && (patch.cropId || patch.districtId)) {
-      setAreaDraft({ ...areaDraft, ...patch })
+    if ((areaDraft || isOnboarding) && (patch.cropId || patch.districtId)) {
+      setAreaDraft({ ...{ cropId, districtId }, ...patch })
     } else {
       if (patch.cropId || patch.districtId) setLanding(false)
       update(patch)
     }
   }
 
+  function cancelArea() {
+    setAreaDraft(null)
+    setVoiceFailure(null)
+    voiceDestination.current = null
+    if (isOnboarding) window.location.hash = '#/'
+  }
+
   function changeArea() {
+    setVoiceFailure(null)
+    voiceDestination.current = null
     setAreaDraft({ cropId, districtId: null })
   }
 
@@ -168,23 +263,26 @@ export function App() {
         event.preventDefault()
         document.getElementById('content')?.focus()
       }}>{t.skip}</a>
-      <header className="topbar">
+      <header className="topbar" hidden={view !== 'today' && Boolean(district) && !isOnboarding && !isSettings}>
         <div className="topbar-inner">
-          <div className="brand"><span className="brand-mark"><Sprout size={22} aria-hidden="true" /></span>{t.brand}</div>
+          <Logo t={t} />
           <div className="top-actions">
-            <button className="button language-button" aria-label={`${t.language} · ${settings.language === 'en' ? t.hindi : t.english}`}
+            <button className="icon-button text-size" aria-label={`A+ · ${t.textSize} · ${settings.textScale}%`}
+              onClick={() => update({ textScale: settings.textScale === 100 ? 115 : settings.textScale === 115 ? 130 : 100 })}>A+</button>
+            {isHealth || isOnboarding || (!district && !isSettings)
+              ? <button className="icon-button" aria-label={t.theme} aria-pressed={dark}
+                onClick={() => update({ theme: dark ? 'light' : 'dark' })}>
+                {dark ? <Sun size={19} aria-hidden="true" /> : <Moon size={19} aria-hidden="true" />}
+              </button>
+              : null}
+            <button className="icon-button language-button" aria-label={`${t.languageGlyph} · ${t.language} · ${settings.language === 'en' ? t.hindi : t.english}`}
               onClick={() => update({ language: settings.language === 'en' ? 'hi' : 'en' })}>
-              <Languages size={17} aria-hidden="true" />
-              <span lang={settings.language === 'en' ? 'hi' : 'en'}>{settings.language === 'en' ? t.hindi : t.english}</span>
-            </button>
-            <button className="icon-button" aria-label={t.theme} aria-pressed={dark}
-              onClick={() => update({ theme: dark ? 'light' : 'dark' })}>
-              {dark ? <Sun size={19} aria-hidden="true" /> : <Moon size={19} aria-hidden="true" />}
+              {t.languageGlyph}
             </button>
           </div>
         </div>
       </header>
-      <main id="content" tabIndex={-1} className="page">
+      <main id="content" tabIndex={-1} className="page" data-view={view}>
         <div aria-live="polite" className="banners">
           {offline && <p className="notice"><WifiOff size={18} aria-hidden="true" />{t.offline}</p>}
           {(storageError || (!isHealth && selectedData?.status === 'ready' && selectedData.cacheUnavailable)) && <p className="notice"><CircleAlert size={18} aria-hidden="true" />{storageError ? t.storage : t.offlineStorage}</p>}
@@ -197,27 +295,40 @@ export function App() {
         {isHealth ? <Suspense fallback={<p role="status">{t.loading}</p>}>
           <Health currentDate={currentDate} offline={offline} language={settings.language} format={format} t={t} />
         </Suspense>
+          : isSettings ? <Suspense fallback={<p role="status">{t.loading}</p>}><SettingsScreen {...{ settings, update, dark, t }} /></Suspense>
           : selectedData?.status === 'error' ? <section className="state-panel" role="alert">
             <CircleAlert size={28} aria-hidden="true" /><h1>{t.error}</h1>
             <p>{offline ? t.errorOfflineBody : selectedData.invalid ? t.invalidData : t.errorBody}</p>
             <div className="actions">
               <button className="button primary" onClick={() => setRetry(retry + 1)}>{t.retry}</button>
-              {switchingArea && <button className="button" onClick={() => setAreaDraft(null)}>{t.backToSaved}</button>}
+              {switchingArea && <button className="button" onClick={cancelArea}>{t.backToSaved}</button>}
             </div>
           </section> : release && district && crop ? <Today key={`${district.id}/${crop.id}`} {...{
-            release, district, crop, settings, saveTrip, saveLot, changeArea, currentDate, format, t, detailId,
+            release, district, crop, settings, saveTrip, saveLot, changeArea, currentDate, format, t, detailId, view,
+            changeAlert: (trip: Settings['trip'], alertWhenPays: boolean) => update({ trip, alertWhenPays }),
+            changeLanguage: () => update({ language: settings.language === 'hi' ? 'en' : 'hi' }),
           }} />
           : !selectedData && districtId ? <div className="loading-state stack" aria-busy="true" role="status">
             <span className="sr-only">{t.loading}</span>
             <div className="skeleton skeleton-heading" /><div className="skeleton skeleton-hero" />
             <div className="skeleton" /><div className="skeleton" />
-          </div> : <Onboarding release={release} settings={areaDraft ? { ...settings, ...areaDraft } : settings} update={updateOnboarding} t={t} />}
-        <nav className="page-links" aria-label={t.siteNavigation}>
-          <a className="button" href={isHealth ? '#/' : '#/health'}>{isHealth ? t.backToToday : t.health}</a>
+          </div> : view === 'alerts' && !isOnboarding && !areaDraft
+            ? <Suspense fallback={<p role="status">{t.loading}</p>}><Alerts {...{ settings, format, t }}
+              change={(trip, alertWhenPays) => update({ trip, alertWhenPays })} /></Suspense>
+            : <Onboarding key={voiceFailure ?? 'onboarding'} release={release} settings={{ ...settings, cropId, districtId }} update={updateOnboarding} t={t}
+              initialStep={voiceFailure ? 2 : undefined} notice={voiceFailure ? t[voiceFailure] : undefined}
+              cancel={switchingArea && !districtId && (settings.districtId || landing) ? cancelArea : undefined} />}
+        <div className="page-links">
+          {!isSettings && <a className="button" href={isHealth ? '#/' : '#/health'}>{isHealth ? t.backToToday : t.health}</a>}
           {install ? <button className="button" onClick={() => { void install.prompt(); setInstall(null) }}>{t.install}</button>
             : <details><summary>{t.install}</summary><p className="meta">{t.installInstructions}</p></details>}
-        </nav>
+        </div>
       </main>
+      <BottomNav route={route} speak={speak} t={t} />
+      <Splash loading={!data && !isHealth && !isSettings} t={t} />
+      {voice && <VoiceOverlay state={voice} match={[speechMatch?.crop?.names[settings.language], speechMatch?.market?.names[settings.language]].filter(Boolean).join(' · ')}
+        terms={speechMatch ? [speechMatch.crop, speechMatch.market].flatMap((choice) => choice ? Object.values(choice.names) : []) : []}
+        language={settings.language} t={t} close={() => closeVoice()} choose={useVoiceResult} fallback={() => openCropPicker()} />}
     </>
   )
 }

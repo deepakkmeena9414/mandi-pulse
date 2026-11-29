@@ -14,7 +14,8 @@ function offlineShell(): Plugin {
       order: 'post',
       handler(_options, bundle) {
         const assets = Object.keys(bundle).filter((path) => path === 'index.html' || path.startsWith('assets/')).sort()
-        const shell = [...assets, 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']
+        const icons = ['favicon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']
+        const shell = [...assets, 'manifest.webmanifest', ...icons]
         const worker = readFileSync(new URL('./src/service-worker.js', import.meta.url), 'utf8')
         const manifest = readFileSync(new URL('./public/manifest.webmanifest', import.meta.url))
         const hash = createHash('sha256').update(worker).update(manifest)
@@ -22,7 +23,7 @@ function offlineShell(): Plugin {
           const file = bundle[path]!
           hash.update(file.type === 'asset' ? file.source : file.code)
         }
-        for (const path of ['icon-192.png', 'icon-512.png']) {
+        for (const path of icons) {
           hash.update(readFileSync(fileURLToPath(new URL(`./public/${path}`, import.meta.url))))
         }
         this.emitFile({

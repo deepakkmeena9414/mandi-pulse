@@ -11,8 +11,9 @@ export function formatters(language: Language) {
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 })
   const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
   const shortDate = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
+  const weekdayDate = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })
   const timestamp = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })
-  return { shortDate: (value: string) => shortDate.format(new Date(value)), rupees, number: number.format, date: (value: string) => date.format(new Date(value)), timestamp: (value: string) => timestamp.format(new Date(value)) }
+  return { weekdayDate: (value: string) => weekdayDate.format(new Date(value)), shortDate: (value: string) => shortDate.format(new Date(value)), rupees, number: number.format, date: (value: string) => date.format(new Date(value)), timestamp: (value: string) => timestamp.format(new Date(value)) }
 }
 
 export type Formatters = ReturnType<typeof formatters>

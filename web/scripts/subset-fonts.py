@@ -1,6 +1,9 @@
-"""Regenerate the app's WOFF2 subsets from the locked Fontsource packages."""
+"""Build licensed app subsets with FontTools, Brotli and HarfBuzz (hb-shape)."""
 
+import re
+import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
@@ -9,21 +12,27 @@ from fontTools.varLib.instancer import instantiateVariableFont
 WEB = Path(__file__).resolve().parents[1]
 PACKAGES = WEB / "node_modules" / "@fontsource-variable"
 OUTPUT = WEB / "src" / "fonts"
+ANEK = "anek-devanagari"
+DEVANAGARI = [*range(0x0900, 0x0980), 0x200C, 0x200D, 0x25CC]
 
 
-def make_subset(package, subset_name, family, filename, codepoints, weight=(400, 600)):
-    source = PACKAGES / package / "files" / f"{package}-{subset_name}-wght-normal.woff2"
-    font = TTFont(source)
+def read_font(package, script):
+    return TTFont(PACKAGES / package / "files" / f"{package}-{script}-wght-normal.woff2")
+
+
+def make_subset(font, family, filename, codepoints, weight, glyph_ids=None):
     options = subset.Options()
-    if package == "inter":
-        options.layout_features = ["ccmp", "kern", "locl", "mark", "mkmk", "tnum"]
-    else:
-        options.layout_features = ["*"]
+    options.layout_features = ["*"]
+    if "Latin" in family or "Numerals" in family:
+        options.layout_features = ["ccmp", "kern", "tnum"]
+    if glyph_ids is not None:
+        options.layout_scripts = ["dev2", "deva"]
+        options.layout_closure = False
+
     subsetter = subset.Subsetter(options=options)
-    subsetter.populate(unicodes=codepoints)
+    subsetter.populate(unicodes=codepoints, gids=glyph_ids or [])
     subsetter.subset(font)
     font = instantiateVariableFont(font, {"wght": weight})
-
     names = font["name"]
     postscript = family.replace(" ", "") + "-Regular"
     for name_id, value in {1: family, 3: postscript, 4: family, 6: postscript, 16: family}.items():
@@ -33,20 +42,41 @@ def make_subset(package, subset_name, family, filename, codepoints, weight=(400,
     font.save(OUTPUT / filename)
 
 
-OUTPUT.mkdir(parents=True, exist_ok=True)
+def hindi_glyphs():
+    # Keep the complete base alphabet and the shaped conjuncts used by the UI and catalogue.
+    # Other combinations can still shape through their component letters.
+    paths = [WEB / "src/i18n/hi.ts", WEB / "fixtures/nov-29.ts", WEB.parent / "config/coverage.json"]
+    words = set(re.findall(r"[\u0900-\u097f\u200c\u200d]+", "\n".join(p.read_text(encoding="utf8") for p in paths)))
+    with TemporaryDirectory() as temp:
+        font_path = Path(temp) / "anek.ttf"
+        word_path = Path(temp) / "words.txt"
+        font = read_font(ANEK, "devanagari")
+        font.flavor = None
+        font.save(font_path)
+        word_path.write_text("\n".join(sorted(words)), encoding="utf8")
+        shaped = subprocess.check_output(
+            ["hb-shape", "--language=hi", "--no-glyph-names", f"--text-file={word_path}", str(font_path)],
+            text=True,
+        )
+    return {int(glyph) for glyph in re.findall(r"(?:\[|\|)(\d+)=", shaped)}
 
+
+OUTPUT.mkdir(parents=True, exist_ok=True)
 make_subset(
-    "inter", "latin", "Mandi Pulse Inter", "inter-latin.woff2",
-    [*range(0x20, 0x7F), 0x00A0, 0x00B7, 0x00D7, 0x2013, 0x2014, 0x2018, 0x2019, 0x2026, 0x2212],
+    read_font(ANEK, "latin"), "Mandi Pulse Anek Latin", "anek-latin.woff2",
+    [*range(0x20, 0x7F), 0xA0, 0xB7, 0x2013, 0x2014, 0x2018, 0x2019, 0x2022, 0x2026, 0x2212],
+    (450, 800),
 )
 make_subset(
-    "inter", "latin", "Mandi Pulse Inter Numerals", "inter-numerals.woff2",
-    [*range(0x002B, 0x002F), *range(0x0030, 0x003A), 0x2212],
+    read_font(ANEK, "latin"), "Mandi Pulse Anek Numerals", "anek-numerals.woff2",
+    [*range(0x2B, 0x2F), *range(0x30, 0x3A), 0x2212], (450, 800),
+)
+make_subset(read_font(ANEK, "latin-ext"), "Mandi Pulse Anek Rupee", "anek-rupee.woff2", [0x20B9], (450, 800))
+make_subset(
+    read_font(ANEK, "devanagari"), "Mandi Pulse Anek Hindi", "anek-hindi.woff2",
+    DEVANAGARI, 600, glyph_ids=hindi_glyphs(),
 )
 make_subset(
-    "inter", "latin-ext", "Mandi Pulse Inter", "inter-rupee.woff2", [0x20B9],
-)
-make_subset(
-    "noto-sans-devanagari", "devanagari", "Mandi Pulse Noto Sans Devanagari", "noto-devanagari.woff2",
-    [*range(0x0900, 0x0980), 0x200C, 0x200D, 0x25CC], weight=400,
+    read_font("noto-sans-devanagari", "devanagari"), "Mandi Pulse Noto Sans Devanagari",
+    "noto-devanagari.woff2", DEVANAGARI, 400,
 )

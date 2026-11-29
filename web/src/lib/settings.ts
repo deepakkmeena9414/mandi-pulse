@@ -24,6 +24,8 @@ export interface SavedLot extends Lot {
 export interface Settings {
   language: Language
   theme: Theme
+  textScale: 100 | 115 | 130
+  alertWhenPays: boolean
   cropId: string | null
   districtId: string | null
   trip: TripSettings
@@ -32,7 +34,7 @@ export interface Settings {
 
 const key = 'mandi-pulse.settings.v1'
 const initial: Settings = {
-  language: 'en', theme: 'system', cropId: null, districtId: null, lot: null,
+  language: 'en', theme: 'system', textScale: 100, alertWhenPays: true, cropId: null, districtId: null, lot: null,
   trip: {
     vehicleId: 'tractor', loadQuintals: DEFAULT_LOAD_QUINTALS,
     minimumGainPerTrip: DEFAULT_MINIMUM_GAIN_PER_TRIP, rates: {}, overridesByDistrict: {},
@@ -58,6 +60,8 @@ export function loadSettings(): Settings {
     return {
       language: raw.language === 'hi' ? 'hi' : 'en',
       theme: raw.theme === 'dark' || raw.theme === 'light' ? raw.theme : 'system',
+      textScale: raw.textScale === 115 || raw.textScale === 130 ? raw.textScale : 100,
+      alertWhenPays: raw.alertWhenPays !== false,
       cropId: typeof raw.cropId === 'string' ? raw.cropId : null,
       districtId: typeof raw.districtId === 'string' ? raw.districtId : null,
       lot: typeof lot.cropId === 'string' && typeof lot.districtId === 'string'
