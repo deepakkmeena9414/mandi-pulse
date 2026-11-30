@@ -134,7 +134,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .gain-figure { font-size: clamp(2.6rem, calc(11.7vw + .6rem), 3.75rem); line-height: 1; font-weight: 800; letter-spacing: -.05em; }
 .hero[data-answer="true"] .gain-plus { color: var(--h2); }
 .gain-caption { max-width: 9ch; text-align: end; font-size: .94rem; font-weight: 700; line-height: 1.18; padding-block-end: 2px; }
-.gain-caption small { display: block; margin-block-start: 4px; font-weight: 600; }
+.gain-caption small { display: block; margin-block-start: 4px; margin-inline-start: 0; color: inherit; font-weight: 600; }
 .row-example-costs { display: block; font-size: .8rem; font-weight: 600; }
 .gain-caption:has(small) { max-width: 16ch; }
 .route-strip { background: var(--card); border: 1px solid var(--line); border-radius: 15px; padding: 5px 10px 8px; font-size: .82rem; font-weight: 700; }
@@ -173,7 +173,6 @@ body:has(dialog[open]) { overflow: hidden; }
   background: var(--card);
   border-radius: 24px;
   box-shadow: var(--shadow);
-  animation: rise .7s var(--ease) .18s both;
 }
 .receipt::after {
   content: "";
@@ -216,8 +215,8 @@ body:has(dialog[open]) { overflow: hidden; }
   box-shadow: var(--shadow);
   padding: 12px 13px;
   margin-block-start: 7px;
-  animation: rise .7s var(--ease) .24s both;
 }
+.hero + .trip-row { margin-block-start: 0; }
 .trip-row > div { flex: 1; min-width: 0; }
 .trip-row h2 { font-size: 1.02rem; }
 .trip-row .trip-icon { background: var(--sky50); color: var(--sky); height: 43px; width: 43px; }

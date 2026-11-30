@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { release } from '../../fixtures/nov-29'
 import { firstOpenSelection, loadBundle, loadHealth, reconcileHealth } from './published'
-import { legacyDefaultSelection } from './pilot-example'
+import { legacyDefaultSelection } from './example-costs'
 import type { HealthReport } from './contracts'
 import { InvalidBundle } from './validate'
 

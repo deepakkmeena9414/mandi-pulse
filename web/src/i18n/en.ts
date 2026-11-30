@@ -99,7 +99,7 @@ export const en = {
   feeSource: "Fee source",
   unverifiedCosts: "Costs are awaiting verification.",
   overrideFee: "Farmer-entered fee",
-  exampleFee: "Example fee",
+  exampleFee: "Fee: example, same for all mandis",
   health: "Data health",
   healthIntro: "See when quotes were collected and whether the latest update completed.",
   healthError: "Data health couldn’t load",

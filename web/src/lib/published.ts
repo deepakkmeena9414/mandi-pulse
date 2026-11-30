@@ -1,6 +1,6 @@
 import { trailingDates } from './calendar'
 import type { Catalogue, HealthReport, Manifest, ReleaseBundle } from './contracts'
-import { legacyDefaultSelection } from './pilot-example'
+import { legacyDefaultSelection } from './example-costs'
 import * as validate from './validate'
 
 const dataBase = 'data/v1/'
