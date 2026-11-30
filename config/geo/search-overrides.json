@@ -1,0 +1,33 @@
+{
+  "districts": {
+    "mp-east-nimar": ["Khandwa"],
+    "up-bhadohi": ["Sant Ravidas Nagar"],
+    "up-budaun": ["Badaun"],
+    "up-kheri": ["Lakhimpur Kheri"],
+    "up-maharajganj": ["Mahrajganj"],
+    "up-rae-bareli": ["Raebareli"],
+    "up-sant-kabeer-nagar": ["Sant Kabir Nagar"],
+    "up-shravasti": ["Sharavasti", "Shrawasti"],
+    "up-siddharth-nagar": ["Siddharthnagar"]
+  },
+  "markets": {
+    "mp-source-30a659d4145adbec27da411d": {
+      "method": "osm_market",
+      "query": "Chimanganj Mandi, Ujjain, Madhya Pradesh, India",
+      "osmSource": "https://www.openstreetmap.org/way/999581654",
+      "identitySource": "https://www.freepressjournal.in/indore/madhya-pradesh-muhurat-auction-starts-in-krishi-upaj-mandi"
+    },
+    "pb-source-a4f8598b8b7e88c362118839": {
+      "method": "osm_market",
+      "query": "Grain Market, Jalalabad, Fazilka, Punjab, India",
+      "osmSource": "https://www.openstreetmap.org/node/1331960003",
+      "identitySource": "https://punjab.gov.in/wp-content/uploads/2022/05/526-Sewa-Kendra-19-05-22-.pdf"
+    },
+    "pb-tanda-urmur": {
+      "method": "osm_town",
+      "query": "Urmar Tanda, Hoshiarpur, Punjab",
+      "osmSource": "https://www.openstreetmap.org/node/6054257206",
+      "identitySource": "https://censusindia.gov.in/nada/index.php/catalog/29218/download/32399/22080_1961_HOS.pdf"
+    }
+  }
+}

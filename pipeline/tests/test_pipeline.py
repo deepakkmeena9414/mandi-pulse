@@ -5,6 +5,7 @@ import os
 import socket
 import tempfile
 import unittest
+from collections import Counter
 from copy import deepcopy
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -19,6 +20,7 @@ from pipeline.__main__ import main, run
 from pipeline.codec import IST, ROOT, decode, encode, read_json
 from pipeline.collect import CaptureError, collect_pages, read_capture
 from pipeline.coverage import Coverage
+from pipeline.geography import estimated_road_km
 from pipeline.screen import screen
 
 FIXTURES = ROOT / "data/fixtures"
@@ -174,13 +176,17 @@ class CoverageAndScreeningTests(unittest.TestCase):
             geography = root / config["geographySource"]
             geography.parent.mkdir(parents=True)
             geography.write_bytes((ROOT / config["geographySource"]).read_bytes())
+            for source in config["geographyRegistry"].values():
+                destination = root / source
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes((ROOT / source).read_bytes())
             path = root / "config/coverage.json"
-            path.parent.mkdir()
             next(row for row in config["states"] if row["id"] == "pb")["enabled"] = False
             path.write_bytes(encode(config))
             reduced = Coverage(root)
             self.assertEqual(len(reduced.pairs), 30)
-            self.assertFalse(reduced.markets)
+            self.assertTrue(reduced.markets)
+            self.assertTrue(all(source[0] != "Punjab" for source in reduced.markets))
             with patch("pipeline.__main__.ROOT", root):
                 manifest = run(DAY, fixture("punjab-markets"), root / "archive", root / "site")
             release = root / "site" / manifest["basePath"]
@@ -251,13 +257,96 @@ class PublishTests(unittest.TestCase):
         ], [450, 197, 3])
         self.assertIsNone(manifest["sourceUpdatedAt"])  # The exploratory archive omitted this envelope field.
         release = self.site / manifest["basePath"]
-        self.assertEqual(read_json(self.site / manifest["cataloguePath"])["releaseId"], manifest["releaseId"])
+        catalogue = read_json(self.site / manifest["cataloguePath"])
+        self.assertEqual(catalogue["releaseId"], manifest["releaseId"])
         self.assertEqual(read_json(release / "manifest.json"), manifest)
         self.assertTrue(all(read_json(path)["releaseId"] == manifest["releaseId"]
                             for path in release.rglob("*.json")))
         raw = self.archive / DAY.isoformat() / f"{manifest['captureSha256']}.json.gz"
-        self.assertEqual(decode(gzip.decompress(raw.read_bytes())),
-                         read_json(ROOT / "data/snapshots/2026-11-29.json")["records"])
+        rows = read_json(ROOT / "data/snapshots/2026-11-29.json")["records"]
+        self.assertEqual(decode(gzip.decompress(raw.read_bytes())), rows)
+        self.check_sunday_geography(release, catalogue, rows)
+
+    def check_sunday_geography(self, release, catalogue, rows):
+        self.assertEqual(catalogue["geographyAttribution"], {
+            "text": "© OpenStreetMap contributors",
+            "url": "https://www.openstreetmap.org/copyright",
+            "licence": "ODbL 1.0",
+        })
+        districts = {row["id"]: row for row in catalogue["districts"]}
+        self.assertEqual(Counter(row["stateId"] for row in districts.values()), {"mp": 50, "up": 66, "pb": 9})
+        self.assertTrue(all(district["anchor"] is not None for district in districts.values()))
+        markets = {}
+        for state in catalogue["states"]:
+            shard = read_json(release / "markets" / f"{state['id']}.json")
+            crop_ids = {crop["sourceLabel"]: crop["id"] for crop in catalogue["crops"]
+                        if state["id"] in crop["stateIds"]}
+            observed = {}
+            for row in rows:
+                if row["state"] == state["sourceLabel"]:
+                    serving = observed.setdefault((row["state"], row["district"], row["market"]), set())
+                    if row["commodity"] in crop_ids:
+                        serving.add(crop_ids[row["commodity"]])
+            self.assertEqual({tuple(market["sourceTuple"]) for market in shard["markets"]}, set(observed))
+            for market in shard["markets"]:
+                self.assertEqual(market["cropIds"], sorted(observed[tuple(market["sourceTuple"])]))
+                self.assertEqual(market["gate"] is not None, market["locationMethod"] == "osm_market")
+                self.assertIsNone(market["verifiedOn"])
+                if market["locationConfidence"] == "needs_review":
+                    self.assertEqual(market["locationMethod"], "district_fallback")
+                markets[market["id"]] = market
+        self.assertTrue(any(market["gate"] is not None for market in markets.values()))
+        self.assertFalse(read_json(release / "rules.json")["validatedRoutes"])
+        self.assertEqual({path.stem for path in (release / "routes").glob("*.json")}, set(districts))
+        route_methods = Counter()
+        for district_id, district in districts.items():
+            shard = read_json(release / "routes" / f"{district_id}.json")
+            self.assertEqual(shard["districtId"], district_id)
+            self.assertEqual(shard["anchor"], district["anchor"])
+            neighbours = {district_id, *district["neighbourIds"]}
+            local = {key for key, market in markets.items() if market["displayDistrictId"] in neighbours}
+            self.assertCountEqual([route["marketId"] for route in shard["routes"]], local)
+            for route in shard["routes"]:
+                route_methods[route["method"]] += 1
+                self.assertEqual(route["destinationMethod"], markets[route["marketId"]]["locationMethod"])
+                if route["method"] == "unknown":
+                    self.assertEqual(route["destinationMethod"], "district_fallback")
+                    self.assertIsNone(route["oneWayKm"])
+                    self.assertIsNone(route["asOf"])
+                    self.assertEqual(route["reason"], "district_fallback_too_close_to_origin")
+                    continue
+                self.assertEqual(route["method"], "estimated")
+                self.assertIsInstance(route["oneWayKm"], int)
+                self.assertGreaterEqual(route["oneWayKm"], 0)
+                if route["destinationMethod"] == "district_fallback":
+                    self.assertGreater(route["oneWayKm"], 0)
+                self.assertTrue(date.fromisoformat(route["asOf"]))
+                self.assertTrue(route["source"])
+        self.assertEqual(route_methods, {"estimated": 1157, "unknown": 139})
+        kukshi = next(market for market in markets.values() if market["sourceTuple"] ==
+                      ["Madhya Pradesh", "Dhar", "Kukshi APMC"])
+        self.assertEqual(kukshi["locationConfidence"], "needs_review")
+        dhar_routes = read_json(release / "routes/mp-dhar.json")["routes"]
+        self.assertIn({
+            "marketId": kukshi["id"], "destinationMethod": "district_fallback", "method": "unknown",
+            "oneWayKm": None, "asOf": None, "reason": "district_fallback_too_close_to_origin",
+        }, dhar_routes)
+        default_district_id = catalogue["defaults"]["districtId"]
+        default_crop_id = catalogue["defaults"]["cropId"]
+        self.assertEqual((default_district_id, default_crop_id), ("mp-ujjain", "soybean"))
+        state_id = districts[default_district_id]["stateId"]
+        routes = read_json(release / "routes" / f"{default_district_id}.json")["routes"]
+        quotes = read_json(release / "quotes" / state_id / f"{default_crop_id}.json")["quotes"]
+        local = {route["marketId"]: route for route in routes if route["oneWayKm"] is not None}
+        groups = Counter()
+        for quote in quotes:
+            market = markets[quote["marketId"]]
+            if quote["marketId"] in local and market["channel"] == "wholesale":
+                self.assertIn(default_crop_id, market["cropIds"])
+                self.assertGreater(local[quote["marketId"]]["oneWayKm"], 0)
+                groups[quote["variety"], quote["grade"]] += 1
+        self.assertEqual(groups["Soyabeen", "FAQ"], 6)
+        self.assertEqual(max(groups.values()), 6)
 
     def test_ahmedgarh_keeps_raw_identity_and_corrected_display_district(self):
         manifest = self.publish()
@@ -265,7 +354,7 @@ class PublishTests(unittest.TestCase):
         market = next(m for m in read_json(release / "markets/pb.json")["markets"] if m["id"] == "pb-ahmedgarh")
         self.assertEqual(market["sourceTuple"], ["Punjab", "Sangrur", "Ahmedgarh APMC"])
         self.assertEqual(market["displayDistrictId"], "pb-malerkotla")
-        self.assertIsNone(market["gate"])
+        self.assertIsNone(market["verifiedOn"])
         potato = read_json(release / "quotes/pb/potato.json")["quotes"]
         self.assertCountEqual([q["grade"] for q in potato], ["Medium", "FAQ"])
         health = read_json(self.stable / "health.json")
@@ -274,6 +363,36 @@ class PublishTests(unittest.TestCase):
         radish = read_json(release / "quotes/pb/radish.json")["quotes"]
         self.assertEqual({q["marketId"]: q["modal"] for q in radish}, {"pb-kalanaur": 1700, "pb-tanda-urmur": 1200})
         self.assertEqual(read_json(release / "quotes/mp/radish.json")["quotes"], [])
+
+    def test_surveyed_ahmedgarh_gate_wins_over_generated_town_point(self):
+        config = read_json(ROOT / "config/coverage.json")
+        self.root.joinpath("config").mkdir()
+        gate = [Decimal("75.77"), Decimal("30.48")]
+        verified_on = "2026-11-28"
+        configured = next(row for row in config["markets"] if row["id"] == "pb-ahmedgarh")
+        configured.update(gate=gate, verifiedOn=verified_on)
+        sources = [config["geographySource"], *config["geographyRegistry"].values()]
+        for source in sources:
+            path = self.root / source
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((ROOT / source).read_bytes())
+        (self.root / "config/coverage.json").write_bytes(encode(config))
+        registry = read_json(self.root / config["geographyRegistry"]["markets"])
+        town = next(row for row in registry["markets"] if row["id"] == "pb-ahmedgarh")
+        self.assertEqual(town["method"], "osm_town")
+
+        with patch("pipeline.__main__.ROOT", self.root):
+            manifest = self.publish()
+        release = self.site / manifest["basePath"]
+        market = next(m for m in read_json(release / "markets/pb.json")["markets"] if m["id"] == "pb-ahmedgarh")
+        self.assertEqual((market["gate"], market["verifiedOn"]), (gate, verified_on))
+        self.assertEqual((market["locationMethod"], market["locationAsOf"]), ("field_verified", verified_on))
+        shard = read_json(release / "routes/pb-malerkotla.json")
+        route = next(r for r in shard["routes"] if r["marketId"] == "pb-ahmedgarh")
+        self.assertEqual(route["destinationMethod"], "field_verified")
+        self.assertEqual(route["method"], "estimated")
+        self.assertEqual(route["oneWayKm"], estimated_road_km(shard["anchor"], gate))
+        self.assertNotEqual(route["oneWayKm"], estimated_road_km(shard["anchor"], town["routePoint"]))
 
     def test_empty_first_run_has_health_only(self):
         with self.assertRaises(CaptureError):

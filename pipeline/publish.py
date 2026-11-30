@@ -11,6 +11,7 @@ from .archive import Archive, Receipt, write_json
 from .codec import digest, encode, parse_iso_date, parse_timestamp, read_json, timestamp
 from .collect import CaptureError
 from .coverage import Coverage
+from .geography import district_route
 from .screen import Quote, Screened
 
 
@@ -34,6 +35,29 @@ def _coverage_row(pair: tuple[str, str], quotes: list[Quote], config: Coverage) 
                 positive += 1
     return dict(stateId=pair[0], cropId=pair[1], markets=len({q.market for q in quotes}),
                 groups=len(matches), matchedQuotes=sum(map(len, matches)), positiveLocalPairs=positive)
+
+
+def _public_market(market: dict) -> dict:
+    fields = ("id", "sourceTuple", "displayDistrictId", "names", "cropIds", "channel", "gate",
+              "verifiedOn", "feePct", "feeSource", "feeAsOf", "reason")
+    result = {field: market[field] for field in fields}
+    if "method" in market:
+        result.update({
+            "locationMethod": market["method"], "locationConfidence": market["confidence"],
+            "locationSource": market["routePointSource"], "locationAsOf": market["routePointFetchedOn"],
+            "locationReviewReason": market["reviewReason"],
+        })
+    return result
+
+
+def _public_district(district: dict) -> dict:
+    fields = ("id", "stateId", "sourceLabel", "names", "anchor", "neighbourIds")
+    return {
+        **{field: district[field] for field in fields},
+        "anchorSource": district.get("source") if district["anchor"] is not None else None,
+        "anchorAsOf": district.get("fetchedOn") if district["anchor"] is not None else None,
+        "anchorReason": district.get("anchorReason"),
+    }
 
 
 def _shards(active: dict[date, Receipt], config: Coverage) -> tuple[dict, Screened, list[dict]]:
@@ -67,27 +91,29 @@ def _shards(active: dict[date, Receipt], config: Coverage) -> tuple[dict, Screen
         "catalogue.json": {
             "states": sorted(config.states.values(), key=lambda row: row["id"]),
             "crops": sorted(config.crops.values(), key=lambda row: row["id"]),
-            "districts": sorted(config.districts.values(), key=lambda row: row["id"]),
+            "districts": [_public_district(config.districts[key]) for key in sorted(config.districts)],
             "vehicles": config.vehicles, "boundaryPath": "boundaries.geojson", "rulesPath": "rules.json",
-            "defaults": config.defaults, "configRevision": config.revision,
+            "defaults": config.defaults, "geographyAttribution": config.geo_attribution,
+            "configRevision": config.revision,
         },
         "rules.json": config.rules,
         "boundaries.geojson": {"type": "FeatureCollection", "features": []},
     }
     for state_id in sorted(config.states):
-        shards[f"markets/{state_id}.json"] = {"markets": sorted(markets[state_id].values(), key=lambda m: m["id"])}
+        shards[f"markets/{state_id}.json"] = {
+            "markets": [_public_market(m) for m in sorted(markets[state_id].values(), key=lambda m: m["id"])]
+        }
+    markets_by_district = defaultdict(list)
+    for market in config.markets.values():
+        markets_by_district[market["displayDistrictId"]].append(market)
     for district_id, district in config.districts.items():
-        # Publish route rows only for reviewed registry entries, independent of reported prices.
-        district_ids = {district_id, *district["neighbourIds"]}
-        route_markets = [m for m in config.markets.values()
-                         if m["displayDistrictId"] in district_ids and m["cropIds"]
-                         and m["channel"] == "wholesale"]
+        route_markets = [market for local in (district_id, *district["neighbourIds"])
+                         for market in markets_by_district[local]]
         shards[f"routes/{district_id}.json"] = {
             "districtId": district_id, "anchor": district["anchor"],
             "anchorReason": district.get("anchorReason"),
             "routes": [
-                {"marketId": market["id"], "oneWayKm": None, "method": "unknown",
-                 "asOf": None, "reason": "distance_unverified"}
+                district_route(district, market)
                 for market in sorted(route_markets, key=lambda m: m["id"])
             ],
         }
