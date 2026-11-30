@@ -1,6 +1,13 @@
 export type Language = 'en' | 'hi'
 export type Names = Record<Language, string> & { pa?: string }
 export type Coordinates = readonly [longitude: number, latitude: number]
+export type DestinationMethod = 'osm_market' | 'osm_town' | 'district_fallback' | 'field_verified'
+
+export interface GeographyAttribution {
+  text: string
+  url: string
+  licence: string
+}
 
 export interface ReleaseShard {
   schemaVersion: 1
@@ -40,6 +47,8 @@ export interface Catalogue extends ReleaseShard {
   vehicles: readonly Vehicle[]
   boundaryPath: string
   rulesPath: string
+  defaults?: { districtId?: string; cropId?: string }
+  geographyAttribution?: GeographyAttribution | null
 }
 
 export interface Market {
@@ -65,6 +74,7 @@ export interface Route {
   oneWayKm: number | null
   method: 'road' | 'estimated' | 'unknown'
   asOf: string | null
+  destinationMethod?: DestinationMethod
 }
 
 export interface RouteShard extends ReleaseShard {

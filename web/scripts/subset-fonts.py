@@ -42,11 +42,14 @@ def make_subset(font, family, filename, codepoints, weight, glyph_ids=None):
     font.save(OUTPUT / filename)
 
 
-def hindi_glyphs():
-    # Keep the complete base alphabet and the shaped conjuncts used by the UI and catalogue.
-    # Other combinations can still shape through their component letters.
-    paths = [WEB / "src/i18n/hi.ts", WEB / "fixtures/nov-29.ts", WEB.parent / "config/coverage.json"]
-    words = set(re.findall(r"[\u0900-\u097f\u200c\u200d]+", "\n".join(p.read_text(encoding="utf8") for p in paths)))
+def hindi_heading_glyphs():
+    # Only titles and the wordmark use this face. Body copy and catalogue names use system fonts.
+    copy = (WEB / "src/i18n/hi.ts").read_text(encoding="utf8")
+    keys = ("brand", "todayHeadline", "savedHeadline", "mapTitle", "alertTitle", "health", "chooseLanguage",
+            "chooseCrop", "chooseDistrict", "screenError", "howCalculated", "mandiTitle")
+    texts = [re.search(rf"\b{key}:\s*(['\"])(.*?)\1", copy)[2] for key in keys]
+    words = set(re.findall(r"[\u0900-\u097f\u200c\u200d]+", " ".join(texts)))
+    codepoints = {ord(char) for word in words for char in word} | {0x200C, 0x200D, 0x25CC}
     with TemporaryDirectory() as temp:
         font_path = Path(temp) / "anek.ttf"
         word_path = Path(temp) / "words.txt"
@@ -58,23 +61,25 @@ def hindi_glyphs():
             ["hb-shape", "--language=hi", "--no-glyph-names", f"--text-file={word_path}", str(font_path)],
             text=True,
         )
-    return {int(glyph) for glyph in re.findall(r"(?:\[|\|)(\d+)=", shaped)}
+    glyphs = {int(glyph) for glyph in re.findall(r"(?:\[|\|)(\d+)=", shaped)}
+    return codepoints, glyphs
 
 
 OUTPUT.mkdir(parents=True, exist_ok=True)
 make_subset(
     read_font(ANEK, "latin"), "Mandi Pulse Anek Latin", "anek-latin.woff2",
     [*range(0x20, 0x7F), 0xA0, 0xB7, 0x2013, 0x2014, 0x2018, 0x2019, 0x2022, 0x2026, 0x2212],
-    (450, 800),
+    510,
 )
 make_subset(
     read_font(ANEK, "latin"), "Mandi Pulse Anek Numerals", "anek-numerals.woff2",
-    [*range(0x2B, 0x2F), *range(0x30, 0x3A), 0x2212], (450, 800),
+    [*range(0x2B, 0x2F), *range(0x30, 0x3A), 0x2212], 550,
 )
 make_subset(read_font(ANEK, "latin-ext"), "Mandi Pulse Anek Rupee", "anek-rupee.woff2", [0x20B9], (450, 800))
+hindi_codepoints, hindi_glyphs = hindi_heading_glyphs()
 make_subset(
     read_font(ANEK, "devanagari"), "Mandi Pulse Anek Hindi", "anek-hindi.woff2",
-    DEVANAGARI, 600, glyph_ids=hindi_glyphs(),
+    hindi_codepoints, 600, glyph_ids=hindi_glyphs,
 )
 make_subset(
     read_font("noto-sans-devanagari", "devanagari"), "Mandi Pulse Noto Sans Devanagari",

@@ -1,6 +1,6 @@
 import { Sep, SeparatedText } from './Sep'
-import { Component, lazy, Suspense, useEffect, useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { Bell, Info, Navigation } from 'lucide-react'
 import { fill } from '../i18n/fill'
 import type { District, HistoryShard, Market, Quote, ReleaseBundle } from '../lib/contracts'
@@ -10,20 +10,9 @@ import { directionBand, exactHistory } from '../lib/history'
 import { loadHistory } from '../lib/published'
 import type { TripEstimate } from '../lib/trip'
 import { DetailSheet } from './DetailSheet'
+import { PanelBoundary } from './LazyPanel'
 
 const HistoryChart = lazy(() => import('./HistoryChart'))
-
-class ChartBoundary extends Component<{ fallback: ReactNode; children: ReactNode }> {
-  state = { failed: false }
-
-  static getDerivedStateFromError() {
-    return { failed: true }
-  }
-
-  render() {
-    return this.state.failed ? this.props.fallback : this.props.children
-  }
-}
 
 interface Props {
   release: ReleaseBundle
@@ -32,17 +21,21 @@ interface Props {
   market: Market
   quote: Quote
   estimate: TripEstimate | undefined
-  origin: string
+  origin?: string
+  distance?: number | null
+  distanceMethod?: string
+  exampleCosts?: boolean
   feeSource: string
   currentDate: string
   language: 'en' | 'hi'
   format: Formatters
   t: Messages
   returnRoute?: string
-  lotName?: string
+  lotName: string
 }
 
-export function MandiDetail({ release, district, cropId, market, quote, estimate, origin, feeSource, currentDate, language, format, t, returnRoute = '#/', lotName }: Props) {
+export function MandiDetail({ release, district, cropId, market, quote, estimate, origin, distance = estimate?.oneWayKm ?? null,
+  distanceMethod, exampleCosts, feeSource, currentDate, language, format, t, returnRoute = '#/', lotName }: Props) {
   const [result, setResult] = useState<HistoryShard | 'error' | null>(null)
   const [retry, setRetry] = useState(0)
   const [windowDays, setWindowDays] = useState<7 | 30>(30)
@@ -74,8 +67,7 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
         <a className="chip" href="#/health" data-stale={release.manifest.arrivalDate !== currentDate}>
           {release.manifest.arrivalDate === currentDate ? t.reportedToday : t.quoteDate}<Sep />
           <time dateTime={release.manifest.arrivalDate}>{format.shortDate(release.manifest.arrivalDate)}</time></a>
-        <span className="chip"><span><SeparatedText text={lotName ?? `${quote.variety} · ${quote.grade}`} /></span></span>
-        {estimate && <span className="chip">{format.number(estimate.oneWayKm)} {t.km}</span>}
+        <span className="chip"><span><SeparatedText text={lotName} /></span></span>
       </div>
       <section className="detail-prices">
         <h2><strong>{money(quote.modal)}</strong> <span>{t.unitQ}<Sep />{t.modal}</span></h2>
@@ -97,11 +89,11 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
           <button className="button" onClick={() => { setResult(null); setRetry(retry + 1) }}>{t.retry}</button>
         </> : visibleCount === 0 ? <p>{t.historyEmpty}</p> : <>
           {visibleCount > 1 && <p className="meta">{format.date(visibleDays[0]!.date)} – {format.date(result.throughDate)}<Sep />{t.gapLegend}</p>}
-          <ChartBoundary fallback={<p role="status">{t.chartUnavailable}</p>}>
+          <PanelBoundary fallback={<p role="status">{t.chartUnavailable}</p>}>
             <Suspense fallback={<div className="skeleton full" aria-hidden="true" />}>
               <HistoryChart key={windowDays} days={visibleDays} format={format} t={t} />
             </Suspense>
-          </ChartBoundary>
+          </PanelBoundary>
           <details className="full">
             <summary>{t.historyTable}</summary>
             <div className="table-scroll" role="region" aria-label={t.historyTable} tabIndex={0}>
@@ -129,14 +121,21 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
       </section>
       <section className="detail-breakdown">
         <h2>{t.breakdown}</h2>
+        <p className="meta">{t.distance}<Sep />
+          {distance === null ? t.enterDistance : <>{format.number(distance)} {t.km}
+            {distanceMethod && <><Sep /><SeparatedText text={distanceMethod} /></>}</>}
+        </p>
+        {origin && <p className="meta"><SeparatedText text={origin} /></p>}
         {estimate ? <>
           <dl className="metrics-grid">
-            <div><dt>{t.distance}</dt><dd>{format.number(estimate.oneWayKm)} {t.km}</dd></div>
             <div><dt>{t.transport}{t.unitTrip}</dt><dd>{format.rupees(estimate.freightPerTrip, 0)}</dd></div>
+            <div><dt>{t.transport}{t.unitQ}</dt><dd>{money(estimate.freightPerQuintal)}</dd></div>
             <div><dt>{t.fee}{t.unitQ}</dt><dd>{money(estimate.feePerQuintal)}</dd></div>
             <div><dt>{t.net}{t.unitQ}</dt><dd>{money(estimate.netPerQuintal)}</dd></div>
+            <div><dt>{t.gainQ}</dt><dd>{estimate.gainPerQuintal === null ? t.gainUnavailable
+              : <>{format.rupees(estimate.gainPerQuintal, 2, true)}{t.unitQ}
+                {exampleCosts && <small className="row-example-costs">{t.withExampleCosts}</small>}</>}</dd></div>
           </dl>
-          <p className="meta"><SeparatedText text={origin} /></p>
           <p className="meta">{t.feeSource}<Sep />{feeSource}</p>
         </> : <p>{t.unverifiedCosts}</p>}
         <p className="meta">{t.capture}<Sep />{format.timestamp(release.manifest.fetchedAt)} IST</p>

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { release } from '../../fixtures/nov-29'
-import { loadBundle, loadHealth, reconcileHealth } from './published'
+import { firstOpenSelection, loadBundle, loadHealth, reconcileHealth } from './published'
+import { legacyDefaultSelection } from './pilot-example'
 import type { HealthReport } from './contracts'
 import { InvalidBundle } from './validate'
 
@@ -61,6 +62,21 @@ afterEach(() => {
 })
 
 describe('published v1 bundle', () => {
+  it('assembles and caches the published default with the original manifest, including offline', async () => {
+    files.set(manifest.cataloguePath, { ...catalogue, defaults: selection })
+    const initial = await loadBundle(legacyDefaultSelection, undefined, true)
+    expect(initial.release.quotes).toEqual([quotes[0]])
+    expect(fetchFile.mock.calls.filter(([url]) => url.endsWith('/latest.json'))).toHaveLength(1)
+    offline = true
+    expect(await loadBundle(legacyDefaultSelection, undefined, true)).toMatchObject({ saved: true, release: initial.release })
+    expect(await loadBundle(selection)).toMatchObject({ saved: true, release: initial.release })
+  })
+
+  it.each([undefined, { districtId: 'elsewhere', cropId: 'radish' }, { districtId: 'hoshiarpur' }])(
+    'falls back gracefully when catalogue defaults are unavailable or unsupported (%j)', (defaults) => {
+      expect(firstOpenSelection({ ...catalogue, defaults })).toEqual(legacyDefaultSelection)
+    },
+  )
   it('loads a coherent selected bundle from the app base and revalidates the pointer', async () => {
     const { release, saved } = await loadBundle(selection)
     expect(release.quotes).toEqual([quotes[0]])

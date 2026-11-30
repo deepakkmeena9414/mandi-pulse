@@ -4,9 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { Catalogue, Language, Manifest, Names } from '../lib/contracts'
 import type { Formatters } from '../lib/format'
 import type { Messages } from '../i18n/en'
-import { loadBundle, loadCatalogue, loadHealth, readCoverage } from '../lib/published'
+import { firstOpenSelection, loadBundle, loadCatalogue, loadHealth, readCoverage } from '../lib/published'
 import type { HealthSnapshot } from '../lib/published'
-import { defaultSelection } from '../lib/pilot-example'
 import { fill } from '../i18n/fill'
 import './Health.css'
 
@@ -171,6 +170,7 @@ function ReleaseId({ id, t }: { id: string; t: Messages }) {
 
 function MarketCoverage({ manifest, catalogue, currentDate, language, t, format, offline }: Props & { manifest: Manifest; catalogue: Catalogue }) {
   const [marketStatus, setMarketStatus] = useState<{ reported: Names[]; missing: Names[]; coveredCount: number } | 'loading' | 'error' | null>(null)
+  const defaultSelection = firstOpenSelection(catalogue)
   const defaultState = catalogue.districts.find(({ id }) => id === defaultSelection.districtId)?.stateId
   const [stateId, setStateId] = useState(defaultState ?? catalogue.states[0]?.id ?? '')
   const [cropId, setCropId] = useState(catalogue.crops.some(({ id }) => id === defaultSelection.cropId) ? defaultSelection.cropId : catalogue.crops[0]?.id ?? '')

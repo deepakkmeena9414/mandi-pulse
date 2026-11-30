@@ -1,9 +1,9 @@
 // Explicit what-if inputs for the documented Punjab radish comparison.
 // Keep these separate from the publisher's serving registry and validation rules.
-export const defaultSelection = { districtId: 'pb-hoshiarpur', cropId: 'radish' }
+export const legacyDefaultSelection = { districtId: 'pb-hoshiarpur', cropId: 'radish' }
 
 export const pilotExample = {
-  ...defaultSelection,
+  ...legacyDefaultSelection,
   lot: { variety: 'Raddish', grade: 'Grade A' },
   vehicleId: 'tractor-trolley',
   ratePerVehicleKm: 20,

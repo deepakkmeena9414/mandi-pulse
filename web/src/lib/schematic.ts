@@ -19,3 +19,9 @@ export function projectMarket({ distanceKm, bearingDegrees }: ReturnType<typeof 
   const angle = bearingDegrees * Math.PI / 180
   return { x: centre + Math.sin(angle) * distanceKm * pixelsPerKm, y: centre - Math.cos(angle) * distanceKm * pixelsPerKm }
 }
+
+export function referenceRings(farthestKm: number): [number, number] {
+  const outerKm = [30, 50, 100, 150].find((radius) => farthestKm <= radius)
+    ?? Math.ceil(farthestKm / 50) * 50
+  return [outerKm / 2, outerKm]
+}

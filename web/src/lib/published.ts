@@ -1,5 +1,6 @@
 import { trailingDates } from './calendar'
 import type { Catalogue, HealthReport, Manifest, ReleaseBundle } from './contracts'
+import { legacyDefaultSelection } from './pilot-example'
 import * as validate from './validate'
 
 const dataBase = 'data/v1/'
@@ -17,6 +18,15 @@ export function supportedSelection(catalogue: Catalogue, selection: Selection) {
   const district = catalogue.districts.find(({ id, stateId }) =>
     id === selection.districtId && crop?.stateIds.includes(stateId))
   return crop && district ? { crop, district } : null
+}
+
+export function firstOpenSelection(catalogue: Catalogue) {
+  const { districtId, cropId } = catalogue.defaults ?? {}
+  if (typeof districtId === 'string' && typeof cropId === 'string') {
+    const selection = { districtId, cropId }
+    if (supportedSelection(catalogue, selection)) return selection
+  }
+  return legacyDefaultSelection
 }
 
 function appUrl(path: string) {
@@ -54,10 +64,10 @@ async function saved(key: string) {
 
 type Read = (path: string) => Promise<unknown>
 
-async function assemble(read: Read, selection: Selection): Promise<ReleaseBundle> {
+async function assemble(read: Read, selection: Selection, useCatalogueDefault: boolean): Promise<ReleaseBundle> {
   const manifest = validate.manifest(await read(latestPath))
   const catalogue = validate.catalogue(await read(manifest.cataloguePath), manifest)
-  const selected = supportedSelection(catalogue, selection)
+  const selected = supportedSelection(catalogue, useCatalogueDefault ? firstOpenSelection(catalogue) : selection)
   const base = manifest.basePath
   const [boundaries, rules, selectedShards] = await Promise.all([
     read(base + catalogue.boundaryPath).then((value) => validate.boundaries(value, manifest, catalogue)),
@@ -79,20 +89,23 @@ async function assemble(read: Read, selection: Selection): Promise<ReleaseBundle
 
 type BundleSnapshot = { release: ReleaseBundle; saved: boolean; invalid?: boolean; cacheUnavailable?: boolean }
 
-async function readSavedBundle(key: string, selection: Selection): Promise<BundleSnapshot | null> {
+async function readSavedBundle(key: string, selection: Selection, useCatalogueDefault: boolean): Promise<BundleSnapshot | null> {
   try {
     const documents = await saved(key)
     validate.requireValid(validate.record(documents))
-    return { release: await assemble(async (path) => documents[path], selection), saved: true }
+    return { release: await assemble(async (path) => documents[path], selection, useCatalogueDefault), saved: true }
   } catch {
     return null
   }
 }
 
-export async function loadBundle(selection: Selection, showSaved?: (snapshot: BundleSnapshot) => void): Promise<BundleSnapshot> {
-  const key = validate.id(selection.districtId) && validate.id(selection.cropId)
+export async function loadBundle(selection: Selection, showSaved?: (snapshot: BundleSnapshot) => void, useCatalogueDefault = false): Promise<BundleSnapshot> {
+  const selectionKey = validate.id(selection.districtId) && validate.id(selection.cropId)
     ? `selection/${selection.districtId}/${selection.cropId}` : 'catalogue'
-  const cachedBundle = showSaved ? readSavedBundle(key, selection) : null
+  const key = useCatalogueDefault ? 'first-open' : selectionKey
+  const readCached = async () => await readSavedBundle(key, selection, useCatalogueDefault)
+    ?? (useCatalogueDefault ? readSavedBundle(selectionKey, selection, true) : null)
+  const cachedBundle = showSaved ? readCached() : null
   let updated = false
   if (showSaved) {
     void cachedBundle?.then((snapshot) => {
@@ -105,8 +118,13 @@ export async function loadBundle(selection: Selection, showSaved?: (snapshot: Bu
       const value = await request(path, path === latestPath)
       documents[path] = value
       return value
-    }, selection)
-    const cached = await save(key, documents)
+    }, selection, useCatalogueDefault)
+    const cacheWrites = [save(key, documents)]
+    if (useCatalogueDefault) {
+      const { districtId, cropId } = firstOpenSelection(release.catalogue)
+      if (release.routes[districtId]) cacheWrites.push(save(`selection/${districtId}/${cropId}`, documents))
+    }
+    const cached = (await Promise.all(cacheWrites)).every(Boolean)
     await save(`catalogue/${release.manifest.releaseId}`, release.catalogue)
     if (key !== 'catalogue') {
       const { manifest, catalogue } = release
@@ -116,7 +134,7 @@ export async function loadBundle(selection: Selection, showSaved?: (snapshot: Bu
     updated = true
     return { release, saved: false, cacheUnavailable: !cached }
   } catch (error) {
-    const snapshot = await (cachedBundle ?? readSavedBundle(key, selection))
+    const snapshot = await (cachedBundle ?? readCached())
     if (!snapshot) throw error
     return { ...snapshot, invalid: error instanceof validate.InvalidBundle }
   }

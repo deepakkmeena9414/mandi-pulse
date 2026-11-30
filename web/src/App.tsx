@@ -1,13 +1,13 @@
-import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CircleAlert, Moon, Sun, WifiOff, X } from 'lucide-react'
 import { en } from './i18n/en'
 import { hi } from './i18n/hi'
 import type { Catalogue, ReleaseBundle } from './lib/contracts'
 import { formatters } from './lib/format'
 import { todayInIst } from './lib/market-data'
-import { loadBundle, loadHealth, supportedSelection } from './lib/published'
+import { firstOpenSelection, loadBundle, loadHealth, supportedSelection } from './lib/published'
 import type { Selection } from './lib/published'
-import { defaultSelection } from './lib/pilot-example'
+import { legacyDefaultSelection } from './lib/pilot-example'
 import { InvalidBundle } from './lib/validate'
 import { loadSettings, saveSettings } from './lib/settings'
 import type { Settings } from './lib/settings'
@@ -16,6 +16,7 @@ import { Logo } from './components/Logo'
 import { BottomNav } from './components/BottomNav'
 import { DetailSheet } from './components/DetailSheet'
 import { LanguageGrid } from './components/LanguageGrid'
+import { LazyPanel } from './components/LazyPanel'
 import type { VoiceState } from './components/VoiceOverlay'
 import { matchTranscript, startRecognition } from './lib/voice'
 import type { VoiceFailure } from './lib/voice'
@@ -27,6 +28,7 @@ const Alerts = lazy(() => import('./components/Alerts').then(({ Alerts }) => ({ 
 const VoiceOverlay = lazy(() => import('./components/VoiceOverlay').then(({ VoiceOverlay }) => ({ default: VoiceOverlay })))
 
 const installDismissedKey = 'mandi-pulse.install-dismissed'
+const pickerRetryKey = 'mandiPulsePickerRetry'
 
 type DataState = { key: string; status: 'error'; invalid: boolean } |
   { key: string; status: 'ready'; release: ReleaseBundle; saved: boolean; invalid?: boolean; cacheUnavailable?: boolean }
@@ -40,10 +42,14 @@ export function App() {
   const latestSettings = useRef(settings)
   const [storageError, setStorageError] = useState(false)
   const [landing, setLanding] = useState(() => !settings.cropId && !settings.districtId)
-  const [areaDraft, setAreaDraft] = useState<Selection | null>(null)
+  const [areaDraft, setAreaDraft] = useState<Selection | null>(() => {
+    const retryCrop = window.history.state?.[pickerRetryKey]
+    return typeof retryCrop === 'string' || retryCrop === null ? { cropId: retryCrop, districtId: null } : null
+  })
   const [route, setRoute] = useState(() => window.location.hash)
   const [languageMenu, setLanguageMenu] = useState(false)
   const [data, setData] = useState<DataState | null>(null)
+  const [lastComparison, setLastComparison] = useState<Extract<DataState, { status: 'ready' }> | null>(null)
   const [retry, setRetry] = useState(0)
   const [attemptFailed, setAttemptFailed] = useState(false)
   const [install, setInstall] = useState<InstallPrompt | null>(null)
@@ -61,9 +67,17 @@ export function App() {
   const detailId = detail?.[1]
   const view = route === '#/map' || detail?.[2] ? 'map' : route === '#/alerts' ? 'alerts' : 'today'
   const screen = isHealth ? 'health' : isSettings ? 'settings' : isOnboarding ? 'onboarding' : view
-  const { cropId, districtId } = areaDraft ?? (isOnboarding ? { cropId: null, districtId: null } : landing ? defaultSelection : settings)
+  const useCatalogueDefault = landing && !areaDraft && !isOnboarding
+  const requested = areaDraft ?? (isOnboarding ? { cropId: null, districtId: null } : landing ? legacyDefaultSelection : settings)
   const switchingArea = areaDraft !== null
-  const key = cropId && districtId ? `${districtId}/${cropId}` : 'catalogue'
+  const key = useCatalogueDefault ? 'first-open'
+    : requested.cropId && requested.districtId ? `${requested.districtId}/${requested.cropId}` : 'catalogue'
+  const selectedData = data?.key === key ? data : lastComparison?.key === key ? lastComparison : null
+  const release = selectedData?.status === 'ready' ? selectedData.release : null
+  const preferred = release ? firstOpenSelection(release.catalogue) : undefined
+  const { cropId, districtId } = useCatalogueDefault && preferred ? preferred : requested
+  const requestedCrop = requested.cropId
+  const requestedDistrict = requested.districtId
   const [offline, setOffline] = useState(() => !navigator.onLine)
   const [now, setNow] = useState(() => Date.now())
   const currentDate = useMemo(() => todayInIst(new Date(now)), [now])
@@ -83,6 +97,11 @@ export function App() {
 
   useEffect(() => {
     const changeRoute = () => setRoute(window.location.hash)
+    if (window.history.state && Object.hasOwn(window.history.state, pickerRetryKey)) {
+      const state = { ...window.history.state }
+      delete state[pickerRetryKey]
+      window.history.replaceState(state, '')
+    }
     try {
       installDismissed.current = window.localStorage.getItem(installDismissedKey) === '1'
     } catch { /* Use in-memory state if storage is unavailable. */ }
@@ -116,16 +135,26 @@ export function App() {
         voiceDestination.current = null
       }
     }
-    setData({ key, status: 'ready', ...result })
+    const ready = { key, status: 'ready' as const, ...result }
+    setData(ready)
+    const { catalogue } = result.release
+    if (supportedSelection(catalogue, useCatalogueDefault ? firstOpenSelection(catalogue) : selection)) setLastComparison(ready)
+  })
+
+  const showLoadError = useEffectEvent((failedKey: string, error: unknown) => {
+    if (failedKey !== key) return
+    const invalid = error instanceof InvalidBundle
+    setData(selectedData?.status === 'ready' ? { ...selectedData, saved: true, invalid } : { key, status: 'error', invalid })
   })
 
   useEffect(() => {
     if (isHealth) return
     let active = true
-    const selection = cropId && districtId ? { cropId, districtId } : { cropId: null, districtId: null }
+    const selection = requestedCrop && requestedDistrict
+      ? { cropId: requestedCrop, districtId: requestedDistrict } : { cropId: null, districtId: null }
     loadBundle(selection, (snapshot) => {
       if (active) showBundle(selection, key, snapshot)
-    }).then(
+    }, useCatalogueDefault).then(
       (result) => {
         if (!active) return
         showBundle(selection, key, result)
@@ -135,13 +164,11 @@ export function App() {
         }, () => { if (active) setAttemptFailed(false) })
       },
       (error: unknown) => {
-        if (active) setData((previous) => previous?.key === key && previous.status === 'ready'
-          ? { ...previous, saved: true, invalid: error instanceof InvalidBundle }
-          : { key, status: 'error', invalid: error instanceof InvalidBundle })
+        if (active) showLoadError(key, error)
       },
     )
     return () => { active = false }
-  }, [cropId, districtId, key, isHealth, offline, retry])
+  }, [requestedCrop, requestedDistrict, useCatalogueDefault, key, isHealth, offline, retry])
 
   useEffect(() => {
     const theme = matchMedia('(prefers-color-scheme: dark)')
@@ -176,8 +203,6 @@ export function App() {
     if (document.scrollingElement) document.scrollingElement.scrollTop = 0
   }, [screen])
 
-  const selectedData = data?.key === key ? data : null
-  const release = selectedData?.status === 'ready' ? selectedData.release : null
   const crop = release?.catalogue.crops.find(({ id }) => id === cropId)
   const district = release?.catalogue.districts.find(({ id, stateId }) => id === districtId && crop?.stateIds.includes(stateId))
   const speechCatalogue = release?.catalogue ?? (isHealth ? healthCatalogue : null)
@@ -189,9 +214,13 @@ export function App() {
   const speechMatch = voice?.transcript
     ? matchTranscript(voice.transcript, speechCatalogue?.crops ?? [], voiceMarkets) : null
 
-  function closeVoice(restoreFocus = true) {
+  function stopVoice() {
     stopSpeech.current?.()
     stopSpeech.current = undefined
+  }
+
+  function closeVoice(restoreFocus = true) {
+    stopVoice()
     setVoice(null)
     if (restoreFocus) requestAnimationFrame(() => voiceTrigger.current?.focus())
   }
@@ -263,6 +292,16 @@ export function App() {
     if (isOnboarding) window.location.hash = '#/'
   }
 
+  function backToComparison() {
+    cancelArea()
+    window.location.hash = '#/'
+  }
+
+  function retryPicker() {
+    window.history.replaceState({ ...window.history.state, [pickerRetryKey]: cropId }, '')
+    window.location.reload()
+  }
+
   function changeArea() {
     setVoiceFailure(null)
     voiceDestination.current = null
@@ -324,14 +363,14 @@ export function App() {
           }}>{t.install}</button>
           <button className="icon-button" aria-label={t.dismissInstall} onClick={dismissInstall}><X size={19} aria-hidden="true" /></button>
         </aside>}
-        {isHealth ? <Suspense fallback={<p role="status">{t.loading}</p>}>
+        {isHealth ? <LazyPanel key="health" t={t} back={backToComparison}>
           <Health currentDate={currentDate} offline={offline} language={settings.language} format={format} t={t} onCatalogue={setHealthCatalogue} />
-        </Suspense>
-          : isSettings ? <Suspense fallback={<p role="status">{t.loading}</p>}><SettingsScreen {...{ settings, update, t }} /></Suspense>
+        </LazyPanel>
+          : isSettings ? <LazyPanel key="settings" t={t} back={backToComparison}><SettingsScreen {...{ settings, update, t }} /></LazyPanel>
           : view === 'alerts' && !areaDraft && !(release && district && crop)
-            ? <Suspense fallback={<p role="status">{t.loading}</p>}><Alerts {...{ settings, format, t }} change={changeAlert}
+            ? <LazyPanel key="alerts" t={t} back={backToComparison}><Alerts {...{ settings, format, t }} change={changeAlert}
               previewStatus={loadError ?? (!selectedData && districtId ? t.loading : undefined)}
-              retryPreview={loadError && !offline ? () => setRetry(retry + 1) : undefined} /></Suspense>
+              retryPreview={loadError && !offline ? () => setRetry(retry + 1) : undefined} /></LazyPanel>
           : selectedData?.status === 'error' ? <section className="state-panel" role="alert">
             <CircleAlert size={28} aria-hidden="true" /><h1>{t.error}</h1>
             <p>{loadError}</p>
@@ -346,9 +385,11 @@ export function App() {
           : !selectedData && districtId ? <div className="loading-state stack" aria-busy="true" role="status">
             <span className="sr-only">{t.loading}</span>
             <div className="skeleton skeleton-heading" /><div className="skeleton skeleton-hero" />
-          </div> : <Suspense fallback={<p role="status">{t.loading}</p>}><Onboarding key={voiceFailure ?? 'onboarding'} release={release} settings={{ ...settings, cropId, districtId }} update={updateOnboarding} t={t}
+          </div> : <LazyPanel key={isOnboarding ? 'onboarding' : 'picker'} t={t} back={backToComparison}
+            retry={isOnboarding ? undefined : retryPicker}><Onboarding key={voiceFailure ?? 'onboarding'} release={release} settings={{ ...settings, cropId, districtId }} update={updateOnboarding} t={t}
+              preferred={isOnboarding ? preferred : undefined}
               initialStep={voiceFailure ? 2 : undefined} notice={voiceFailure ? t[voiceFailure] : undefined}
-              cancel={switchingArea && !districtId && (settings.districtId || landing) ? cancelArea : undefined} /></Suspense>}
+              cancel={switchingArea && !districtId && (settings.districtId || landing) ? cancelArea : undefined} /></LazyPanel>}
       </main>
       <BottomNav route={route} speak={speak} speechDisabled={isHealth && !speechCatalogue} t={t} />
       {languageMenu && <DetailSheet title={t.chooseLanguage} onClose={() => setLanguageMenu(false)} t={t}>
@@ -360,9 +401,9 @@ export function App() {
           <a className="button" href="#/settings" onClick={() => setLanguageMenu(false)}>{t.appSettings}</a>
         </div>
       </DetailSheet>}
-      {voice && <Suspense fallback={null}><VoiceOverlay state={voice} match={[speechMatch?.crop?.names[settings.language], speechMatch?.market?.names[settings.language]].filter(Boolean).join(' · ')}
+      {voice && <LazyPanel sheet reopen t={t} back={() => closeVoice()} onError={stopVoice}><VoiceOverlay state={voice} match={[speechMatch?.crop?.names[settings.language], speechMatch?.market?.names[settings.language]].filter(Boolean).join(' · ')}
         terms={speechMatch ? [speechMatch.crop, speechMatch.market].flatMap((choice) => choice ? Object.values(choice.names) : []) : []}
-        language={settings.language} t={t} close={() => closeVoice()} choose={useVoiceResult} fallback={() => openCropPicker()} /></Suspense>}
+        language={settings.language} t={t} close={() => closeVoice()} choose={useVoiceResult} fallback={() => openCropPicker()} /></LazyPanel>}
     </>
   )
 }

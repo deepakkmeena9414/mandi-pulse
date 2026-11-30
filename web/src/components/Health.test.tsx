@@ -84,7 +84,7 @@ describe('public health', () => {
     expect(card.querySelector('h2')?.textContent).toBe(hi.healthFresh)
     expect(card.querySelector('svg.lucide-check')).toBeTruthy()
     expect([...card.querySelectorAll('time')].map((time) => time.dateTime)).toEqual([manifest.fetchedAt, complete.nextAttemptAt])
-    expect(card.textContent).toContain('609 मंडियाँ')
+    expect(card.textContent).toContain('देशभर के स्रोत में 609 मंडियाँ')
     expect(card.textContent).not.toContain(hi.sourceUpdate)
     const technical = host.querySelector<HTMLDetailsElement>('.health-technical')!
     expect(card.nextElementSibling).toBe(technical)

@@ -19,5 +19,10 @@ export function SettingsScreen({ settings, update, t }: {
       <a className="button" href="#/onboarding">{t.onboarding}</a>
       <a className="button" href="#/health">{t.health}</a>
     </div>
+    <section className="state-panel stack compact">
+      <h2>{t.install}</h2>
+      <p>{t.installSafari}</p>
+      <p>{t.installOther}</p>
+    </section>
   </section>
 }

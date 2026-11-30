@@ -115,6 +115,87 @@ afterEach(() => {
 })
 
 describe('review regressions', () => {
+  it('opens a published selection on first visit and keeps a different saved selection', async () => {
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false, release: { ...release, catalogue: { ...release.catalogue, defaults: { ...hoshiarpur, cropId: 'carrot' } } },
+    })
+    await act(async () => root.render(<App />))
+    expect(find('.context-chips').textContent).toContain('Carrot')
+    expect(loadSettings().cropId).toBeNull()
+    act(() => root.unmount())
+    root = createRoot(host)
+    await openApp(hoshiarpur)
+    expect(find('.context-chips').textContent).toContain('Radish')
+    expect(loadBundle).toHaveBeenLastCalledWith({ ...hoshiarpur, cropId: 'radish' }, expect.any(Function), false)
+  })
+
+  it('uses catalogue defaults in explicit onboarding and saves only after district choice', async () => {
+    const preferred = { districtId: 'gurdaspur', cropId: 'carrot' }
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false, release: { ...release, catalogue: { ...release.catalogue, defaults: preferred } },
+    })
+    history.replaceState(null, '', '#/onboarding')
+    await act(async () => root.render(<App />))
+    click(find<HTMLButtonElement>('.onboarding button', en.next))
+    expect(find('.onboarding .tile[aria-pressed="true"]').textContent).toBe('Carrot')
+    expect(loadSettings().districtId).toBeNull()
+    click(find<HTMLButtonElement>('.onboarding button', en.next))
+    expect(find('.district-choice').textContent).toBe('Gurdaspur')
+    await act(async () => find<HTMLButtonElement>('.district-choice').click())
+    expect(loadSettings()).toMatchObject(preferred)
+  })
+
+  it('labels gains until the rate and both contributing fees are farmer-entered', async () => {
+    const settings = loadSettings()
+    await openApp({ ...hoshiarpur, trip: { ...settings.trip, rates: { tractor: 20 }, overridesByDistrict: {
+      hoshiarpur: { 'pb-kalanaur': { feePct: 0 } },
+    } } })
+    expect(find('.answer-gain').textContent).toContain(en.withExampleCosts)
+    await act(async () => find<HTMLButtonElement>('button', en.edit).click())
+    await act(async () => { await import('./components/TripEditor') })
+    click(find<HTMLElement>('summary', en.perMandi))
+    changeInput('fee-pb-tanda-urmur', '0.0')
+    click(find<HTMLButtonElement>('button', en.save))
+    expect(find('.answer-gain').textContent).not.toContain(en.withExampleCosts)
+    expect(find('.market-row').querySelector('.row-example-costs')).toBeNull()
+    expect(find('.rank-list').textContent).toContain(en.withExampleCosts)
+  })
+
+  it('shows the plan’s per-quintal radish arithmetic for Kalanaur', async () => {
+    history.replaceState(null, '', '#/mandi/pb-kalanaur')
+    await openApp({ ...hoshiarpur, trip: { ...loadSettings().trip, loadQuintals: 10, rates: { tractor: 20 } } })
+    await act(async () => { await import('./components/MandiDetail') })
+    const metrics = [...host.querySelectorAll('.detail-breakdown dt')].map((label) =>
+      [label.textContent, label.nextElementSibling?.textContent])
+    expect(metrics).toContainEqual(['Freight/q', '₹120'])
+    expect(metrics.find(([label]) => label === en.gainQ)?.[1]).toContain('+₹420/q')
+  })
+
+  it('keeps null distances out of freight and the baseline until the farmer enters a number', async () => {
+    const shard = release.routes.hoshiarpur!
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: {
+      ...release, routes: { ...release.routes, hoshiarpur: { ...shard, routes: shard.routes.map((route) =>
+        route.marketId === 'pb-tanda-urmur' ? { ...route, oneWayKm: null, method: 'unknown', destinationMethod: 'district_fallback' }
+          : { ...route, destinationMethod: 'osm_town' }) } },
+    } })
+    await openApp(hoshiarpur)
+    const tanda = find('h3', 'Tanda Urmur').closest('li')!
+    expect(tanda.textContent).toContain(en.enterDistance)
+    expect(tanda.textContent).toContain(en.modal)
+    expect(find('.hero').textContent).toContain(en.unknownBaseline)
+    expect(host.querySelector('.answer-gain')).toBeNull()
+    expect(find('.rank-list').textContent).toContain(en.estimatedToTown)
+    await act(async () => find<HTMLButtonElement>('button', en.edit).click())
+    await act(async () => { await import('./components/TripEditor') })
+    click(find<HTMLElement>('summary', en.perMandi))
+    expect(find<HTMLInputElement>('#km-pb-tanda-urmur').value).toBe('')
+    expect(find('#km-pb-tanda-urmur-hint').textContent).toContain(en.enterDistance)
+    changeInput('km-pb-tanda-urmur', '0')
+    click(find<HTMLButtonElement>('button', en.save))
+    expect(find('.hero .baseline').textContent).toContain('Tanda Urmur')
+    expect(find('.answer-gain')).toBeTruthy()
+  })
+
   it.each([
     ['en', en, 'Lot Radish Grade A', null],
     ['hi', hi, 'माल मूली ग्रेड A', { ...freshLot, confirmed: false }],
@@ -272,7 +353,7 @@ describe('review regressions', () => {
       await import('./components/MandiDetail')
     })
     const labels = [find('.detail-breakdown p.meta').textContent, editorOrigin]
-    expect(labels).toEqual(['Farmer-entered distance', 'Farmer-entered distance'])
+    expect(labels).toEqual(['One-way distance 12 km Farmer-entered distance', 'Farmer-entered distance'])
   })
 
   it('focuses the crop heading when leaving Today from the focused change-area button', async () => {
@@ -348,11 +429,12 @@ describe('answer-first Today', () => {
 
   it('opens to the ₹9,200 estimate on first visit with no saved or confirmed lot', async () => {
     await act(async () => root.render(<StrictMode><App /></StrictMode>))
-    expect(loadBundle).toHaveBeenCalledWith({ ...publishedDistrict, cropId: 'radish' }, expect.any(Function))
+    expect(loadBundle).toHaveBeenCalledWith({ ...publishedDistrict, cropId: 'radish' }, expect.any(Function), true)
     expect(find('.hero h2').textContent).toContain('Kalanaur')
     expect(find('.answer-gain .sr-only').textContent).toBe('+₹9,200')
     expect(find('.hero').getAttribute('data-winner')).toBe('false')
-    expect(find('.hero').textContent).not.toContain(en.exampleEstimate)
+    expect(find('.answer-gain').textContent).toContain(en.withExampleCosts)
+    expect(find('.row-example-costs').textContent).toBe(en.withExampleCosts)
     expect(find('.hero').textContent).not.toContain(en.aboveMinimum)
     expect(find('.market-amount strong').textContent).toContain('₹1,640')
     expect(find('.hero .baseline').textContent).toContain('Tanda Urmur')
@@ -529,6 +611,16 @@ describe('review fix pass', () => {
     expect(host.querySelector('.install-banner')).toBeNull()
   })
 
+  it.each([['en', en], ['hi', hi]] as const)('keeps manual installation available in Settings (%s)', async (language, t) => {
+    history.replaceState(null, '', '#/settings')
+    localStorage.setItem('mandi-pulse.install-dismissed', '1')
+    await openApp({ ...hoshiarpur, language })
+    await act(async () => { await import('./components/SettingsScreen') })
+    expect(find('.settings-screen').textContent).toContain(t.installSafari)
+    expect(find('.settings-screen').textContent).toContain(t.installOther)
+    expect(host.querySelector('.install-banner')).toBeNull()
+  })
+
   it('opens the compact sources and assumptions from the dated footer', async () => {
     vi.setSystemTime(new Date('2026-11-30T00:00:00+05:30'))
     await openApp(hoshiarpur)
@@ -593,6 +685,21 @@ describe('review fix pass', () => {
     changeInput('alert-threshold', '999.99')
     expect(loadSettings().trip.minimumGainPerTrip).toBe(999.99)
     expect(find('.alert-preview').textContent).not.toContain('Gain must exceed')
+  })
+
+  it('distinguishes a genuine zero alert gain from missing comparison inputs', async () => {
+    history.replaceState(null, '', '#/alerts')
+    const trip = { ...loadSettings().trip, loadQuintals: 1, rates: { tractor: 20 } }
+    await openApp({ ...hoshiarpur, lot: freshLot, trip })
+    expect(find('.alert-preview').textContent).toContain(fill(en.alertZeroGain, { gain: '₹0' }))
+    act(() => root.unmount())
+    root = createRoot(host)
+    const pb = release.markets.pb!
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: { ...release, markets: {
+      pb: { ...pb, markets: pb.markets.map((market) => ({ ...market, feePct: null })) },
+    } } })
+    await openApp({ ...hoshiarpur, lot: freshLot, trip })
+    expect(find('.alert-preview').textContent).toContain(en.alertNoCurrentGain)
   })
 
   it.each([['en', en], ['hi', hi]] as const)('allows local alert edits with no cached quotes (%s)', async (language, t) => {
@@ -663,12 +770,13 @@ describe('review fix pass', () => {
     }
   })
 
-  it.each(['light', 'dark'] as const)('gives the winning Map name 4.5:1 contrast (%s)', async (theme) => {
+  it.each(['light', 'dark'] as const)('gives the winning Map pin 4.5:1 contrast (%s)', async (theme) => {
     history.replaceState(null, '', '#/map')
     await openApp({ ...hoshiarpur, lot: freshLot, theme })
     await act(async () => { await import('./components/MarketMap') })
     const pin = find('.map-pin[data-winner="true"]')
-    expect(pin.textContent).toContain('★ Kalanaur')
+    expect(pin.getAttribute('aria-label')).toContain('Kalanaur')
+    expect(pin.textContent).toBe('1')
     const baseStyles = readFileSync(new FileURL('./styles.css', import.meta.url), 'utf8')
     const vividStyles = readFileSync(new FileURL('./vivid.css', import.meta.url), 'utf8')
     const style = document.createElement('style')

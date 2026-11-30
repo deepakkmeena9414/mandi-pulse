@@ -26,7 +26,7 @@ it('keeps the current quote and dated price table when the lazy chart chunk reje
   try {
     await act(async () => root.render(<MandiDetail
       release={release} district={release.catalogue.districts[0]!} cropId="radish" market={market} quote={quote}
-      estimate={undefined} origin="" feeSource="" currentDate={date} language="en" format={formatters('en')} t={en}
+      estimate={undefined} lotName="Radish · Grade A" origin="" feeSource="" currentDate={date} language="en" format={formatters('en')} t={en}
     />))
     await vi.waitFor(() => expect(host.querySelector('[role="status"]')?.textContent).toBe('Price chart unavailable.'))
     expect(host.querySelector('h1')?.textContent).toBe('Tanda Urmur mandi')
