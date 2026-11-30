@@ -221,7 +221,7 @@ describe('review regressions', () => {
     expect(changeLot.getAttribute('aria-expanded')).toBe('false')
     expect(loadSettings().lot).toEqual(freshLot)
     expect(hero.getAttribute('data-winner')).toBe('true')
-    expect(find('.hero-tag').textContent).toBe(t.best)
+    expect(find('.hero-tag').textContent).toBe(t.estimateTag)
     expect(find('.receipt-notes').textContent).toContain(t.aboveMinimum)
   })
 
@@ -402,6 +402,58 @@ describe('review regressions', () => {
   })
 })
 
+describe('the published 29 November release', () => {
+  beforeEach(async () => {
+    const published = await vi.importActual<typeof import('./lib/published')>('./lib/published')
+    const fixture = new FileURL('../fixtures/published-2026-11-29/', import.meta.url)
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const path = new URL(String(input)).pathname.slice(1)
+      if (!path.startsWith('data/v1/') || path.includes('..')) throw new Error(`Unexpected request: ${path}`)
+      return new Response(readFileSync(new FileURL(path, fixture), 'utf8'))
+    })
+    vi.mocked(loadBundle).mockImplementation(published.loadBundle)
+    vi.setSystemTime(new Date('2026-11-30T00:42:00+05:30'))
+  })
+
+  it('shows Ujjain soybean net estimates and an animated gain on a fresh visit', async () => {
+    expect(localStorage.length).toBe(0)
+    await act(async () => root.render(<App />))
+    expect(find('.context-chips').textContent).toMatch(/Ujjain.*Soybean/)
+    expect(find('.hero h2').textContent).toBe('Gautampura')
+    expect(find('.answer-gain .sr-only').textContent).toBe('+₹29,960')
+    expect(find('.answer-gain').textContent).toContain(en.withExampleCosts)
+    expect(find('.route-strip').textContent).toContain('Ujjain district centre')
+    expect(find('.hero-lot').textContent).toContain('Soybean')
+    expect(find('.ranking-title .meta').textContent).toBe(en.afterCosts)
+    expect(find('.rank-list').textContent).toContain('₹7,449/q')
+    expect(find('.rank-list').textContent).toContain('+₹29,960/trip')
+    expect(find('.receipt').textContent).toContain(en.exampleFee)
+    expect(host.textContent).not.toContain(en.missingBaselineCosts)
+    expect(host.textContent).not.toContain(en.missingCosts)
+    expect(find('.hero-tag time').getAttribute('datetime')).toBe('2026-11-29')
+    expect(host.querySelector('.context-strip')).toBeNull()
+    expect(localStorage.length).toBe(0)
+  })
+
+  it('requires manual distance for Dhar’s Kukshi even with example freight and fees', async () => {
+    await openApp({ districtId: 'mp-dhar', cropId: 'soybean' })
+    const kukshi = [...host.querySelectorAll('.market-heading')].find((row) => row.querySelector('h3')?.textContent === 'Kukshi')!
+    expect(kukshi.textContent).toContain(en.enterDistance)
+    expect(kukshi.textContent).toContain(en.modal)
+    expect(find('.hero').textContent).toContain(en.unknownBaseline)
+    expect(host.querySelector('.answer-gain, .context-strip')).toBeNull()
+    await act(async () => find<HTMLButtonElement>('button', en.edit).click())
+    await act(async () => { await import('./components/TripEditor') })
+    click(find<HTMLElement>('summary', en.perMandi))
+    const field = find('legend', 'Kukshi').closest('fieldset')!.querySelector('input')!
+    expect(field.value).toBe('')
+    changeInput(field.id, '12')
+    click(find<HTMLButtonElement>('button', en.save))
+    expect(find('.answer-gain').textContent).toContain(en.withExampleCosts)
+    expect(find('.hero .baseline').textContent).toContain('Dhar')
+  })
+})
+
 describe('answer-first Today', () => {
   const publishedDistrict = { districtId: 'pb-hoshiarpur' }
   const selectedIds = ['pb-tanda-urmur', 'pb-kalanaur']
@@ -490,6 +542,11 @@ describe('Today trust states', () => {
     ...freshLot, baselineId: 'pb-tanda-urmur', marketId: 'pb-kalanaur',
     validatedOn: '2026-11-28', validThrough: '2026-11-30', latestArrivalIST: '09:00',
   }
+  const verifiedCosts = {
+    ...release,
+    catalogue: { ...release.catalogue, vehicles: release.catalogue.vehicles.map((vehicle) => ({ ...vehicle, source: 'Field check' })) },
+    markets: { pb: { ...release.markets.pb!, markets: release.markets.pb!.markets.map((market) => ({ ...market, feeSource: 'Field check' })) } },
+  }
 
   it.each([
     ['confirmed and fresh', true, false, en.sellToday, true],
@@ -499,7 +556,7 @@ describe('Today trust states', () => {
   ] as const)('shows the answer when %s and gates winner claims', async (_, confirmed, stale, tag, winner) => {
     vi.mocked(loadBundle).mockResolvedValue({
       saved: false,
-      release: { ...release, rules: { ...release.rules, validatedRoutes: [checkedRoute] } },
+      release: { ...verifiedCosts, rules: { ...release.rules, validatedRoutes: [checkedRoute] } },
     })
     vi.setSystemTime(new Date(stale ? '2026-11-29T18:31:00Z' : '2026-11-29T02:30:00Z'))
     await openApp({ ...hoshiarpur, lot: { ...freshLot, confirmed } })
@@ -520,7 +577,7 @@ describe('Today trust states', () => {
     vi.setSystemTime(new Date(`2026-11-29T${time}:00+05:30`))
     vi.mocked(loadBundle).mockResolvedValue({
       saved: false,
-      release: { ...release, rules: { ...release.rules, validatedRoutes: [checkedRoute] } },
+      release: { ...verifiedCosts, rules: { ...release.rules, validatedRoutes: [checkedRoute] } },
     })
     await openApp({ ...hoshiarpur, lot: freshLot })
     expect(find('.hero h2').textContent).toBe('Kalanaur')
@@ -529,23 +586,55 @@ describe('Today trust states', () => {
     expect(find('.hero').textContent).toContain('09:00 IST')
   })
 
-  it.each(['baseline', 'costs'] as const)('names the highest quote when comparison lacks %s', async (missing) => {
+  it('keeps a field-checked route at estimate-only when the current freight is an example', async () => {
+    vi.setSystemTime(new Date('2026-11-29T02:30:00Z'))
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: {
+      ...verifiedCosts,
+      catalogue: { ...verifiedCosts.catalogue, vehicles: verifiedCosts.catalogue.vehicles.map((vehicle) =>
+        ({ ...vehicle, ratePerVehicleKm: null, source: null })) },
+      rules: { ...release.rules, validatedRoutes: [checkedRoute] },
+    } })
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    expect(find('.answer-gain').textContent).toContain(en.withExampleCosts)
+    expect(find('.hero-tag').textContent).toBe(en.estimateTag)
+  })
+
+  it('names the highest quote when the baseline has no quote', async () => {
     const quotes = release.quotes[0]!
-    const markets = release.markets.pb!
     vi.mocked(loadBundle).mockResolvedValue({
       saved: false,
       release: {
         ...release,
-        quotes: missing === 'baseline' ? [{ ...quotes, quotes: quotes.quotes.filter(({ marketId }) => marketId !== 'pb-tanda-urmur') }] : release.quotes,
-        markets: missing === 'costs' ? { pb: { ...markets, markets: markets.markets.map((market) => ({ ...market, feePct: null })) } } : release.markets,
+        quotes: [{ ...quotes, quotes: quotes.quotes.filter(({ marketId }) => marketId !== 'pb-tanda-urmur') }],
       },
     })
     await openApp({ ...hoshiarpur, lot: freshLot })
     expect(find('.hero').getAttribute('data-answer')).toBe('false')
     expect(find('.hero h2').textContent).toBe('Kalanaur')
-    expect(find('.hero').textContent).toContain(missing === 'baseline' ? en.missingBaselineQuote : en.missingBaselineCosts)
+    expect(find('.hero').textContent).toContain(en.missingBaselineQuote)
     expect(host.querySelector('.answer-gain')).toBeNull()
     expect(host.querySelector('.market-row[data-winner="true"]')).toBeNull()
+  })
+
+  it('uses published rates and fees ahead of examples, and uses farmer costs ahead of both', async () => {
+    const pb = verifiedCosts.markets.pb
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: {
+      ...verifiedCosts,
+      catalogue: { ...verifiedCosts.catalogue, vehicles: verifiedCosts.catalogue.vehicles.map((vehicle) =>
+        ({ ...vehicle, ratePerVehicleKm: 30 })) },
+      markets: { pb: { ...pb, markets: pb.markets.map((market) => market.id === 'pb-kalanaur' ? { ...market, feePct: 10 } : market) } },
+    } })
+    await openApp(hoshiarpur)
+    expect(find('.answer-gain').textContent).toContain('+₹5,420')
+    expect(find('.answer-gain').textContent).not.toContain(en.withExampleCosts)
+    await act(async () => find<HTMLButtonElement>('button', en.edit).click())
+    await act(async () => { await import('./components/TripEditor') })
+    changeInput('rate', '10')
+    click(find<HTMLElement>('summary', en.perMandi))
+    changeInput('fee-pb-kalanaur', '0')
+    click(find<HTMLButtonElement>('button', en.save))
+    expect(find('.answer-gain').textContent).toContain('+₹9,600')
+    expect(find('.answer-gain').textContent).not.toContain(en.withExampleCosts)
   })
 
   it.each([['en', en], ['hi', hi]] as const)('links the Data tab to Health in %s', async (language, t) => {
@@ -694,9 +783,9 @@ describe('review fix pass', () => {
     expect(find('.alert-preview').textContent).toContain(fill(en.alertZeroGain, { gain: '₹0' }))
     act(() => root.unmount())
     root = createRoot(host)
-    const pb = release.markets.pb!
-    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: { ...release, markets: {
-      pb: { ...pb, markets: pb.markets.map((market) => ({ ...market, feePct: null })) },
+    const routes = release.routes.hoshiarpur!
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: { ...release, routes: {
+      hoshiarpur: { ...routes, routes: routes.routes.map((route) => ({ ...route, oneWayKm: null })) },
     } } })
     await openApp({ ...hoshiarpur, lot: freshLot, trip })
     expect(find('.alert-preview').textContent).toContain(en.alertNoCurrentGain)
