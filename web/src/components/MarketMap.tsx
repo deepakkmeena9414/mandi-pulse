@@ -1,3 +1,4 @@
+import './MarketMap.css'
 import { Sep, SeparatedText } from './Sep'
 import { useEffect, useRef } from 'react'
 import type { CSSProperties } from 'react'

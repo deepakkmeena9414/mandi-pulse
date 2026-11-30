@@ -23,7 +23,9 @@ def read_font(package, script):
 def make_subset(font, family, filename, codepoints, weight, glyph_ids=None):
     options = subset.Options()
     options.layout_features = ["*"]
-    if "Latin" in family or "Numerals" in family:
+    if "Latin" in family:
+        options.layout_features = ["ccmp", "tnum"]
+    if "Numerals" in family:
         options.layout_features = ["ccmp", "kern", "tnum"]
     if glyph_ids is not None:
         options.layout_scripts = ["dev2", "deva"]
@@ -45,7 +47,7 @@ def make_subset(font, family, filename, codepoints, weight, glyph_ids=None):
 def hindi_heading_glyphs():
     # Only titles and the wordmark use this face. Body copy and catalogue names use system fonts.
     copy = (WEB / "src/i18n/hi.ts").read_text(encoding="utf8")
-    keys = ("brand", "todayHeadline", "savedHeadline", "mapTitle", "alertTitle", "health", "chooseLanguage",
+    keys = ("brand", "todayHeadline", "nearestBest", "savedHeadline", "mapTitle", "alertTitle", "health", "chooseLanguage",
             "chooseCrop", "chooseDistrict", "screenError", "howCalculated", "mandiTitle")
     texts = [re.search(rf"\b{key}:\s*(['\"])(.*?)\1", copy)[2] for key in keys]
     words = set(re.findall(r"[\u0900-\u097f\u200c\u200d]+", " ".join(texts)))

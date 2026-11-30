@@ -15,8 +15,9 @@ export default function Sparkline({ manifest, stateId, cropId, quote }: {
         if (!active) return
         const days = exactHistory(shard, quote)
         const segments = chartSegments(days)
-        const prices = segments.flatMap((segment) => segment.map(({ day }) => day.modal))
-        if (prices.length < 2) return
+        const observed = segments.flat().map(({ day }) => day)
+        if (new Set(observed.map(({ date }) => date)).size < 3) return
+        const prices = observed.map(({ modal }) => modal)
         const min = Math.min(...prices)
         const range = Math.max(...prices) - min
         setPaths(segments.filter((segment) => segment.length > 1).map((segment) =>

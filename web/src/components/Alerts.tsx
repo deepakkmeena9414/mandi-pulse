@@ -1,3 +1,4 @@
+import './Alerts.css'
 import { Sep, SeparatedText } from './Sep'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
@@ -19,8 +20,8 @@ export interface AlertPreview {
   exceedsMinimumGain: boolean
 }
 
-export function Alerts({ settings, format, t, change, preview, zeroGain, confirmed, canConfirm, exampleCosts, selected = false, previewStatus, retryPreview }: {
-  settings: Settings; format: Formatters; t: Messages; preview?: AlertPreview; zeroGain?: boolean
+export function Alerts({ settings, format, t, change, preview, nearestSummary, confirmed, canConfirm, exampleCosts, selected = false, previewStatus, retryPreview }: {
+  settings: Settings; format: Formatters; t: Messages; preview?: AlertPreview; nearestSummary?: string
   confirmed?: boolean; canConfirm?: boolean; exampleCosts?: boolean; selected?: boolean
   previewStatus?: string; retryPreview?: () => void
   change: (trip: TripSettings, whenPays: boolean) => void
@@ -33,7 +34,7 @@ export function Alerts({ settings, format, t, change, preview, zeroGain, confirm
   const previewText = preview && confirmed ? fill(t.alertPreview, {
     market: preview.market, crop: preview.crop, gain: format.rupees(preview.gain, 0), baseline: preview.baseline, load: preview.load,
   }) : previewStatus ?? (selected ? confirmed
-    ? zeroGain ? fill(t.alertZeroGain, { gain: format.rupees(0) }) : t.alertNoCurrentGain
+    ? nearestSummary ?? t.alertNoCurrentGain
     : eligibility : t.alertSetup)
   const [range] = useState(() => ({
     min: Math.min(sliderMin, threshold), max: Math.max(sliderMax, threshold),
@@ -65,7 +66,7 @@ export function Alerts({ settings, format, t, change, preview, zeroGain, confirm
       {preview && confirmed && alertWhenPays && !preview.exceedsMinimumGain && <p className="meta" role="status">
         {fill(t.alertBelowMinimum, { minimum: format.rupees(threshold, 2) })}
       </p>}
-      {(preview || zeroGain) && confirmed && exampleCosts && <p className="meta">{t.exampleEstimate}</p>}
+      {(preview || nearestSummary) && confirmed && exampleCosts && <p className="meta">{t.exampleEstimate}</p>}
       {preview && confirmed && <p className="meta"><SeparatedText text={t.governmentSource} /><Sep /><time dateTime={preview.date}>{format.shortDate(preview.date)}</time></p>}
       {canConfirm && !confirmed && <a className="button soft" href="#/confirm-lot">{t.alertConfirmLot}</a>}
     </div>
