@@ -1,0 +1,5 @@
+The capture job now targets `[self-hosted, india-capture]` and clears `pipeline/.tmp/capture` before restoring data. It retains the `main` guard, schedule and manual triggers, pinned Python setup, and scoped release permissions. The job can find `gh` through Apple Silicon Homebrew. All other workflows still use GitHub-hosted runners. [capture.yml](~/Desktop/mandi-pulse/.github/workflows/capture.yml)
+
+ADR 0007 documents the connectivity evidence, sleep and queue behavior, and fork PR approval controls. The pipeline README covers operations, and MP-33 tracks the move to an always-on India VM. [ADR](~/Desktop/mandi-pulse/docs/adr/0007-india-capture-runner.md) · [Operations](~/Desktop/mandi-pulse/pipeline/README.md) · [Backlog](~/Desktop/mandi-pulse/docs/backlog.md)
+
+All 53 offline tests and the workflow checks passed on macOS ARM64. Live dispatch and repository approval settings remain unverified.
