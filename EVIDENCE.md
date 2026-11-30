@@ -10,8 +10,11 @@ The token column follows the ledger order **input / cached input / output / reas
 | Build | | | | | | |
 | Test | | | | | | |
 | Review · 29 Nov, 23:10 IST | Codex fix pass for the Automate deployment review | gpt-6.2-sol | high | The release and Pages workflows share data, and retry ordering affects clients with cached manifests. | [Automate fix evidence](evidence/sessions/20261129-231017-fix-automate-deploy.md) | see ledger |
+| Review · 30 Nov, 22:40 IST | Codex CLI fix pass for PR #12 | gpt-6.2-sol | medium | Three scoped regressions with documented offline reproductions. | [Review findings](evidence/sessions/20261130-223625-review-crop-coverage.md) · [Fix and verification](evidence/sessions/20261130-224010-fix-review-coverage.md) | see ledger |
 | Document | | | | | | |
 | Ship | | | | | | |
 | Automate | | | | | | |
 
 For each new run, record date, actual surface/model/effort, choice rationale and the ledger reference. Link a tangible outcome such as a PR and resolved finding, offline test report, release URL or redacted scheduled job. Review session exports for secrets and farmer identifiers before public release. Record subagent execution only when a named role actually runs.
+
+The 30 November PR #12 ledger entry records the latest token counters available before the fix session closed.

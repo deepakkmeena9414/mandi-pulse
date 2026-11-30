@@ -220,6 +220,11 @@ class ReleaseTests(unittest.TestCase):
         site, archive, prior = second / "site", second / "archive", second / "prior"
         Releases().get_bundle(site, "")
         Releases().restore_archive(archive, site, DAY)
+        report_shard = read_json(site / live["basePath"] / "market-crop-reports.json")
+        self.assertEqual(report_shard["releaseId"], live["releaseId"])
+        self.assertIn({"sourceTuple": ["Punjab", "Hoshiarpur", "Tanda Urmur APMC"],
+                       "sourceCrop": "Raddish", "firstSeen": str(DAY), "lastSeen": str(DAY)},
+                      report_shard["reports"])
         self.assertEqual(len(list(archive.rglob("*.json.gz"))), 1)
         self.assertEqual(len(list(archive.glob("*/captures/*.json"))), 2)
         shutil.copytree(site, prior)

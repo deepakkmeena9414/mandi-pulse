@@ -157,15 +157,27 @@ class Coverage:
                 raise ValueError("Invalid market source tuple")
             state_id = state_labels[source[0]]["id"]
             district = districts.get(market["displayDistrictId"])
-            if not district or district["stateId"] != state_id or set(market["cropIds"]) - crops.keys():
-                raise ValueError("Market references unknown crop or district")
+            if not district or district["stateId"] != state_id:
+                raise ValueError("Market references unknown district")
             if state_id in self.states:
-                market = {**market, "cropIds": sorted(
-                    crop_id for crop_id in market["cropIds"] if (state_id, crop_id) in self.pairs
-                )}
                 if source in self.markets:
                     raise ValueError("Duplicate market source tuple")
                 self.markets[source] = market
+        self.market_crop_overrides: dict[str, tuple[set[str], set[str]]] = {}
+        overrides = config.get("marketCropOverrides", {})
+        if not isinstance(overrides, dict) or overrides.keys() - markets.keys():
+            raise ValueError("Crop coverage override references unknown market")
+        for market_id in sorted(configured_markets.keys() | overrides.keys()):
+            override = overrides.get(market_id, {})
+            if not isinstance(override, dict) or override.keys() - {"pin", "exclude"}:
+                raise ValueError("Invalid market crop coverage override")
+            legacy_pins = configured_markets.get(market_id, {}).get("cropIds", [])
+            pin = override.get("pin", [])
+            exclude = override.get("exclude", [])
+            if not all(isinstance(ids, list) and all(isinstance(key, str) and key in crops for key in ids)
+                       for ids in (legacy_pins, pin, exclude)):
+                raise ValueError("Crop coverage override references unknown crop")
+            self.market_crop_overrides[market_id] = (set(legacy_pins) | set(pin), set(exclude))
         self.defaults = config["defaults"].copy()
         if "districtId" in self.defaults or "cropId" in self.defaults:
             district = districts.get(self.defaults.get("districtId"))
@@ -202,13 +214,17 @@ class Coverage:
         district = self.overrides.get(source, source[1])
         return self.aliases.get((source[0], district), district)
 
+    def serving_crops(self, state_id: str, market_id: str, reported: set[str]) -> list[str]:
+        pinned, excluded = self.market_crop_overrides.get(market_id, (set(), set()))
+        return sorted(crop for crop in (reported | pinned) - excluded if (state_id, crop) in self.pairs)
+
     def market(self, source: tuple[str, str, str], state_id: str) -> dict:
         if source in self.markets:
             return self.markets[source]
         return {
             "id": f"{state_id}-source-{digest(source)[:24]}",
             "sourceTuple": source, "displayDistrictId": None,
-            "names": {"en": source[2], "hi": source[2]}, "cropIds": [],
+            "names": {"en": source[2], "hi": source[2]},
             "channel": None, "gate": None, "verifiedOn": None,
             "feePct": None, "feeSource": None, "feeAsOf": None,
             "reason": "market_identity_unreviewed",

@@ -18,6 +18,7 @@ export const legacyDefaultSelection = { districtId: 'pb-hoshiarpur', cropId: 'ra
 // The legacy Punjab what-if comparison also has example distances.
 export const pilotExample = {
   ...legacyDefaultSelection,
+  fixtureReleaseId: 'fixture-2026-11-29',
   lot: { variety: 'Raddish', grade: 'Grade A' },
   vehicleId: 'tractor-trolley',
   routes: { 'pb-tanda-urmur': 10, 'pb-kalanaur': 30 },

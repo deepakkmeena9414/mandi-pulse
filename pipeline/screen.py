@@ -16,6 +16,8 @@ PRICE_FIELDS = ("min_price", "modal_price", "max_price")
 # At this binary64 rounding boundary, JSON.parse returns infinity.
 BROWSER_OVERFLOW = 2**1024 - 2**970
 
+MarketCrop = tuple[tuple[str, str, str], str]
+
 
 @dataclass(frozen=True)
 class Quote:
@@ -41,6 +43,7 @@ class Screened:
     quarantine: list[dict]
     quality: dict
     review: dict
+    crop_reports: set[MarketCrop]
 
 
 def _price(value) -> int | Decimal:
@@ -74,11 +77,16 @@ def screen(rows: list[dict], target: date, coverage: Coverage) -> Screened:
     price_counts = Counter()
     market_labels = defaultdict(set)
     crop_labels = set()
+    crop_reports: set[MarketCrop] = set()
     unknown_states, unknown_crops, unknown_markets = set(), set(), set()
     for index, raw in enumerate(rows):
         identity = encode(raw)
         fields = tuple(raw.get(field) for field in KEY_FIELDS)
-        key = fields if all(isinstance(value, str) and value.strip() for value in fields) else None
+        market_crop = fields[:4]
+        has_market_crop = all(isinstance(value, str) and value.strip() for value in market_crop)
+        key = fields if has_market_crop and all(
+            isinstance(value, str) and value.strip() for value in fields[4:]
+        ) else None
         if key is not None:
             rows_by_key[key] += 1
         if identity in seen:
@@ -103,6 +111,11 @@ def screen(rows: list[dict], target: date, coverage: Coverage) -> Screened:
             arrival = parse_arrival(fields[-1])
             if arrival != target:
                 reasons.append("wrong_arrival_date")
+            elif has_market_crop:
+                state, district, market, crop = market_crop
+                if coverage.pair(state, crop) is not None:
+                    # Crop presence requires an exact market and crop, independent of lot and price screening.
+                    crop_reports.add(((state, district, market), crop))
         except ValueError:
             arrival = None
             reasons.append("invalid_arrival_date")
@@ -164,4 +177,4 @@ def screen(rows: list[dict], target: date, coverage: Coverage) -> Screened:
         "marketSpellingCandidates": _candidates(market_labels),
         "cropSpellingCandidates": _candidates({(): crop_labels}),
     }
-    return Screened(quotes, quarantine, quality, review)
+    return Screened(quotes, quarantine, quality, review, crop_reports)
