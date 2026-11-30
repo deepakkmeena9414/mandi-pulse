@@ -7,6 +7,7 @@ import type { MarketOverride, TripSettings } from '../lib/settings'
 import { isInRange } from '../lib/trip'
 import type { Messages } from '../i18n/en'
 import { distanceLabel } from '../lib/distance-label'
+import { exampleFeePct, exampleFreightRate } from '../lib/example-costs'
 
 interface Props {
   trip: TripSettings
@@ -31,6 +32,7 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, exampl
   const invalidFields = Object.entries(fields).filter(([, field]) => field.invalid)
   const invalid = invalidFields.length > 0
   const vehicle = vehicles.find(({ id }) => id === trip.vehicleId)
+  const defaultRate = vehicle ? vehicle.ratePerVehicleKm ?? exampleFreightRate(vehicle.id) : null
 
   useEffect(() => { dialog.current?.showModal() }, [])
 
@@ -124,9 +126,10 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, exampl
               (minimumGainPerTrip) => change({ ...trip, minimumGainPerTrip }))}
           </div>
           {vehicle && <>
-            {field('rate', 'rate', trip.rates[vehicle.id] ?? vehicle.ratePerVehicleKm, 0, Infinity,
-              setRate, setRate, vehicle.ratePerVehicleKm)}
-            <p className="meta">{t.sampleCost}{vehicle.asOf && <><Sep />{format.date(vehicle.asOf)}</>}. {t.rateNote}</p>
+            {field('rate', 'rate', trip.rates[vehicle.id] ?? defaultRate, 0, Infinity,
+              setRate, setRate, defaultRate, undefined,
+              defaultRate !== null && (vehicle.ratePerVehicleKm === null || vehicle.source === 'illustrative') ? t.sampleCost : undefined)}
+            <p className="meta">{vehicle.asOf && <>{format.date(vehicle.asOf)}<Sep /></>}{t.rateNote}</p>
           </>}
           <details className="market-editor">
             <summary>{t.perMandi}</summary>
@@ -135,17 +138,19 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, exampl
               const exampleDistance = exampleDistanceIds.has(market.id)
               const override = trip.overridesByDistrict[districtId]?.[market.id]
               const defaultDistanceLabel = distanceLabel(route, undefined, exampleDistance, t)
+              const defaultFee = market.feePct ?? exampleFeePct
               return (
                 <fieldset className="market-fields" key={market.id}>
                   <legend>{market.names[language]}</legend>
                   {field(`km-${market.id}`, 'oneWayKm', override?.oneWayKm ?? route?.oneWayKm ?? null, 0, Infinity,
                     (value) => setMarket(market.id, 'oneWayKm', value), () => setMarket(market.id, 'oneWayKm'), route?.oneWayKm, market.id, defaultDistanceLabel)}
-                  {field(`fee-${market.id}`, 'feePct', override?.feePct ?? market.feePct, 0, 100,
-                    (value) => setMarket(market.id, 'feePct', value), () => setMarket(market.id, 'feePct'), market.feePct, market.id)}
+                  {field(`fee-${market.id}`, 'feePct', override?.feePct ?? defaultFee, 0, 100,
+                    (value) => setMarket(market.id, 'feePct', value), () => setMarket(market.id, 'feePct'), defaultFee, market.id,
+                    market.feePct === null ? t.exampleFee : undefined)}
                   <p className="meta">{override?.oneWayKm === undefined && route?.oneWayKm != null &&
                     <>{exampleDistance ? t.exampleOrigin : t.origin}<Sep /></>}
                     <SeparatedText text={override?.oneWayKm === undefined ? defaultDistanceLabel : t.manual} /></p>
-                  {market.feeAsOf && <p className="meta">{t.fee}<Sep />{t.sampleCost}<Sep />{format.date(market.feeAsOf)}</p>}
+                  {market.feeAsOf && <p className="meta">{t.fee}<Sep />{market.feeSource === 'illustrative' && <>{t.sampleCost}<Sep /></>}{format.date(market.feeAsOf)}</p>}
                 </fieldset>
               )
             })}

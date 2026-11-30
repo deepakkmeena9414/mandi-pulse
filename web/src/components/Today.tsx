@@ -12,7 +12,7 @@ import type { TripEstimate } from '../lib/trip'
 import type { Messages } from '../i18n/en'
 
 import { shiftDate } from '../lib/calendar'
-import { pilotExample } from '../lib/pilot-example'
+import { exampleFeePct, exampleFreightRate, pilotExample } from '../lib/example-costs'
 import { fill } from '../i18n/fill'
 import { CountUp } from './CountUp'
 import { Sep, SeparatedText } from './Sep'
@@ -103,16 +103,13 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const illustrative = pilotDistrict && !covered.length && Boolean(lot && sameLot(lot, pilotExample.lot))
   const exampleRoutes: Route[] = illustrative ? Object.entries(pilotExample.routes).map(([marketId, oneWayKm]) =>
     ({ marketId, oneWayKm, method: 'estimated' as const, asOf: null })) : []
-  const markets = illustrative
-    ? localMarkets.filter(({ id }) => Object.hasOwn(pilotExample.routes, id)).map((market) => ({
-      ...market, feePct: market.feePct ?? pilotExample.feePct,
-    }))
-    : covered
-  const vehicles = illustrative ? catalogueVehicles.map((vehicle) => vehicle.id === pilotExample.vehicleId
-    ? { ...vehicle, ratePerVehicleKm: vehicle.ratePerVehicleKm ?? pilotExample.ratePerVehicleKm } : vehicle) : catalogueVehicles
+  const markets = illustrative ? localMarkets.filter(({ id }) => Object.hasOwn(pilotExample.routes, id)) : covered
+  const vehicles = catalogueVehicles
   const vehicle = vehicles.find(({ id }) => id === trip.vehicleId)
     ?? vehicles.find(({ id }) => illustrative && id === pilotExample.vehicleId) ?? vehicles[0]
-  const rate = vehicle ? trip.rates[vehicle.id] ?? vehicle.ratePerVehicleKm : null
+  const rate = vehicle ? trip.rates[vehicle.id] ?? vehicle.ratePerVehicleKm ?? exampleFreightRate(vehicle.id) : null
+  const exampleRate = vehicle && trip.rates[vehicle.id] === undefined && rate !== null
+    && (vehicle.ratePerVehicleKm === null || vehicle.source === 'illustrative')
   const overrides = trip.overridesByDistrict[district.id] ?? {}
   const publishedRoutes = release.routes[district.id]?.routes ?? []
   const exampleDefaults = exampleRoutes.filter(({ marketId }) => !publishedRoutes.some((route) => route.marketId === marketId))
@@ -123,7 +120,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const candidates = markets.map((market) => ({
     mandiId: market.id,
     oneWayKm: overrides[market.id]?.oneWayKm ?? routes.find(({ marketId }) => marketId === market.id)?.oneWayKm ?? null,
-    feePct: overrides[market.id]?.feePct ?? market.feePct,
+    feePct: overrides[market.id]?.feePct ?? market.feePct ?? exampleFeePct,
     modalPerQuintal: lookup.get(market.id)?.modal ?? null,
   }))
   const result = compareTrips(candidates, { ...trip, ratePerVehicleKm: rate }, { fresh, lotConfirmed: lotConfirmed && !illustrative })
@@ -148,16 +145,18 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const farmerDistance = answer && overrides[answer.mandiId]?.oneWayKm !== undefined
   const travelMinutes = answer ? answer.oneWayKm * 60 / 36 : 0
   const baseline = markets.find(({ id }) => id === result.baselineId)
-  function usesExampleCosts(marketId: string) {
-    return Boolean(vehicle && trip.rates[vehicle.id] === undefined)
-      || overrides[marketId]?.feePct === undefined
-      || (baseline !== undefined && overrides[baseline.id]?.feePct === undefined)
+  function usesExampleFee(market: Market) {
+    return overrides[market.id]?.feePct === undefined && (market.feePct === null || market.feeSource === 'illustrative')
   }
+  function usesExampleCosts(market: Market) {
+    return exampleRate || usesExampleFee(market) || (baseline !== undefined && usesExampleFee(baseline))
+  }
+  const answerUsesExampleCosts = answerMarket && usesExampleCosts(answerMarket)
   const best = result.best
-  const verified = best && lot && release.rules.validatedRoutes.find((entry) =>
+  const verified = best && lot && !answerUsesExampleCosts ? release.rules.validatedRoutes.find((entry) =>
     entry.districtId === district.id && entry.baselineId === baseline?.id && entry.marketId === best.mandiId
     && entry.cropId === crop.id && sameLot(entry, lot) && entry.validatedOn <= currentDate && entry.validThrough >= currentDate
-   )
+  ) : undefined
   const missesArrivalWindow = verified && now + travelMinutes * 60_000
     > Date.parse(`${currentDate}T${verified.latestArrivalIST}:00+05:30`)
   const answerDistrict = release.catalogue.districts.find(({ id }) => id === answerMarket?.displayDistrictId)
@@ -177,10 +176,10 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     : t.comparisonUnavailable
   const load = `${format.number(trip.loadQuintals)} ${t.quintals}`
   const previewEstimate = leading
-  const previewName = markets.find(({ id }) => id === previewEstimate?.mandiId)?.names[language]
+  const previewName = leadingMarket?.names[language]
   const preview = previewEstimate && previewName
     ? `${previewName} · ${format.rupees(previewEstimate.netPerQuintal, 2)}${t.unitQ} · ${previewEstimate.gainPerTrip == null
-      ? t.gainUnavailable : `${format.rupees(previewEstimate.gainPerTrip, 0, true)}${t.unitTrip}${usesExampleCosts(previewEstimate.mandiId) ? ` · ${t.withExampleCosts}` : ''}`}`
+      ? t.gainUnavailable : `${format.rupees(previewEstimate.gainPerTrip, 0, true)}${t.unitTrip}${leadingMarket && usesExampleCosts(leadingMarket) ? ` · ${t.withExampleCosts}` : ''}`}`
     : t.previewUnavailable
 
   function openEditor(event: MouseEvent<HTMLButtonElement>) {
@@ -229,8 +228,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             <strong className="amount">{format.rupees(estimate?.netPerQuintal ?? quote.modal, 2)}<small>{t.unitQ}</small></strong>
             {estimate && <span className="meta">
               {market.id === baseline?.id ? t.baselineShort : estimate.gainPerTrip == null ? t.gainUnavailable
-                : <>{format.rupees(estimate.gainPerTrip, 0, true)}{t.unitTrip}
-                  {usesExampleCosts(market.id) && <span className="row-example-costs">{t.withExampleCosts}</span>}</>}
+                : `${format.rupees(estimate.gainPerTrip, 0, true)}${t.unitTrip}`}
+              {usesExampleCosts(market) && <span className="row-example-costs">{t.withExampleCosts}</span>}
             </span>}
             {!estimate && result.ranked.length > 0 && <span className="meta">{t.modal}</span>}
           </div>
@@ -314,7 +313,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       : undefined
     return <LazyPanel t={t} back={backToComparison}><Alerts settings={settings} format={format} t={t}
       preview={alertPreview} zeroGain={zeroGain} confirmed={lotConfirmed} canConfirm={matching.length > 0} selected
-      exampleCosts={Boolean(leading && usesExampleCosts(leading.mandiId))} change={changeAlert} /></LazyPanel>
+      exampleCosts={Boolean(leadingMarket && usesExampleCosts(leadingMarket))} change={changeAlert} /></LazyPanel>
   }
 
   if (view === 'map') {
@@ -348,9 +347,10 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     return <LazyPanel key={detailId} sheet t={t} back={backToComparison}><MandiDetail
       key={`${release.manifest.releaseId}/${detailId}/${selectedKey}`} {...{
         release, district, cropId: crop.id, market: detailMarket, quote: detailQuote, estimate: detailEstimate,
-        origin, distance, distanceMethod, exampleCosts: usesExampleCosts(detailId),
+        origin, distance, distanceMethod, exampleCosts: usesExampleCosts(detailMarket),
         currentDate, language, format, t, returnRoute, lotName,
-        feeSource: detailOverride?.feePct !== undefined ? t.overrideFee : detailMarket.feeSource ?? (illustrative ? t.exampleFee : t.unknown),
+        feeSource: detailOverride?.feePct !== undefined ? t.overrideFee
+          : detailMarket.feePct === null ? t.exampleFee : detailMarket.feeSource ?? t.unknown,
       }} /></LazyPanel>
   }
 
@@ -378,7 +378,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             <Scale size={17} aria-hidden="true" />{load}</button> : <span className="chip"><Scale size={17} aria-hidden="true" />{load}</span>}
         </div>
       </header>
-      {((!answer && !fresh) || matching.length === 0) && comparisonDate}
+      {matching.length === 0 && comparisonDate}
       {matching.length === 0 ? <>
         <section className="state-panel">
           <Store size={28} aria-hidden="true" /><h2>{t.noQuotes}</h2><p>{t.noQuotesBody}</p>
@@ -391,7 +391,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           </svg>}
           <p className="hero-tag" tabIndex={stale ? 0 : undefined} aria-describedby={stale ? staleAdviceId : undefined}>{best && <i aria-hidden="true" />}{stale
             ? <span>{staleTag}<Sep /><time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time></span>
-            : best ? verified && !missesArrivalWindow ? t.sellToday : t.best : answer ? t.estimateTag : t.comparison}</p>
+            : best && !answerUsesExampleCosts ? verified && !missesArrivalWindow ? t.sellToday : t.best : answer ? t.estimateTag : t.comparison}</p>
           {stale && <span className="sr-only" id={staleAdviceId}>{t.checkPrices}</span>}
           {answerName && answer ? <>
             <div className="hero-answer">
@@ -401,7 +401,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
               <div className="answer-gain amount">
                 <CountUp value={answer.gainPerTrip} format={format} />
                 <div className="gain-caption">{t.moreThisTrip}
-                  {usesExampleCosts(answer.mandiId) && <small>{t.withExampleCosts}</small>}</div>
+                  {answerUsesExampleCosts && <small>{t.withExampleCosts}</small>}</div>
               </div>
               {(arrivalDate > currentDate || (verified && missesArrivalWindow)) && <p className="hero-caution">
                 {arrivalDate > currentDate ? t.futureNote : fill(t.arrivalWindowMissed, { time: verified!.latestArrivalIST })}
@@ -431,11 +431,13 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
         </section>
         {leading && leadingMarket && leadingQuote && <Receipt estimate={leading} market={leadingMarket.names[language]} modal={leadingQuote.modal}
           baseline={baseline?.names[language]} baselineEstimate={baselineEstimate} winner={Boolean(best)} vehicle={vehicle?.names[language]}
+          exampleFee={leadingMarket.feePct === null && overrides[leadingMarket.id]?.feePct === undefined}
           threshold={threshold || undefined} {...{ load, format, t }} />}
         {markets.length > 0 && <section className="trip-row">
           <span className="trip-icon"><Truck size={24} aria-hidden="true" /></span>
           <div><h2>{vehicle && <>{vehicle.names[language]}<Sep /></>}{load}</h2>
-            <p className="meta">{rate == null ? t.missingCosts : `${format.number(rate)} ${t.rateUnit}`}</p></div>
+            <p className="meta">{rate == null ? t.missingCosts : <>{format.number(rate)} {t.rateUnit}
+              {exampleRate && <><Sep />{t.sampleCost}</>}</>}</p></div>
           <button className="button soft" onClick={openEditor}>{t.edit}</button>
         </section>}
         {ranking}

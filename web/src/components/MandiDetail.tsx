@@ -133,10 +133,10 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
             <div><dt>{t.fee}{t.unitQ}</dt><dd>{money(estimate.feePerQuintal)}</dd></div>
             <div><dt>{t.net}{t.unitQ}</dt><dd>{money(estimate.netPerQuintal)}</dd></div>
             <div><dt>{t.gainQ}</dt><dd>{estimate.gainPerQuintal === null ? t.gainUnavailable
-              : <>{format.rupees(estimate.gainPerQuintal, 2, true)}{t.unitQ}
-                {exampleCosts && <small className="row-example-costs">{t.withExampleCosts}</small>}</>}</dd></div>
+              : <>{format.rupees(estimate.gainPerQuintal, 2, true)}{t.unitQ}</>}</dd></div>
           </dl>
-          <p className="meta">{t.feeSource}<Sep />{feeSource}</p>
+          {exampleCosts && <p className="meta row-example-costs">{t.withExampleCosts}</p>}
+          <p className="meta">{feeSource !== t.exampleFee && <>{t.feeSource}<Sep /></>}{feeSource}</p>
         </> : <p>{t.unverifiedCosts}</p>}
         <p className="meta">{t.capture}<Sep />{format.timestamp(release.manifest.fetchedAt)} IST</p>
       </section>

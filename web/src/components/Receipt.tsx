@@ -6,9 +6,9 @@ import type { Messages } from '../i18n/en'
 import type { Formatters } from '../lib/format'
 import type { TripEstimate } from '../lib/trip'
 
-export function Receipt({ estimate, market, modal, baseline, baselineEstimate, load, vehicle, winner, threshold, format, t }: {
+export function Receipt({ estimate, market, modal, baseline, baselineEstimate, load, vehicle, winner, exampleFee, threshold, format, t }: {
   estimate: TripEstimate; market: string; modal: number; baseline?: string; baselineEstimate?: TripEstimate
-  load: string; vehicle?: string; winner: boolean; threshold?: string; format: Formatters; t: Messages
+  load: string; vehicle?: string; winner: boolean; exampleFee: boolean; threshold?: string; format: Formatters; t: Messages
 }) {
   const [open, setOpen] = useState(true)
   const body = useId()
@@ -28,7 +28,7 @@ export function Receipt({ estimate, market, modal, baseline, baselineEstimate, l
             <dt>{t.transport}<Sep />{vehicle && <>{vehicle}<Sep /></>}{fill(t.roundTripKm, { distance: format.number(estimate.oneWayKm * 2) })}</dt>
             <dd>− {format.rupees(estimate.freightPerQuintal)}{t.unitQ}</dd>
           </div>
-          <div className="receipt-deduction"><dt>{t.fee}</dt><dd>− {format.rupees(estimate.feePerQuintal)}{t.unitQ}</dd></div>
+          <div className="receipt-deduction"><dt>{exampleFee ? t.exampleFee : t.fee}</dt><dd>− {format.rupees(estimate.feePerQuintal)}{t.unitQ}</dd></div>
           <div className="receipt-total"><dt>{fill(t.inHandLoad, { load })}</dt><dd>{total}</dd></div>
         </dl>
         {baseline && baselineEstimate && baselineEstimate.mandiId !== estimate.mandiId && <div className="receipt-compare">
