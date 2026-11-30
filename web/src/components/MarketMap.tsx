@@ -42,9 +42,9 @@ function mapPins(markets: MapMarket[], districts: readonly District[], origin: C
   return { pins, pixelsPerKm }
 }
 
-export function MarketMap({ district, districts, markets, language, format, t, cropName, freshness, arrivalDate, changeLanguage }: {
+export function MarketMap({ district, districts, markets, language, format, t, cropName, freshness, arrivalDate }: {
   district: District; districts: readonly District[]; markets: MapMarket[]; language: Language; format: Formatters
-  t: Messages; cropName: string; freshness: string; arrivalDate: string; changeLanguage: () => void
+  t: Messages; cropName: string; freshness: string; arrivalDate: string
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
@@ -52,14 +52,13 @@ export function MarketMap({ district, districts, markets, language, format, t, c
   return <section className="map-screen">
     <header className="screen-heading map-heading">
       <div><p className="eyebrow">{t.mapRange}</p><h1 tabIndex={-1} ref={heading}>{t.mapTitle}</h1></div>
-      <button className="icon-button" aria-label={`${t.languageGlyph}, ${t.language}`} onClick={changeLanguage}>{t.languageGlyph}</button>
     </header>
     <div className="context-chips">
       <span className="chip"><Leaf size={17} aria-hidden="true" />{cropName}</span>
       <span className="chip">{markets.length > 0 && markets.every(({ net }) => net) ? t.afterCosts : t.modal}</span>
       <a className="chip" href="#/health"><span>{freshness}<Sep /><time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time></span></a>
     </div>
-    {district.anchor ? <figure className="schematic-map">
+    {pins.length > 0 ? <figure className="schematic-map">
       <div className="map-canvas">
         <svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true" className="map-svg">
           <g className="map-fields"><rect x="20" y="24" width="90" height="65" rx="12" /><rect x="225" y="320" width="100" height="67" rx="12" /><rect x="40" y="347" width="68" height="53" rx="12" /></g>

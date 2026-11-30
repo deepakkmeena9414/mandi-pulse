@@ -2,9 +2,23 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { en } from '../i18n/en'
+import { hi } from '../i18n/hi'
 import { formatters } from '../lib/format'
 import { trailingDates } from '../lib/calendar'
 import HistoryChart from './HistoryChart'
+
+it('shows one point and rounded bounds for a single ₹1,700 quote among missing days', () => {
+  const days = trailingDates('2026-11-29').map((date) => {
+    const price = date === '2026-11-29' ? 1700 : null
+    return { date, min: price, modal: price, max: price }
+  })
+  const host = document.createElement('div')
+  host.innerHTML = renderToStaticMarkup(<HistoryChart days={days} format={formatters('hi')} t={hi} />)
+  expect(host.querySelectorAll('.chart-point')).toHaveLength(1)
+  expect(host.querySelector('.chart-modal')).toBeNull()
+  expect(host.querySelector('figcaption')?.textContent).toContain(hi.singleDayChart)
+  expect([...host.querySelectorAll('.chart-axis span')].map((label) => label.textContent)).toEqual(['₹1,730', '₹1,670'])
+})
 
 it('labels the padded price scale for the ₹1,200–₹1,201 history', () => {
   const days = [

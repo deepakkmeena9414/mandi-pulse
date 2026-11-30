@@ -12,6 +12,7 @@ export interface Manifest extends ReleaseShard {
   fetchedAt: string
   sourceUpdatedAt: string | null
   configRevision: string
+  captureSha256?: string
   cataloguePath: string
   basePath: string
 }

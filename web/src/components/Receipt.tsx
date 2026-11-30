@@ -35,11 +35,7 @@ export function Receipt({ estimate, market, modal, baseline, baselineEstimate, l
           <div data-highlight={winner}><p>{market}<Sep />{distance(estimate.oneWayKm)}</p><strong>{total}</strong></div>
           <div><p>{baseline}<Sep />{distance(baselineEstimate.oneWayKm)}</p><strong>{format.rupees(baselineEstimate.netPerTrip, 0)}</strong></div>
         </div>}
-        <div className="receipt-notes meta">
-          <p>{t.net}<Sep /><b className="receipt-net">{format.rupees(estimate.netPerQuintal)}{t.unitQ}</b><Sep />{total}{t.unitTrip}</p>
-          {estimate.gainPerQuintal != null && <p>{t.gainQ}<Sep />{format.rupees(estimate.gainPerQuintal, 2, true)}{t.unitQ}</p>}
-          {threshold && <p>{threshold}</p>}
-        </div>
+        {threshold && <p className="receipt-notes meta">{threshold}</p>}
       </div></div>
     </div>
   </section>

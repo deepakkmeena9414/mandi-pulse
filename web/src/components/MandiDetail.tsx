@@ -1,7 +1,7 @@
 import { Sep, SeparatedText } from './Sep'
-import { Component, lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Component, lazy, Suspense, useEffect, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { Bell, Info, Navigation, X } from 'lucide-react'
+import { Bell, Info, Navigation } from 'lucide-react'
 import { fill } from '../i18n/fill'
 import type { District, HistoryShard, Market, Quote, ReleaseBundle } from '../lib/contracts'
 import type { Formatters } from '../lib/format'
@@ -9,6 +9,7 @@ import type { Messages } from '../i18n/en'
 import { directionBand, exactHistory } from '../lib/history'
 import { loadHistory } from '../lib/published'
 import type { TripEstimate } from '../lib/trip'
+import { DetailSheet } from './DetailSheet'
 
 const HistoryChart = lazy(() => import('./HistoryChart'))
 
@@ -41,46 +42,6 @@ interface Props {
   lotName?: string
 }
 
-export function DetailSheet({ title, subtitle, returnRoute, t, children }: {
-  title: string; subtitle?: ReactNode; returnRoute: string; t: Messages; children: ReactNode
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const heading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => {
-    const sheet = dialog.current
-    if (!sheet) return
-    const previous = document.activeElement
-    if (sheet.showModal) sheet.showModal()
-    else sheet.open = true
-    heading.current?.focus({ preventScroll: true })
-    return () => {
-      if (sheet.close) sheet.close()
-      else sheet.open = false
-      const restoreFocus = previous instanceof HTMLElement && previous !== document.body && previous.isConnected
-        ? previous : document.querySelector<HTMLElement>('#content h1')
-      restoreFocus?.focus({ preventScroll: true })
-    }
-  }, [])
-  const dismiss = () => window.location.replace(returnRoute)
-  return <dialog ref={dialog} className="detail-sheet" aria-labelledby="detail-title"
-    onCancel={(event) => { event.preventDefault(); dismiss() }}
-    onClick={(event) => {
-      if (event.target !== event.currentTarget) return
-      const rect = event.currentTarget.getBoundingClientRect()
-      if (event.clientY < rect.top || event.clientX < rect.left || event.clientX > rect.right) dismiss()
-    }}>
-    <article className="detail-content">
-      <div className="sheet-grab" aria-hidden="true" />
-      <header className="detail-heading">
-        <button className="icon-button detail-close" onClick={dismiss} aria-label={t.close}><X size={21} aria-hidden="true" /></button>
-        <h1 ref={heading} tabIndex={-1} id="detail-title">{title}</h1>
-        {subtitle && <p className="meta">{subtitle}</p>}
-      </header>
-      {children}
-    </article>
-  </dialog>
-}
-
 export function MandiDetail({ release, district, cropId, market, quote, estimate, origin, feeSource, currentDate, language, format, t, returnRoute = '#/', lotName }: Props) {
   const [result, setResult] = useState<HistoryShard | 'error' | null>(null)
   const [retry, setRetry] = useState(0)
@@ -100,8 +61,14 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
   const marketState = release.catalogue.states.find(({ id }) => id === district.stateId)
   const percent = quote.max === quote.min ? 50 : (quote.modal - quote.min) * 100 / (quote.max - quote.min)
   const visibleDays = days.slice(-windowDays)
-  const directions = market.gate && `https://www.google.com/maps/dir/?api=1&destination=${market.gate[1]},${market.gate[0]}`
-  return <DetailSheet title={fill(t.mandiTitle, { market: market.names[language] })} returnRoute={returnRoute} t={t}
+  const directions = market.gate
+    ? `https://www.google.com/maps/dir/?api=1&destination=${market.gate[1]},${market.gate[0]}`
+    : `https://www.google.com/maps/search/?${new URLSearchParams({
+      api: '1', query: `${market.names.en} mandi ${marketDistrict?.names.en ?? market.sourceTuple[1]}`,
+    })}`
+  const distinctDays = new Set(days.filter(({ modal }) => modal !== null).map(({ date }) => date)).size
+  const visibleCount = new Set(visibleDays.filter(({ modal }) => modal !== null).map(({ date }) => date)).size
+  return <DetailSheet title={fill(t.mandiTitle, { market: market.names[language] })} onClose={() => window.location.replace(returnRoute)} t={t}
     subtitle={<><span lang="en">{market.sourceTuple[2]}</span><Sep />{marketDistrict?.names[language] ?? market.sourceTuple[1]}, {marketState?.names[language] ?? market.sourceTuple[0]}</>}>
       <div className="detail-badges">
         <a className="chip" href="#/health" data-stale={release.manifest.arrivalDate !== currentDate}>
@@ -120,7 +87,7 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
       </section>
       <section className="detail-chart">
         <header><h2>{t.history}</h2>
-          {days.length > 0 && <div className="chart-toggle">
+          {distinctDays > 1 && <div className="chart-toggle">
             <button aria-pressed={windowDays === 30} onClick={() => setWindowDays(30)}>{t.chartThirty}</button>
             <button aria-pressed={windowDays === 7} onClick={() => setWindowDays(7)}>{t.chartSeven}</button>
           </div>}
@@ -128,8 +95,8 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
         {result === null ? <p role="status">{t.loading}</p> : result === 'error' ? <>
           <p role="alert">{t.historyError}</p>
           <button className="button" onClick={() => { setResult(null); setRetry(retry + 1) }}>{t.retry}</button>
-        </> : days.length === 0 ? <p>{t.historyEmpty}</p> : <>
-          <p className="meta">{format.date(visibleDays[0]!.date)} – {format.date(result.throughDate)}<Sep />{t.gapLegend}</p>
+        </> : visibleCount === 0 ? <p>{t.historyEmpty}</p> : <>
+          {visibleCount > 1 && <p className="meta">{format.date(visibleDays[0]!.date)} – {format.date(result.throughDate)}<Sep />{t.gapLegend}</p>}
           <ChartBoundary fallback={<p role="status">{t.chartUnavailable}</p>}>
             <Suspense fallback={<div className="skeleton full" aria-hidden="true" />}>
               <HistoryChart key={windowDays} days={visibleDays} format={format} t={t} />
@@ -160,13 +127,6 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
             <li key={from}>{format.shortDate(from)}–{format.shortDate(to)}<Sep />{format.number(count)} {t.reportingDays}</li>)}</ul>}
         </div>
       </section>
-      <div className="detail-actions actions">
-        {directions
-          ? <a className="button primary" href={directions} target="_blank" rel="noreferrer"><Navigation size={16} aria-hidden="true" />{t.directions}</a>
-          : <button className="button" disabled aria-describedby="directions-note"><Navigation size={16} aria-hidden="true" />{t.directions}</button>}
-        <a className="button soft" href="#/alerts"><Bell size={16} aria-hidden="true" />{t.setAlert}</a>
-      </div>
-      {!directions && <p id="directions-note" className="meta">{t.directionsUnavailable}</p>}
       <section className="detail-breakdown">
         <h2>{t.breakdown}</h2>
         {estimate ? <>
@@ -181,5 +141,11 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
         </> : <p>{t.unverifiedCosts}</p>}
         <p className="meta">{t.capture}<Sep />{format.timestamp(release.manifest.fetchedAt)} IST</p>
       </section>
+      <div className="detail-actions actions">
+        <a className="button primary" href={directions} target="_blank" rel="noreferrer">
+          <Navigation size={16} aria-hidden="true" />{market.gate ? t.directions : t.directionsSearch}
+        </a>
+        <a className="button soft" href="#/alerts"><Bell size={16} aria-hidden="true" />{t.setAlert}</a>
+      </div>
   </DetailSheet>
 }

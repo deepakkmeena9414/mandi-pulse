@@ -31,6 +31,11 @@ it('keeps the current quote and dated price table when the lazy chart chunk reje
     await vi.waitFor(() => expect(host.querySelector('[role="status"]')?.textContent).toBe('Price chart unavailable.'))
     expect(host.querySelector('h1')?.textContent).toBe('Tanda Urmur mandi')
     expect(host.querySelector('.detail-prices h2')?.textContent).toContain('₹1,200')
+    const actions = host.querySelector('.detail-actions')!
+    expect(actions).toBe(host.querySelector('.detail-content')?.lastElementChild)
+    const directions = actions.querySelector('a')!
+    expect(directions.textContent).toBe(en.directionsSearch)
+    expect(directions.href).toBe('https://www.google.com/maps/search/?api=1&query=Tanda+Urmur+mandi+Hoshiarpur')
     const table = host.querySelector('details')!
     act(() => table.querySelector('summary')!.click())
     expect(table.open).toBe(true)

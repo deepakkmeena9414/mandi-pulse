@@ -12,6 +12,7 @@ import { hi } from './i18n/hi'
 import { loadBundle, loadCatalogue, loadHealth } from './lib/published'
 import { compareTrips } from './lib/trip'
 import { formatters } from './lib/format'
+import { fill } from './i18n/fill'
 import { loadSettings, saveSettings } from './lib/settings'
 import type { Settings } from './lib/settings'
 
@@ -79,7 +80,8 @@ function recogniseSpeech() {
   return { start, say: (transcript: string) => act(() => result?.({ results: [{ 0: { transcript }, isFinal: true }] })) }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await Promise.all([import('./components/Onboarding'), import('./components/VoiceOverlay')])
   vi.clearAllMocks()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
@@ -124,14 +126,18 @@ describe('review regressions', () => {
     expect(hero.textContent).toContain(assumption)
     expect(hero.textContent).not.toContain(t.aboveMinimum)
     expect(hero.textContent).not.toContain(t.belowMinimum)
-    expect(find('.receipt-notes').textContent).not.toContain(t.aboveMinimum)
-    expect(find('.receipt-notes').textContent).not.toContain(t.belowMinimum)
+    expect(host.querySelector('.receipt-notes')).toBeNull()
 
-    click(find<HTMLAnchorElement>('.hero a', t.changeLot))
-    const panel = find<HTMLDetailsElement>('.lot-panel')
-    expect(panel.open).toBe(true)
-    expect(document.activeElement).toBe(panel.querySelector('summary'))
+    const changeLot = find<HTMLButtonElement>('.hero button', t.changeLot)
+    click(changeLot)
+    expect(changeLot.getAttribute('aria-expanded')).toBe('true')
+    expect(find('.hero .lot-edit').id).toBe(changeLot.getAttribute('aria-controls'))
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
     click(find<HTMLButtonElement>('.hero button', `${t.confirmShort}. ${t.confirmAssumedLot}`))
+    const confirmation = find('.hero [role="status"]', t.lotConfirmed)
+    expect(document.activeElement).toBe(confirmation)
+    expect(focus.mock.lastCall).toEqual([{ preventScroll: true }])
+    expect(changeLot.getAttribute('aria-expanded')).toBe('false')
     expect(loadSettings().lot).toEqual(freshLot)
     expect(hero.getAttribute('data-winner')).toBe('true')
     expect(find('.hero-tag').textContent).toBe(t.best)
@@ -148,7 +154,7 @@ describe('review regressions', () => {
     await openApp({ ...hoshiarpur, lot: freshLot })
     const hero = find('.hero')
     expect(hero.getAttribute('data-winner')).toBe('true')
-    click(find<HTMLElement>('.lot-panel summary'))
+    click(find<HTMLButtonElement>('.hero button', en.changeLot))
     const picker = find<HTMLSelectElement>('.lot-picker select')
     act(() => {
       picker.selectedIndex = 1
@@ -194,7 +200,7 @@ describe('review regressions', () => {
     expect(find('.hero-tag').textContent).toBe('Yesterday’s price 28 Nov')
     expect(find('.refresh-notice p').textContent).toBe(en.savedQuotes)
     await act(async () => finishRefresh({ release, saved: false }))
-    expect(find('.context-strip').textContent).toBe('Today’s quotes 29 Nov')
+    expect(find('.hero-source time').getAttribute('datetime')).toBe('2026-11-29')
     expect(host.querySelector('.refresh-notice')).toBeNull()
   })
 
@@ -205,8 +211,8 @@ describe('review regressions', () => {
     changeInput('load', '0.02')
     changeInput('rate', '0.020163')
     click(find<HTMLButtonElement>('button', en.save))
-    expect(find('.receipt-net').textContent).toBe('₹1,639.51/q')
-    expect(find('.receipt-notes').textContent).toContain('₹33/trip')
+    expect(find('.market-amount strong').textContent).toBe('₹1,639.51/q')
+    expect(find('.receipt-total dd').textContent).toBe('₹33')
     expect(find('.answer-gain .sr-only').textContent).toBe('+₹9')
   })
 
@@ -224,7 +230,8 @@ describe('review regressions', () => {
   it('preserves language and theme changes made while a valid GPS request is pending', async () => {
     await openDistrictStep()
     click(find<HTMLButtonElement>('button', en.theme))
-    click(find<HTMLButtonElement>('button', `${en.languageGlyph}, ${en.language}, ${en.hindi}`))
+    click(find<HTMLButtonElement>('.language-button'))
+    click(find<HTMLButtonElement>('dialog .language-tile', 'हिन्दीHindi'))
     await completeGps(75.91, 30)
     expect(loadSettings()).toMatchObject({ ...hoshiarpur, language: 'hi', theme: 'dark' })
     expect(find('h1').textContent).toContain(hi.today)
@@ -257,10 +264,14 @@ describe('review regressions', () => {
     click(find<HTMLButtonElement>('button', en.save))
 
     const kalanaur = find('h3', 'Kalanaur').closest('li')!
-    const breakdown = kalanaur.querySelector('details')!
-    click(breakdown.querySelector('summary')!)
+    expect(kalanaur.querySelector('details')).toBeNull()
     expect(kalanaur.querySelector('.market-heading')?.textContent).toContain('12 km')
-    const labels = [breakdown.querySelector('.meta')?.textContent, editorOrigin]
+    await act(async () => {
+      window.location.hash = kalanaur.querySelector('a')!.hash
+      window.dispatchEvent(new Event('hashchange'))
+      await import('./components/MandiDetail')
+    })
+    const labels = [find('.detail-breakdown p.meta').textContent, editorOrigin]
     expect(labels).toEqual(['Farmer-entered distance', 'Farmer-entered distance'])
   })
 
@@ -314,7 +325,8 @@ describe('answer-first Today', () => {
   const publishedDistrict = { districtId: 'pb-hoshiarpur' }
   const selectedIds = ['pb-tanda-urmur', 'pb-kalanaur']
 
-  beforeEach(() => {
+  beforeEach(async () => {
+  await import('./components/Onboarding')
     vi.mocked(loadBundle).mockResolvedValue({
       saved: false,
       release: {
@@ -340,16 +352,16 @@ describe('answer-first Today', () => {
     expect(find('.hero h2').textContent).toContain('Kalanaur')
     expect(find('.answer-gain .sr-only').textContent).toBe('+₹9,200')
     expect(find('.hero').getAttribute('data-winner')).toBe('false')
-    expect(find('.hero').textContent).toContain(en.exampleEstimate)
+    expect(find('.hero').textContent).not.toContain(en.exampleEstimate)
     expect(find('.hero').textContent).not.toContain(en.aboveMinimum)
-    expect(find('.receipt-net').textContent).toContain('₹1,640')
+    expect(find('.market-amount strong').textContent).toContain('₹1,640')
     expect(find('.hero .baseline').textContent).toContain('Tanda Urmur')
-    expect(find('.context-strip').textContent).toBe('Today’s quotes 29 Nov')
+    expect(find('.hero-source time').getAttribute('datetime')).toBe('2026-11-29')
     expect(host.querySelectorAll('.date-link')).toHaveLength(1)
-    const lot = find<HTMLDetailsElement>('.lot-panel')
-    expect(lot.open).toBe(false)
-    expect(lot.querySelector('summary')?.textContent).toContain('Your lot: Radish Grade A')
-    expect(find('.hero').compareDocumentPosition(lot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(host.querySelectorAll('.hero-lot')).toHaveLength(1)
+    expect(host.querySelector('.lot-panel')).toBeNull()
+    expect(host.querySelector('.rank-list details')).toBeNull()
+    expect(host.querySelector('.receipt-net, .receipt-notes')).toBeNull()
     expect(loadSettings().lot).toBeNull()
   })
 
@@ -415,9 +427,11 @@ describe('Today trust states', () => {
     expect(find('.hero-tag').textContent).toBe(tag)
     expect(Boolean(host.querySelector('.hero-tag i'))).toBe(winner)
     expect(host.querySelector('.rank [aria-hidden]')?.textContent === '★').toBe(winner)
-    expect(find('.receipt-notes').textContent?.includes(en.aboveMinimum)).toBe(winner)
-    expect(Boolean(host.querySelector('.hero-lot button'))).toBe(!confirmed)
-    expect(Boolean(host.querySelector('.hero-caution'))).toBe(stale)
+    expect(Boolean(host.querySelector('.receipt-notes')?.textContent?.includes(en.aboveMinimum))).toBe(winner)
+    expect(Boolean(host.querySelector('.hero-lot button.primary'))).toBe(!confirmed)
+    expect(host.querySelector('.hero-caution')).toBeNull()
+    const advice = find('.hero-tag').getAttribute('aria-describedby')
+    expect(advice ? document.getElementById(advice)?.textContent : null).toBe(stale ? en.checkPrices : null)
   })
 
   it.each(['08:11', '18:00'])('keeps the answer when the checked 09:00 arrival is out of reach at %s IST', async (time) => {
@@ -458,11 +472,110 @@ describe('Today trust states', () => {
     expect(tab.getAttribute('href')).toBe('#/health')
     await act(async () => { window.location.hash = '#/health'; window.dispatchEvent(new Event('hashchange')) })
     expect(tab.getAttribute('aria-current')).toBe('page')
-    expect(find('a.button', t.appSettings).getAttribute('href')).toBe('#/settings')
+    const languageMenu = find<HTMLButtonElement>('.topbar .language-button', `${t.languageGlyph}, ${t.language}, ${t.appSettings}`)
+    expect(languageMenu.textContent).toBe(t.languageGlyph)
+    click(languageMenu)
+    expect(find('dialog[open] a.button', t.appSettings).getAttribute('href')).toBe('#/settings')
   })
 })
 
 describe('review fix pass', () => {
+  it('ships a styled logo and hero skeleton before the entry module, with swap fonts', () => {
+    const page = readFileSync(new FileURL('../index.html', import.meta.url), 'utf8')
+    const document = new DOMParser().parseFromString(page, 'text/html')
+    const splash = document.querySelector('#root .startup')!
+    expect(splash.querySelector('img')?.getAttribute('src')).toContain('favicon.svg')
+    expect(splash.querySelector('.startup-hero')).toBeTruthy()
+    expect(document.querySelector('style')?.textContent).toContain('.startup-hero')
+    expect(splash.compareDocumentPosition(document.querySelector('script[type="module"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const styles = readFileSync(new FileURL('./styles.css', import.meta.url), 'utf8')
+    expect(styles.match(/@font-face\s*\{[^}]*\}/g)?.every((face) => face.includes('font-display: swap'))).toBe(true)
+  })
+
+  it.each(['#/', '#/map', '#/alerts', '#/health'])('renders one shared app header on %s', async (route) => {
+    history.replaceState(null, '', route)
+    await openApp({ ...hoshiarpur, language: 'hi' })
+    await act(async () => { await Promise.all([import('./components/MarketMap'), import('./components/Alerts'), import('./components/Health')]) })
+    expect(host.querySelectorAll('.topbar')).toHaveLength(1)
+    expect(find('.topbar .logo b').textContent).toBe(hi.brand)
+    expect(find('.topbar .language-button').textContent).toBe('हिं')
+    expect(find('.topbar button', hi.theme)).toBeTruthy()
+    expect(find('main h1').closest('main')).toBeTruthy()
+    const textSize = find<HTMLButtonElement>('.topbar button', `A+, ${hi.textSize}`)
+    expect(textSize.textContent).toBe('A+')
+    expect(textSize.getAttribute('aria-pressed')).toBe('false')
+    click(textSize)
+    click(textSize)
+    expect(textSize.getAttribute('aria-pressed')).toBe('true')
+    expect(document.documentElement.dataset.textScale).toBe('130')
+  })
+
+  it('shows a supported install banner once and remembers dismissal on reload', async () => {
+    await openApp(hoshiarpur)
+    const offer = () => {
+      const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: vi.fn() })
+      act(() => window.dispatchEvent(event))
+      expect(event.defaultPrevented).toBe(true)
+    }
+    expect(host.querySelector('.install-banner')).toBeNull()
+    offer()
+    offer()
+    expect(host.querySelectorAll('.install-banner')).toHaveLength(1)
+    click(find<HTMLButtonElement>('.install-banner button', en.dismissInstall))
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    await openApp(hoshiarpur)
+    offer()
+    expect(host.querySelector('.install-banner')).toBeNull()
+  })
+
+  it('opens the compact sources and assumptions from the dated footer', async () => {
+    vi.setSystemTime(new Date('2026-11-30T00:00:00+05:30'))
+    await openApp(hoshiarpur)
+    const button = find<HTMLButtonElement>('.data-note button')
+    const time = formatters('en').shortTimestamp(release.manifest.fetchedAt)
+    expect(button.textContent).toContain(time)
+    expect(button.textContent).toContain(en.sourceShort)
+    expect(button.textContent).toContain(en.howCalculated)
+    expect(button.textContent).not.toContain(en.unitExplained)
+    button.focus()
+    click(button)
+    const dialog = find('dialog[open]')
+    for (const text of [en.capture, 'Agmarknet', en.checkPrices, 'Tanda Urmur', '10 km', en.estimated, en.rateNote, en.unitExplained]) {
+      expect(dialog.textContent).toContain(text)
+    }
+    expect(dialog.querySelector(`time[datetime="${release.manifest.fetchedAt}"]`)).toBeTruthy()
+    click(find<HTMLButtonElement>('dialog button', en.close))
+    expect(host.querySelector('dialog')).toBeNull()
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('shows the friendly Map fallback and keeps the ranked links when the anchor is missing', async () => {
+    history.replaceState(null, '', '#/map')
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false,
+      release: { ...release, catalogue: {
+        ...release.catalogue,
+        districts: release.catalogue.districts.map((district) => ({ ...district, anchor: null })),
+      } },
+    })
+    await openApp(hoshiarpur)
+    await act(async () => { await import('./components/MarketMap') })
+    expect(find('.map-screen .notice').textContent).toBe(en.mapNoAnchor)
+    expect(host.querySelector('.schematic-map')).toBeNull()
+    expect(find('.rank-list a').getAttribute('href')).toMatch(/\?from=map$/)
+  })
+
+  it.each([['en', en], ['hi', hi]] as const)('explains the alert gate and leads to lot confirmation (%s)', async (language, t) => {
+    history.replaceState(null, '', '#/alerts')
+    await openApp({ ...hoshiarpur, language })
+    await act(async () => { await import('./components/Alerts') })
+    expect(find('.alert-preview p').textContent).toBe(fill(t.alertEligibility, { minimum: '₹1,000' }))
+    const confirm = find<HTMLAnchorElement>('.alert-preview a', t.alertConfirmLot)
+    await act(async () => { window.location.hash = confirm.hash; window.dispatchEvent(new Event('hashchange')) })
+    expect(document.activeElement).toBe(find('.hero-lot button.primary'))
+  })
+
   it('labels the farmer-entered distance in the hero route strip', async () => {
     await openApp({ ...hoshiarpur, trip: { ...loadSettings().trip, overridesByDistrict: { hoshiarpur: { 'pb-kalanaur': { oneWayKm: 12 } } } } })
     const route = find('.route-strip')
@@ -499,7 +612,7 @@ describe('review fix pass', () => {
     const speech = recogniseSpeech()
     try {
       await openApp({ ...hoshiarpur, cropId: 'carrot' })
-      click(find<HTMLButtonElement>('.nav-mic'))
+      await act(async () => find<HTMLButtonElement>('.nav-mic').click())
       speech.say('Kalanaur')
       await act(async () => find<HTMLButtonElement>('.voice-answer .primary').click())
       await act(async () => { await import('./components/MandiDetail') })
@@ -539,7 +652,7 @@ describe('review fix pass', () => {
       expect(loadCatalogue).toHaveBeenCalledWith(release.manifest)
       expect(loadBundle).not.toHaveBeenCalled()
       await act(async () => resolveCatalogue(release.catalogue))
-      click(mic)
+      await act(async () => mic.click())
       expect(speech.start).toHaveBeenCalledOnce()
       speech.say('Radish')
       expect(find('.voice-transcript').textContent).toContain('Radish')
@@ -640,7 +753,7 @@ describe('Vivid Bharat screens', () => {
     })
     try {
       await openApp({ ...hoshiarpur, language: 'hi' })
-      click(find<HTMLButtonElement>('.nav-mic'))
+      await act(async () => find<HTMLButtonElement>('.nav-mic').click())
       expect(recognition!.lang).toBe('hi-IN')
       act(() => recognition!.onresult?.({ results: [{ 0: { transcript: 'आज गाजर कहाँ बेचूँ?' }, isFinal: true }] }))
       expect(find('.voice-transcript').textContent).toContain('गाजर')
@@ -650,7 +763,7 @@ describe('Vivid Bharat screens', () => {
       expect(host.querySelector('.voice-overlay')).toBeNull()
       expect(find('.context-chips').textContent).toContain('गाजर')
 
-      click(find<HTMLButtonElement>('.nav-mic'))
+      await act(async () => find<HTMLButtonElement>('.nav-mic').click())
       await act(async () => recognition!.onerror?.({ error: 'not-allowed' }))
       expect(find('.onboarding [role="status"]').textContent).toBe(hi.voiceDenied)
       expect(loadSettings().cropId).toBe('carrot')

@@ -8,10 +8,68 @@
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
     <link rel="icon" href="%BASE_URL%favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="%BASE_URL%icon-192.png" />
+    <link id="startup-font-en" rel="preload" href="/src/fonts/anek-latin.woff2" as="font" type="font/woff2" crossorigin media="not all" />
+    <link id="startup-font-hi" rel="preload" href="/src/fonts/anek-hindi.woff2" as="font" type="font/woff2" crossorigin media="not all" />
     <title>Mandi Pulse</title>
+    <script>
+      try {
+        const settings = JSON.parse(localStorage.getItem('mandi-pulse.settings.v1'));
+        const root = document.documentElement;
+        if (settings?.theme === 'light' || settings?.theme === 'dark') root.dataset.theme = settings.theme;
+        if (settings?.language === 'hi') root.lang = 'hi-IN';
+      } catch {}
+      const language = document.documentElement.lang === 'hi-IN' ? 'hi' : 'en';
+      document.getElementById('startup-font-' + language).media = 'all';
+    </script>
+    <style>
+      :root { background: #f5f6f1; }
+      :root[data-theme="dark"] { background: #0d1611; }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme]) { background: #0d1611; }
+      }
+      body { margin: 0; }
+      .startup {
+        --startup-ink: #0f1a14;
+        --startup-shape: #e3e6dc;
+        --startup-hero: #deebe2;
+        box-sizing: border-box;
+        width: min(100%, 520px);
+        padding: 16px 16px 0;
+        margin-inline: auto;
+        color: var(--startup-ink);
+        font: 700 20px/1.2 system-ui, sans-serif;
+      }
+      :root[data-theme="dark"] .startup {
+        --startup-ink: #e9f5ec;
+        --startup-shape: #293a30;
+        --startup-hero: #20382c;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme]) .startup {
+          --startup-ink: #e9f5ec;
+          --startup-shape: #293a30;
+          --startup-hero: #20382c;
+        }
+      }
+      .startup-brand { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+      .startup-hi, :lang(hi) .startup-en { display: none; }
+      :lang(hi) .startup-hi { display: block; }
+      .startup-title { width: 50%; height: 48px; margin: 20px 0 14px; border-radius: 24px; background: var(--startup-shape); }
+      .startup-hero { height: 248px; border-radius: 30px; background: var(--startup-hero); }
+      @media (max-width: 350px) { .startup { padding-inline: 12px; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="startup" role="status" aria-busy="true">
+        <div class="startup-brand">
+          <img src="%BASE_URL%favicon.svg" width="42" height="42" alt="" />
+          <span><span class="startup-en">Mandi Pulse</span><span class="startup-hi">मंडी पल्स</span></span>
+        </div>
+        <div class="startup-title" aria-hidden="true"></div>
+        <div class="startup-hero" aria-hidden="true"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

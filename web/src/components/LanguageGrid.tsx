@@ -3,11 +3,14 @@ import { languages } from '../i18n/en'
 import type { Messages } from '../i18n/en'
 import type { Language } from '../lib/contracts'
 
-export function LanguageGrid({ language, choose, t }: { language: Language; choose: (language: Language) => void; t: Messages }) {
+export function LanguageGrid({ language, choose, t, availableOnly = false }: {
+  language: Language; choose: (language: Language) => void; t: Messages; availableOnly?: boolean
+}) {
   return (
     <div className="language-grid" role="group" aria-label={t.chooseLanguage}>
       {languages.map(([code, name, english]) => {
         const enabled = code === 'hi' || code === 'en'
+        if (!enabled && availableOnly) return null
         const selected = code === language
         return <button key={code} className="language-tile" disabled={!enabled} aria-pressed={selected}
           onClick={() => { if (enabled) choose(code) }}>
