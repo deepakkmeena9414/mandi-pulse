@@ -11,10 +11,12 @@ export default function HistoryChart({ days, format, t }: { days: readonly Histo
   if (!points.length) return null
   const lowest = Math.min(...points.map(({ day }) => day.min))
   const highest = Math.max(...points.map(({ day }) => day.max))
-  const padding = Math.max((highest - lowest) * .1, 1)
-  const axisMin = lowest - padding
-  const axisMax = highest + padding
-  const x = (index: number) => 10 + index * 300 / Math.max(1, days.length - 1)
+  const singleDay = new Set(points.map(({ day }) => day.date)).size === 1
+  const padding = Math.max((highest - lowest) * .1, singleDay ? 25 : 1)
+  const step = singleDay ? 10 ** Math.floor(Math.log10(padding)) : 1
+  const axisMin = Math.max(0, Math.floor((lowest - padding) / step) * step)
+  const axisMax = Math.ceil((highest + padding) / step) * step
+  const x = (index: number) => singleDay ? 160 : 10 + index * 300 / (days.length - 1)
   const y = (value: number) => 103 - 96 * (value - axisMin) / (axisMax - axisMin)
   const missing = days.reduce<number[]>((gaps, day, index) => {
     if (day.modal === null && index > 0 && days[index - 1]?.modal !== null) gaps.push(index)
@@ -51,10 +53,13 @@ export default function HistoryChart({ days, format, t }: { days: readonly Histo
           </g>
         })}
       </svg>
-      <div className="chart-labels meta" aria-hidden="true"><span>{format.shortDate(days[0]!.date)}</span><span>{format.shortDate(days.at(-1)!.date)}</span></div>
+      {!singleDay && <div className="chart-labels meta" aria-hidden="true"><span>{format.shortDate(days[0]!.date)}</span><span>{format.shortDate(days.at(-1)!.date)}</span></div>}
       {gapStart && gapEnd && <p className="chart-gap meta">{t.noQuoteDay} · {format.shortDate(gapStart.date)}
         {gapStart !== gapEnd && `–${format.shortDate(gapEnd.date)}`}</p>}
-      <figcaption className="chart-labels meta"><span><i className="legend-range" />{t.priceRange}{t.unitQ}</span><span><i className="legend-modal" />{t.modal}{t.unitQ}</span></figcaption>
+      {singleDay ? <figcaption className="chart-single meta">
+        <time dateTime={points[0]!.day.date}>{format.shortDate(points[0]!.day.date)}</time>
+        <p>{t.singleDayChart}</p>
+      </figcaption> : <figcaption className="chart-labels meta"><span><i className="legend-range" />{t.priceRange}{t.unitQ}</span><span><i className="legend-modal" />{t.modal}{t.unitQ}</span></figcaption>}
     </figure>
   )
 }

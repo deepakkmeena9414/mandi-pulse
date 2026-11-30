@@ -2,6 +2,8 @@ import { Activity, Bell, House, Map, Mic } from 'lucide-react'
 import type { Messages } from '../i18n/en'
 
 export function BottomNav({ route, speak, speechDisabled, t }: { route: string; speak: () => void; speechDisabled: boolean; t: Messages }) {
+  const current = route.endsWith('?from=map') ? '#/map'
+    : !route || route === '#/confirm-lot' || route.startsWith('#/mandi/') ? '#/' : route
   const links = [
     { route: '#/', label: t.today, Icon: House },
     { route: '#/map', label: t.mapTab, Icon: Map },
@@ -11,7 +13,7 @@ export function BottomNav({ route, speak, speechDisabled, t }: { route: string; 
   return (
     <nav className="bottom-nav" aria-label={t.siteNavigation}>
       {links.map(({ route: target, label, Icon }, index) => {
-        const active = route === target || (target === '#/' && (!route || route.startsWith('#/mandi/')))
+        const active = current === target
         return <div className="nav-slot" key={target}>
           {index === 2 && <button type="button" className="nav-item nav-mic" onClick={speak} disabled={speechDisabled}>
             <span className="mic-haldi"><Mic size={27} aria-hidden="true" /></span>{t.speak}

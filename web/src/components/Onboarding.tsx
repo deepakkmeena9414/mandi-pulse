@@ -5,6 +5,7 @@ import type { Settings } from '../lib/settings'
 import { resolveDistrict } from '../lib/market-data'
 import { SeparatedText } from './Sep'
 import { LanguageGrid } from './LanguageGrid'
+import { PanelBoundary } from './LazyPanel'
 import type { Messages } from '../i18n/en'
 
 const CropIcon = lazy(() => import('./CropIcon').then(({ CropIcon }) => ({ default: CropIcon })))
@@ -14,20 +15,22 @@ interface Props {
   settings: Settings
   update: (patch: Partial<Settings>) => void
   t: Messages
+  preferred?: { cropId: string; districtId: string }
   initialStep?: number
   notice?: string
   cancel?: () => void
 }
 
-export function Onboarding({ release, settings, update, t, initialStep, notice, cancel }: Props) {
-  const { language, cropId } = settings
-  const [step, setStep] = useState(initialStep ?? (cropId ? 2 : 1))
+export function Onboarding({ release, settings, update, t, preferred, initialStep, notice, cancel }: Props) {
+  const { language } = settings
+  const cropId = settings.cropId ?? preferred?.cropId
+  const [step, setStep] = useState(initialStep ?? (settings.cropId ? 2 : 1))
   const [search, setSearch] = useState('')
   const [gps, setGps] = useState<'idle' | 'pending' | 'failed'>('idle')
   const request = useRef(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const districtSearch = useRef<HTMLInputElement>(null)
-  const [moved, setMoved] = useState(cropId !== null || initialStep !== undefined)
+  const [moved, setMoved] = useState(settings.cropId !== null || initialStep !== undefined)
   useEffect(() => {
     if (moved) heading.current?.focus()
   }, [step, moved])
@@ -48,11 +51,19 @@ export function Onboarding({ release, settings, update, t, initialStep, notice, 
   const districts = release?.catalogue.districts ?? []
   const crop = crops.find(({ id }) => id === cropId)
   const availableDistricts = districts.filter(({ stateId }) => crop?.stateIds.includes(stateId))
+  const preferredState = availableDistricts.find(({ id }) => id === preferred?.districtId)?.stateId
+  const states = [...(release?.catalogue.states ?? [])].sort((a, b) =>
+    Number(b.id === preferredState) - Number(a.id === preferredState))
   const matches = (values: string[]) => values.some((value) =>
     value.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
   )
   const filteredCrops = crops.filter(({ names, sourceLabel }) => matches([...Object.values(names), sourceLabel]))
   const filteredDistricts = availableDistricts.filter(({ names }) => matches(Object.values(names)))
+    .sort((a, b) => Number(b.id === preferred?.districtId) - Number(a.id === preferred?.districtId))
+
+  function selectDistrict(districtId: string) {
+    if (crop) update({ cropId: crop.id, districtId })
+  }
 
   function locate() {
     const activeRequest = ++request.current
@@ -67,7 +78,7 @@ export function Onboarding({ release, settings, update, t, initialStep, notice, 
     navigator.geolocation.getCurrentPosition(({ coords }) => {
       if (activeRequest !== request.current) return
       const districtId = resolveDistrict(release.boundaries, [coords.longitude, coords.latitude], coords.accuracy)
-      if (districtId && availableDistricts.some(({ id }) => id === districtId)) update({ districtId })
+      if (districtId && availableDistricts.some(({ id }) => id === districtId)) selectDistrict(districtId)
       else fallback()
     }, fallback, { timeout: 8_000, maximumAge: 0 })
   }
@@ -109,14 +120,16 @@ export function Onboarding({ release, settings, update, t, initialStep, notice, 
           {filteredCrops.length ? <div className="tile-grid crops">
             {filteredCrops.map(({ id, names }) => (
               <button className="tile" key={id} aria-pressed={cropId === id} onClick={() => update({ cropId: id })}>
-                <Suspense fallback={<span className="crop-icon-placeholder" aria-hidden="true" />}><CropIcon cropId={id} /></Suspense>{names[language]}
+                <PanelBoundary fallback={null}>
+                  <Suspense fallback={<span className="crop-icon-placeholder" aria-hidden="true" />}><CropIcon cropId={id} /></Suspense>
+                </PanelBoundary>{names[language]}
               </button>
             ))}
           </div> : <p role="status">{t.noMatches}</p>}
         </> : <div className="skeleton" role="status" aria-busy="true"><span className="sr-only">{t.loading}</span></div>}
         <div className="actions">
           <button className="button" onClick={() => changeStep(1)}>{t.back}</button>
-          <button className="button primary" disabled={!crop} onClick={() => changeStep(3)}>{t.next}</button>
+            <button className="button primary" disabled={!crop} onClick={() => changeStep(3)}>{t.next}</button>
         </div>
       </>}
       {step === 3 && <>
@@ -130,13 +143,13 @@ export function Onboarding({ release, settings, update, t, initialStep, notice, 
           <h2 className="section-title">{t.districtList}</h2>
           {searchBox}
           {filteredDistricts.length === 0 && <p role="status">{t.noMatches}</p>}
-          {release?.catalogue.states.map((state) => {
+          {states.map((state) => {
             const group = filteredDistricts.filter(({ stateId }) => stateId === state.id)
             return group.length > 0 && (
               <div key={state.id} className="stack compact">
                 <h3 className="eyebrow">{state.names[language]}</h3>
                 {group.map(({ id, names }) =>
-                  <button className="button district-choice" key={id} onClick={() => update({ districtId: id })}>
+                  <button className="button district-choice" key={id} onClick={() => selectDistrict(id)}>
                     <MapPin size={18} aria-hidden="true" />{names[language]}
                   </button>,
                 )}

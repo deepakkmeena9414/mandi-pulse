@@ -2,30 +2,42 @@ import { Sep, SeparatedText } from './Sep'
 import { useEffect, useRef } from 'react'
 import type { CSSProperties } from 'react'
 import { Leaf, MapPin } from 'lucide-react'
-import type { Coordinates, District, Language, Market } from '../lib/contracts'
+import type { Coordinates, District, GeographyAttribution, Language, Market } from '../lib/contracts'
 import type { Messages } from '../i18n/en'
 import type { Formatters } from '../lib/format'
-import { bearingDistance, projectMarket } from '../lib/schematic'
+import { fill } from '../i18n/fill'
+import { bearingDistance, projectMarket, referenceRings } from '../lib/schematic'
 
-export interface MapMarket { market: Market; price: number; winner: boolean; net: boolean }
+export interface MapMarket { market: Market; price: number; winner: boolean; net: boolean; oneWayKm?: number }
 
 const width = 360
 const height = 450
 const centre = width / 2
 const verticalOffset = (height - width) / 2
 
-function mapPins(markets: MapMarket[], districts: readonly District[], origin: Coordinates | null) {
-  if (!origin) return { pins: [], pixelsPerKm: 4.5 }
-  const locations = markets.flatMap((entry) => {
+function mapPins(markets: MapMarket[], districts: readonly District[], origin: Coordinates | null, dense: boolean) {
+  const locations = origin ? markets.flatMap((entry, index) => {
     const destination = entry.market.gate ?? districts.find(({ id }) => id === entry.market.displayDistrictId)?.anchor
-    return destination ? [{ ...entry, ...bearingDistance(origin, destination) }] : []
-  })
-  const pixelsPerKm = 134 / Math.max(30, ...locations.map(({ distanceKm }) => distanceKm))
+    return destination ? [{ ...entry, number: index + 1, ...bearingDistance(origin, destination) }] : []
+  }) : []
+  const [innerKm, outerKm] = referenceRings(Math.max(
+    ...locations.map(({ distanceKm }) => distanceKm), ...markets.map(({ oneWayKm }) => oneWayKm ?? 0),
+  ))
+  const pixelsPerKm = 134 / outerKm
   const boxes: { x: number; y: number }[] = []
+  // Keep each numbered touch target clear at 320 px and leave the origin visible.
+  const slots = [45, 135, 225, 315].flatMap((x) =>
+    [42, 115, 188, 262, 335, 408].flatMap((y) =>
+      Math.hypot(x - centre, y - height / 2) >= 62 ? [{ x, y }] : []))
   const pins = locations.map((entry) => {
     const point = projectMarket(entry, pixelsPerKm, centre)
     const { x } = point
     const y = point.y + verticalOffset
+    if (dense) {
+      slots.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))
+      const slot = slots.shift()!
+      return { ...entry, x, y, labelX: slot.x, labelY: slot.y }
+    }
     const labelX = Math.min(280, Math.max(80, x))
     const separation = 75
     const offsets = [0, -1, 1, -2, 2, -3, 3]
@@ -39,35 +51,37 @@ function mapPins(markets: MapMarket[], districts: readonly District[], origin: C
     boxes.push({ x: labelX, y: labelY })
     return { ...entry, x, y, labelX, labelY }
   })
-  return { pins, pixelsPerKm }
+  return { pins, pixelsPerKm, innerKm, outerKm }
 }
 
-export function MarketMap({ district, districts, markets, language, format, t, cropName, freshness, arrivalDate, changeLanguage }: {
+export function MarketMap({ district, districts, markets, language, format, t, cropName, freshness, arrivalDate, attribution }: {
   district: District; districts: readonly District[]; markets: MapMarket[]; language: Language; format: Formatters
-  t: Messages; cropName: string; freshness: string; arrivalDate: string; changeLanguage: () => void
+  t: Messages; cropName: string; freshness: string; arrivalDate: string; attribution?: GeographyAttribution | null
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
-  const { pins, pixelsPerKm } = mapPins(markets, districts, district.anchor)
+  const dense = markets.length > 5
+  const { pins, pixelsPerKm, innerKm, outerKm } = mapPins(markets, districts, district.anchor, dense)
+  const priceMode = markets.some(({ net }) => net)
+    ? markets.every(({ net }) => net) ? t.afterCosts : t.mapMixedPrices : t.modal
   return <section className="map-screen">
     <header className="screen-heading map-heading">
-      <div><p className="eyebrow">{t.mapRange}</p><h1 tabIndex={-1} ref={heading}>{t.mapTitle}</h1></div>
-      <button className="icon-button" aria-label={`${t.languageGlyph}, ${t.language}`} onClick={changeLanguage}>{t.languageGlyph}</button>
+      <div><p className="eyebrow">{pins.length > 0 && fill(t.mapRange, { inner: format.number(innerKm), outer: format.number(outerKm) })}</p><h1 tabIndex={-1} ref={heading}>{t.mapTitle}</h1></div>
     </header>
     <div className="context-chips">
-      <span className="chip"><Leaf size={17} aria-hidden="true" />{cropName}</span>
-      <span className="chip">{markets.length > 0 && markets.every(({ net }) => net) ? t.afterCosts : t.modal}</span>
+      <span className="chip"><Leaf size={17} aria-hidden="true" /><span><SeparatedText text={cropName} /></span></span>
+      <span className="chip">{priceMode}</span>
       <a className="chip" href="#/health"><span>{freshness}<Sep /><time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time></span></a>
     </div>
-    {district.anchor ? <figure className="schematic-map">
+    {pins.length > 0 ? <figure className="schematic-map">
       <div className="map-canvas">
         <svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true" className="map-svg">
           <g className="map-fields"><rect x="20" y="24" width="90" height="65" rx="12" /><rect x="225" y="320" width="100" height="67" rx="12" /><rect x="40" y="347" width="68" height="53" rx="12" /></g>
           <path className="map-river" d="M-10 198C70 158 140 284 232 224S362 178 372 188" />
           <g className="map-roads"><path d="M34 450L110 302 180 225 263 104 331 16M-10 260L180 225 370 270M110 302L320 360" /></g>
-          {[30, 15].map((km) => <g key={km}>
+          {[outerKm, innerKm].map((km) => <g key={km}>
             <circle className="map-ring" cx={centre} cy={height / 2} r={km * pixelsPerKm} />
-            <text className="map-ring-label" x={centre + km * pixelsPerKm * .63} y={height / 2 - km * pixelsPerKm * .68}>{format.number(km)} {t.km}</text>
+            <text className="map-ring-label" x={centre} y={height / 2 - km * pixelsPerKm - 6} textAnchor="middle">{format.number(km)} {t.km}</text>
           </g>)}
           {pins.map(({ market, x, y, labelX, labelY }) => <g key={market.id}>
             <line className="pin-leader" x1={x} y1={y} x2={labelX} y2={labelY} />
@@ -76,16 +90,26 @@ export function MarketMap({ district, districts, markets, language, format, t, c
           <circle className="map-origin-ring" cx={centre} cy={height / 2} r="16" />
           <circle className="map-origin" cx={centre} cy={height / 2} r="8" />
         </svg>
-        {pins.map(({ market, price, winner, net, labelX, labelY }, index) =>
-          <a key={market.id} className="map-pin" data-winner={winner} href={`#/mandi/${market.id}?from=map`}
+        {pins.map(({ market, price, winner, net, labelX, labelY, number }, index) =>
+          <a key={market.id} className="map-pin" data-winner={winner} data-numbered={dense} href={`#/mandi/${market.id}?from=map`}
             style={{ '--pin-x': `${labelX / width * 100}%`, '--pin-y': `${labelY / height * 100}%`, '--delay': `${index * 120}ms` } as CSSProperties}
-            aria-label={`${market.names[language]} ${format.rupees(price)}, ${net ? t.net : t.modal}${t.unitQ}`}>
-            <span>{winner && <span aria-hidden="true">★ </span>}{market.names[language]}</span> <strong>{format.rupees(price)}</strong>
+            aria-label={`${dense ? `${format.number(number)}. ` : ''}${market.names[language]} ${format.rupees(price)}, ${net ? t.net : t.modal}${t.unitQ}`}>
+            {dense ? <span aria-hidden="true">{format.number(number)}</span>
+              : <><span>{winner && <span aria-hidden="true">★ </span>}{market.names[language]}</span> <strong>{format.rupees(price)}</strong></>}
           </a>,
         )}
       </div>
+      {dense && <ol className="map-legend" role="list" aria-label={t.mapLegend}>
+        {pins.map(({ market, number }) => <li key={market.id}>
+          <a href={`#/mandi/${market.id}?from=map`}>
+            <strong>{format.number(number)}</strong><span>{market.names[language]}</span>
+          </a>
+        </li>)}
+      </ol>}
       <figcaption className="map-caption meta"><MapPin size={16} aria-hidden="true" />{district.names[language]}<Sep /><SeparatedText text={t.mapSchematic} />
-        <p>{t.mapAnchorNote}</p>{pins.length < markets.length && <p>{t.mapMissingPins}</p>}
+        {attribution && <a className="map-attribution" href={attribution.url} target="_blank" rel="noreferrer" lang="en">
+          {attribution.text}<Sep />{attribution.licence}</a>}
+        <p>{t.mapDistanceNote}</p><p>{t.mapAnchorNote}</p>{pins.length < markets.length && <p>{t.mapMissingPins}</p>}
       </figcaption>
     </figure> : <p className="notice">{t.mapNoAnchor}</p>}
   </section>

@@ -1,0 +1,11 @@
+Reading additional input from stdin...
+2026-11-30T02:58:34.544963Z ERROR codex_models_manager::manager: failed to refresh available models: Connection failed: error sending request
+2026-11-30T03:08:47.202072Z ERROR codex_api::endpoint::responses_websocket: failed to connect to Responses WebSocket stage=Unknown
+2026-11-30T03:08:47.684968Z ERROR codex_api::endpoint::responses_websocket: failed to connect to Responses WebSocket stage=Unknown
+2026-11-30T03:08:48.580608Z ERROR codex_api::endpoint::responses_websocket: failed to connect to Responses WebSocket stage=Unknown
+2026-11-30T03:08:50.290333Z ERROR codex_api::endpoint::responses_websocket: failed to connect to Responses WebSocket stage=Unknown
+2026-11-30T03:10:14.634089Z ERROR codex_api::endpoint::responses_websocket: failed to connect to Responses WebSocket stage=Unknown
+2026-11-30T04:00:53.883451Z ERROR codex_models_manager::manager: failed to refresh available models: Connection failed: error sending request
+2026-11-30T05:18:23.154180Z ERROR codex_models_manager::manager: failed to refresh available models: Connection failed: error sending request
+2026-11-30T05:49:41.558022Z ERROR codex_core::tools::router: error=apply_patch verification failed: Failed to find expected lines in ~/Desktop/mandi-pulse-worktrees/simplify/web/src/i18n/hi.ts:
+  mapTitle: "आसपास की मंडियों का नक्शा",

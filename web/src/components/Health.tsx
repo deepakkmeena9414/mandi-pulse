@@ -1,15 +1,21 @@
-import { Copy } from 'lucide-react'
+import { Check, Copy } from 'lucide-react'
 import { Sep, SeparatedText } from './Sep'
 import { useEffect, useRef, useState } from 'react'
 import type { Catalogue, Language, Manifest, Names } from '../lib/contracts'
 import type { Formatters } from '../lib/format'
 import type { Messages } from '../i18n/en'
-import { loadBundle, loadCatalogue, loadHealth, readCoverage } from '../lib/published'
+import { firstOpenSelection, loadBundle, loadCatalogue, loadHealth, readCoverage } from '../lib/published'
 import type { HealthSnapshot } from '../lib/published'
-import { defaultSelection } from '../lib/pilot-example'
+import { fill } from '../i18n/fill'
 import './Health.css'
 
 type Props = { currentDate: string; offline: boolean; language: Language; format: Formatters; t: Messages; onCatalogue?: (catalogue: Catalogue) => void }
+
+// Distinct (state, district, market) tuples in the saved Understand capture.
+// The current health payload only has per-crop counts, which can overlap.
+const captureMarkets: Readonly<Record<string, number>> = {
+  '93b48280c17730ce99a32961dde486f7ef55dc29825a1c8b0748935c26408edf': 609,
+}
 
 function reasonLabels(t: Messages): Record<string, string> {
   return {
@@ -24,7 +30,7 @@ export function Health({ currentDate, offline, language, format, t, onCatalogue 
   const heading = useRef<HTMLHeadingElement>(null)
   const [snapshot, setSnapshot] = useState<(HealthSnapshot & { catalogue: Catalogue | null }) | 'error' | null>(null)
   const [retry, setRetry] = useState(0)
-  useEffect(() => { heading.current?.focus() }, [])
+  useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
   useEffect(() => {
     let active = true
     loadHealth().then(async (health) => {
@@ -47,10 +53,13 @@ export function Health({ currentDate, offline, language, format, t, onCatalogue 
   const reasons = reasonLabels(t)
   const overdue = report && Date.now() > Date.parse(report.nextAttemptAt) + 3_600_000
   const statusLabels = { ok: t.attemptOk, failed: t.attemptFailed, partial: t.attemptPartial, empty: t.attemptEmpty }
+  const fresh = last?.arrivalDate === currentDate
+  const marketCount = snapshot && snapshot !== 'error' && snapshot.manifest?.captureSha256
+    ? captureMarkets[snapshot.manifest.captureSha256] : undefined
+  const summaryTime = (value: string) => <time dateTime={value}>{format.shortTimestamp(value)}</time>
   return <article className="health stack">
     <header>
       <h1 ref={heading} tabIndex={-1}>{t.health}</h1>
-      <p className="lede">{t.healthIntro}</p>
     </header>
     {snapshot === null && <p className="state-panel" role="status">{t.loading}</p>}
     {snapshot === 'error' && <section className="state-panel" role="alert">
@@ -59,65 +68,80 @@ export function Health({ currentDate, offline, language, format, t, onCatalogue 
     </section>}
     {report && snapshot && snapshot !== 'error' && <>
       {snapshot.saved && <p className="notice">{t.cachedReport}<Sep />{timestamp(new Date(snapshot.retrievedAt).toISOString())}</p>}
-      <section className="state-panel">
-        <h2>{t.lastAttempt}</h2>
-        <p className="chip" data-stale={report.status !== 'ok'}>{statusLabels[report.status]}</p>
-        {overdue && <p className="notice">{t.overdue}</p>}
-        <dl className="metrics-grid health-metrics">
-          <div><dt>{t.attemptTime}</dt><dd>{timestamp(report.attemptedAt)}</dd></div>
-          <div><dt>{t.targetDate}</dt><dd>{format.date(report.targetDate)}</dd></div>
-          <div><dt>{t.sourceUpdate}</dt><dd>{timestamp(report.sourceUpdatedAt)}</dd></div>
-          <div><dt>{t.nextAttempt}</dt><dd>{timestamp(report.nextAttemptAt)}</dd></div>
-          <div><dt>{t.receivedRows}</dt><dd>{count(report.receivedRows)}</dd></div>
-          <div><dt>{t.expectedRows}</dt><dd>{count(report.expectedRows)}</dd></div>
-        </dl>
-        {report.reason && <p className="meta">{t.attemptReason}<Sep /><code lang="en">{report.reason}</code></p>}
+      <section className="state-panel health-summary">
+        <h2>{fresh ? t.healthFresh : last ? last.arrivalDate < currentDate ? t.stale : t.future : t.noLastGood}
+          {fresh && report.status === 'ok' && <Check size={20} aria-hidden="true" />}
+        </h2>
+        {last && <p>{t.healthLast}<Sep />{summaryTime(last.fetchedAt)}</p>}
+        <p>{t.healthNext}<Sep />{summaryTime(report.nextAttemptAt)}</p>
+        {marketCount !== undefined && <p>{fill(t.healthMarketCount, { count: format.number(marketCount) })}</p>}
+        {report.status !== 'ok' && <p className="notice">{statusLabels[report.status]}</p>}
+        {overdue && <p className="notice">{t.healthOverdue}</p>}
       </section>
-      <section className="state-panel">
-        <h2>{t.lastGood}</h2>
-        {last ? <>
-          <p className="chip" data-stale={last.arrivalDate < currentDate}>
-            {last.arrivalDate === currentDate ? t.fresh : last.arrivalDate < currentDate ? t.stale : t.future}<Sep />{format.date(last.arrivalDate)}
-          </p>
-          <dl className="metrics-grid health-metrics">
-            <div><dt>{t.capture}</dt><dd>{timestamp(last.fetchedAt)}</dd></div>
-            <div><dt>{t.sourceUpdate}</dt><dd>{timestamp(snapshot.manifest?.sourceUpdatedAt ?? null)}</dd></div>
-          </dl>
-          <ReleaseId key={last.releaseId} id={last.releaseId} t={t} />
-          {report.quality && <dl className="metrics-grid health-metrics">
-            <div><dt>{t.rawRows}</dt><dd>{count(report.quality.raw)}</dd></div>
-            <div><dt>{t.screenedRows}</dt><dd>{count(report.quality.screened)}</dd></div>
-            <div><dt>{t.excludedRows}</dt><dd>{count(report.quality.excluded)}</dd></div>
-          </dl>}
-          {report.quality && <details className="full">
-            <summary>{t.exclusionReasons}</summary>
-            <p className="meta">{t.reasonOverlap}</p>
-            <dl className="metrics-grid health-metrics">{Object.entries(report.quality.reasons).map(([reason, total]) =>
-              <div key={reason}><dt>{Object.hasOwn(reasons, reason) ? reasons[reason] : reason}</dt><dd>{count(total)}</dd></div>)}</dl>
-            {!Object.keys(report.quality.reasons).length && <p>{t.noExclusions}</p>}
-          </details>}
-        </> : <p>{t.noLastGood}</p>}
-        <details className="full">
-          <summary>{t.missingDates}<span>{count(report.missingDates.length)}</span></summary>
-          <p className="meta"><SeparatedText text={report.missingDates.map(format.date).join(' · ') || t.noGaps} /></p>
-        </details>
-      </section>
-      {last && <section className="state-panel">
-        <h2>{t.coverage}</h2>
-        <div className="table-scroll full" role="region" aria-label={t.coverage} tabIndex={0}>
-          <table>
-            <thead><tr>{[t.state, t.crop, t.markets, t.groups, t.matchedQuotes, t.positivePairs].map((label) =>
-              <th key={label} scope="col">{label}</th>)}</tr></thead>
-            <tbody>{report.coverage.map((row) => <tr key={`${row.stateId}/${row.cropId}`}>
-              <td>{catalogue?.states.find(({ id }) => id === row.stateId)?.names[language] ?? row.stateId}</td>
-              <th scope="row">{catalogue?.crops.find(({ id }) => id === row.cropId)?.names[language] ?? row.cropId}</th>
-              <td>{count(row.markets)}</td><td>{count(row.groups)}</td><td>{count(row.matchedQuotes)}</td><td>{count(row.positiveLocalPairs)}</td>
-            </tr>)}</tbody>
-          </table>
+      <details className="health-technical">
+        <summary>{t.technicalDetails}</summary>
+        <div className="stack">
+          <section className="state-panel">
+            <h2>{t.lastAttempt}</h2>
+            <p className="chip" data-stale={report.status !== 'ok'}>{statusLabels[report.status]}</p>
+            {overdue && <p className="notice">{t.overdue}</p>}
+            <dl className="metrics-grid health-metrics">
+              <div><dt>{t.attemptTime}</dt><dd>{timestamp(report.attemptedAt)}</dd></div>
+              <div><dt>{t.targetDate}</dt><dd>{format.date(report.targetDate)}</dd></div>
+              <div><dt>{t.sourceUpdate}</dt><dd>{timestamp(report.sourceUpdatedAt)}</dd></div>
+              <div><dt>{t.nextAttempt}</dt><dd>{timestamp(report.nextAttemptAt)}</dd></div>
+              <div><dt>{t.receivedRows}</dt><dd>{count(report.receivedRows)}</dd></div>
+              <div><dt>{t.expectedRows}</dt><dd>{count(report.expectedRows)}</dd></div>
+            </dl>
+            {report.reason && <p className="meta">{t.attemptReason}<Sep /><code lang="en">{report.reason}</code></p>}
+          </section>
+          <section className="state-panel">
+            <h2>{t.lastGood}</h2>
+            {last ? <>
+              <p className="chip" data-stale={last.arrivalDate < currentDate}>
+                {last.arrivalDate === currentDate ? t.fresh : last.arrivalDate < currentDate ? t.stale : t.future}<Sep />{format.date(last.arrivalDate)}
+              </p>
+              <dl className="metrics-grid health-metrics">
+                <div><dt>{t.capture}</dt><dd>{timestamp(last.fetchedAt)}</dd></div>
+                <div><dt>{t.sourceUpdate}</dt><dd>{timestamp(snapshot.manifest?.sourceUpdatedAt ?? null)}</dd></div>
+              </dl>
+              <ReleaseId key={last.releaseId} id={last.releaseId} t={t} />
+              {report.quality && <dl className="metrics-grid health-metrics">
+                <div><dt>{t.rawRows}</dt><dd>{count(report.quality.raw)}</dd></div>
+                <div><dt>{t.screenedRows}</dt><dd>{count(report.quality.screened)}</dd></div>
+                <div><dt>{t.excludedRows}</dt><dd>{count(report.quality.excluded)}</dd></div>
+              </dl>}
+              {report.quality && <details className="full">
+                <summary>{t.exclusionReasons}</summary>
+                <p className="meta">{t.reasonOverlap}</p>
+                <dl className="metrics-grid health-metrics">{Object.entries(report.quality.reasons).map(([reason, total]) =>
+                  <div key={reason}><dt>{Object.hasOwn(reasons, reason) ? reasons[reason] : reason}</dt><dd>{count(total)}</dd></div>)}</dl>
+                {!Object.keys(report.quality.reasons).length && <p>{t.noExclusions}</p>}
+              </details>}
+            </> : <p>{t.noLastGood}</p>}
+            <details className="full">
+              <summary>{t.missingDates}<span>{count(report.missingDates.length)}</span></summary>
+              <p className="meta"><SeparatedText text={report.missingDates.map(format.date).join(' · ') || t.noGaps} /></p>
+            </details>
+          </section>
+          {last && <section className="state-panel">
+            <h2>{t.coverage}</h2>
+            <div className="table-scroll full" role="region" aria-label={t.coverage} tabIndex={0}>
+              <table>
+                <thead><tr>{[t.state, t.crop, t.markets, t.groups, t.matchedQuotes, t.positivePairs].map((label) =>
+                  <th key={label} scope="col">{label}</th>)}</tr></thead>
+                <tbody>{report.coverage.map((row) => <tr key={`${row.stateId}/${row.cropId}`}>
+                  <td>{catalogue?.states.find(({ id }) => id === row.stateId)?.names[language] ?? row.stateId}</td>
+                  <th scope="row">{catalogue?.crops.find(({ id }) => id === row.cropId)?.names[language] ?? row.cropId}</th>
+                  <td>{count(row.markets)}</td><td>{count(row.groups)}</td><td>{count(row.matchedQuotes)}</td><td>{count(row.positiveLocalPairs)}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </section>}
+          {snapshot.manifest && catalogue && <MarketCoverage key={snapshot.manifest.releaseId}
+            manifest={snapshot.manifest} {...{ catalogue, currentDate, language, format, t, offline }} />}
         </div>
-      </section>}
-      {snapshot.manifest && catalogue && <MarketCoverage key={snapshot.manifest.releaseId}
-        manifest={snapshot.manifest} {...{ catalogue, currentDate, language, format, t, offline }} />}
+      </details>
     </>}
   </article>
 }
@@ -146,6 +170,7 @@ function ReleaseId({ id, t }: { id: string; t: Messages }) {
 
 function MarketCoverage({ manifest, catalogue, currentDate, language, t, format, offline }: Props & { manifest: Manifest; catalogue: Catalogue }) {
   const [marketStatus, setMarketStatus] = useState<{ reported: Names[]; missing: Names[]; coveredCount: number } | 'loading' | 'error' | null>(null)
+  const defaultSelection = firstOpenSelection(catalogue)
   const defaultState = catalogue.districts.find(({ id }) => id === defaultSelection.districtId)?.stateId
   const [stateId, setStateId] = useState(defaultState ?? catalogue.states[0]?.id ?? '')
   const [cropId, setCropId] = useState(catalogue.crops.some(({ id }) => id === defaultSelection.cropId) ? defaultSelection.cropId : catalogue.crops[0]?.id ?? '')

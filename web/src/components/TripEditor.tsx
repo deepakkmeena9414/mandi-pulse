@@ -6,6 +6,7 @@ import type { Formatters } from '../lib/format'
 import type { MarketOverride, TripSettings } from '../lib/settings'
 import { isInRange } from '../lib/trip'
 import type { Messages } from '../i18n/en'
+import { distanceLabel } from '../lib/distance-label'
 
 interface Props {
   trip: TripSettings
@@ -64,7 +65,8 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, exampl
         </div>
         <small id={`${id}-hint`} className="meta">
           {current?.invalid ? t.invalidInput
-            : reset ? <>{t.defaultValue}<Sep />{defaultValue == null ? t.unknown : format.number(defaultValue)}{defaultLabel && <><Sep />{defaultLabel}</>}</>
+            : reset ? <>{t.defaultValue}<Sep />{defaultValue == null ? defaultLabel ?? t.unknown : <>
+              {format.number(defaultValue)}{defaultLabel && <><Sep /><SeparatedText text={defaultLabel} /></>}</>}</>
             : id === 'load' ? t.unitExplained : ''}
         </small>
       </div>
@@ -132,15 +134,17 @@ export function TripEditor({ trip, districtId, vehicles, markets, routes, exampl
               const route = routes.find(({ marketId }) => marketId === market.id)
               const exampleDistance = exampleDistanceIds.has(market.id)
               const override = trip.overridesByDistrict[districtId]?.[market.id]
+              const defaultDistanceLabel = distanceLabel(route, undefined, exampleDistance, t)
               return (
                 <fieldset className="market-fields" key={market.id}>
                   <legend>{market.names[language]}</legend>
                   {field(`km-${market.id}`, 'oneWayKm', override?.oneWayKm ?? route?.oneWayKm ?? null, 0, Infinity,
-                    (value) => setMarket(market.id, 'oneWayKm', value), () => setMarket(market.id, 'oneWayKm'), route?.oneWayKm, market.id, exampleDistance ? t.exampleDistance : undefined)}
+                    (value) => setMarket(market.id, 'oneWayKm', value), () => setMarket(market.id, 'oneWayKm'), route?.oneWayKm, market.id, defaultDistanceLabel)}
                   {field(`fee-${market.id}`, 'feePct', override?.feePct ?? market.feePct, 0, 100,
                     (value) => setMarket(market.id, 'feePct', value), () => setMarket(market.id, 'feePct'), market.feePct, market.id)}
-                  <p className="meta">{override?.oneWayKm !== undefined ? t.manual
-                    : exampleDistance ? t.exampleOrigin : route?.oneWayKm != null ? <>{t.origin}<Sep />{t[route.method]}</> : t.unknown}</p>
+                  <p className="meta">{override?.oneWayKm === undefined && route?.oneWayKm != null &&
+                    <>{exampleDistance ? t.exampleOrigin : t.origin}<Sep /></>}
+                    <SeparatedText text={override?.oneWayKm === undefined ? defaultDistanceLabel : t.manual} /></p>
                   {market.feeAsOf && <p className="meta">{t.fee}<Sep />{t.sampleCost}<Sep />{format.date(market.feeAsOf)}</p>}
                 </fieldset>
               )

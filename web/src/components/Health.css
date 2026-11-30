@@ -1,3 +1,13 @@
+.health-summary h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.health-summary h2 svg { color: var(--gd); }
+.health-technical > summary {
+  padding-inline: 16px;
+  border-radius: 14px;
+  background: var(--card);
+}
+.health-technical > summary::after { content: '+' / ''; }
+.health-technical[open] > summary::after { content: '−' / ''; }
+.health-technical > .stack { margin-block-start: 12px; }
 .health .release-id {
   display: flex;
   align-items: center;

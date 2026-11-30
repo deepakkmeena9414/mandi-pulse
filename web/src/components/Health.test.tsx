@@ -74,6 +74,27 @@ describe('public health', () => {
     }
   })
 
+  it('leads with the last capture and next run, with technical details collapsed', async () => {
+    vi.mocked(loadHealth).mockResolvedValue({
+      manifest: { ...manifest, captureSha256: '93b48280c17730ce99a32961dde486f7ef55dc29825a1c8b0748935c26408edf' },
+      report: complete, retrievedAt: retrieval, saved: false,
+    })
+    await open(manifest.arrivalDate, false, 'hi')
+    const card = host.querySelector('.health-summary')!
+    expect(card.querySelector('h2')?.textContent).toBe(hi.healthFresh)
+    expect(card.querySelector('svg.lucide-check')).toBeTruthy()
+    expect([...card.querySelectorAll('time')].map((time) => time.dateTime)).toEqual([manifest.fetchedAt, complete.nextAttemptAt])
+    expect(card.textContent).toContain('देशभर के स्रोत में 609 मंडियाँ')
+    expect(card.textContent).not.toContain(hi.sourceUpdate)
+    const technical = host.querySelector<HTMLDetailsElement>('.health-technical')!
+    expect(card.nextElementSibling).toBe(technical)
+    expect(technical.open).toBe(false)
+    expect(technical.querySelector('summary')?.textContent).toBe(hi.technicalDetails)
+    expect(technical.textContent).toContain(hi.sourceUpdate)
+    expect(technical.textContent).toContain(hi.receivedRows)
+    expect(technical.querySelector('.release-id code')?.getAttribute('title')).toBe(manifest.releaseId)
+  })
+
   it('copies the full release ID and reports the result', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))

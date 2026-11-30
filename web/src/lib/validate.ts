@@ -16,6 +16,14 @@ const list = (check: Check): Check => (value) => Array.isArray(value) && value.e
 const nullable = (check: Check): Check => (value) => value === null || check(value)
 const literal = (...allowed: unknown[]): Check => (value) => allowed.includes(value)
 const string: Check = (value) => typeof value === 'string' && value.trim().length > 0
+const httpsUrl: Check = (value) => {
+  if (typeof value !== 'string') return false
+  try {
+    return new URL(value).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
 export const id = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]*$/.test(value)
 const numeric = (min: number, max = Infinity): Check => (value) =>
   typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
@@ -85,6 +93,9 @@ export function catalogue(value: unknown, release: Manifest) {
   requireValid(result.crops.every((crop) => crop.stateIds.every((id) => states.has(id))))
   requireValid(result.districts.every((item) => states.has(item.stateId) && item.neighbourIds.every((id) => districts.get(id) === item.stateId)))
   if (record(value) && Object.hasOwn(value, 'configRevision')) requireValid(value.configRevision === release.configRevision)
+  if (result.geographyAttribution !== undefined) requireValid(result.geographyAttribution === null || shape({
+    text: string, licence: string, url: httpsUrl,
+  })(result.geographyAttribution))
   return result
 }
 
@@ -133,6 +144,8 @@ export function routes(value: unknown, release: Manifest, districtId: string, ma
   })
   unique(result.routes, ({ marketId }) => marketId)
   requireValid(result.routes.every((route) => marketIds.has(route.marketId) && (route.method === 'unknown') === (route.oneWayKm === null)))
+  requireValid(result.routes.every(({ destinationMethod }) => destinationMethod === undefined ||
+    literal('osm_market', 'osm_town', 'district_fallback', 'field_verified')(destinationMethod)))
   return result
 }
 
