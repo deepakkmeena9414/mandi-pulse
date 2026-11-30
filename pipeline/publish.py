@@ -12,14 +12,15 @@ from .codec import digest, encode, parse_iso_date, parse_timestamp, read_json, t
 from .collect import CaptureError
 from .coverage import Coverage
 from .geography import district_route
-from .reporting import MarketCropReports
+from .reporting import CROP_REPORT_WINDOW_DAYS, MarketCropReports
 from .screen import Quote, Screened
 
 REPORT_SHARD = "market-crop-reports.json"
 
 
 def _history_days(day: date) -> list[str]:
-    return [(day - timedelta(days=offset)).isoformat() for offset in range(29, -1, -1)]
+    return [(day - timedelta(days=offset)).isoformat()
+            for offset in range(CROP_REPORT_WINDOW_DAYS - 1, -1, -1)]
 
 
 def _coverage_row(pair: tuple[str, str], quotes: list[Quote], config: Coverage) -> dict:
@@ -74,15 +75,11 @@ def _shards(active: dict[date, Receipt], receipts: dict[date, list[Receipt]],
     history = defaultdict(lambda: defaultdict(dict))
     last = None
     for quote_day, captures in receipts.items():
-        selected = active.get(quote_day)
-        screened = None
+        selected = active[quote_day]
+        screened = selected.screened(config)
         for receipt in captures:
-            revision = receipt.screened(config)
+            revision = screened if receipt is selected else receipt.screened(config)
             reports.add(quote_day, revision.crop_reports)
-            if receipt is selected:
-                screened = revision
-        if screened is None:
-            continue
         if quote_day == day:
             last = screened
         for quote in screened.quotes:
@@ -115,7 +112,7 @@ def _shards(active: dict[date, Receipt], receipts: dict[date, list[Receipt]],
         },
         "rules.json": config.rules,
         "boundaries.geojson": {"type": "FeatureCollection", "features": []},
-        REPORT_SHARD: reports.shard(),
+        REPORT_SHARD: reports.shard(config),
     }
     for state_id in sorted(config.states):
         state_markets = sorted(markets[state_id].items())
@@ -254,11 +251,11 @@ def _install_release(directory: Path, release_id: str, shards: dict) -> None:
 
 def publish(archive: Archive, site: Path, config: Coverage, attempted_at: datetime,
             receipt: Receipt) -> dict:
-    receipts = archive.receipts()
+    receipts = archive.receipts(CROP_REPORT_WINDOW_DAYS)
     day = max(receipts)
     active = {
         capture_day: max(captures, key=lambda r: (r.fetched_at, digest(r.metadata)))
-        for capture_day, captures in receipts.items() if (day - capture_day).days < 30
+        for capture_day, captures in receipts.items()
     }
     current = active[day]
     stable = site / "data/v1"

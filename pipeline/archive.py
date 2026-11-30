@@ -88,15 +88,25 @@ class Archive:
             write_json(receipt_path, metadata)
         return receipt
 
-    def receipts(self) -> dict[date, list[Receipt]]:
-        days = {}
+    def receipts(self, window_days: int) -> dict[date, list[Receipt]]:
+        """Read receipts in the window ending on the newest archived capture day."""
+        directories = {}
         for directory in self.path.iterdir():
             if directory.is_dir():
                 try:
                     day = parse_iso_date(directory.name)
                 except ValueError:
                     continue
-                paths = sorted((directory / "captures").glob("*.json"))
-                if paths:
-                    days[day] = [Receipt(directory, read_json(path)) for path in paths]
+                directories[day] = directory
+
+        days = {}
+        latest = None
+        for day, directory in sorted(directories.items(), reverse=True):
+            if latest is not None and (latest - day).days >= window_days:
+                break
+            paths = sorted((directory / "captures").glob("*.json"))
+            if paths:
+                if latest is None:
+                    latest = day
+                days[day] = [Receipt(directory, read_json(path)) for path in paths]
         return dict(sorted(days.items()))

@@ -35,7 +35,7 @@ class MarketCropReports:
                 crops[source].add(pair[1])
         return crops
 
-    def shard(self) -> dict:
+    def shard(self, config: Coverage) -> dict:
         return {
             "throughDate": self.through.isoformat(),
             "windowDays": CROP_REPORT_WINDOW_DAYS,
@@ -43,5 +43,6 @@ class MarketCropReports:
                 {"sourceTuple": source, "sourceCrop": crop,
                  "firstSeen": first.isoformat(), "lastSeen": last.isoformat()}
                 for (source, crop), (first, last) in sorted(self.spans.items())
+                if config.pair(source[0], crop) is not None
             ],
         }

@@ -1,0 +1,5 @@
+REVIEW stage, fix pass for PR #12 (branch `fix/crop-coverage-from-reports`). `codex review` (gpt-6.2-sol, high) found the three issues in `evidence/sessions/20261130-223625-review-crop-coverage.md` (read it; each has a reproduction). Fix all three with regression tests that follow those reproductions:
+1. [P2] Keep expired archive receipts off the publication path (archive.py): routine publication must not depend on parsing receipts older than the coverage window; use the persisted report shard for older evidence.
+2. [P2] Gate the legacy Hoshiarpur example on an explicit legacy-fixture signal, not on an empty covered set, so configured crop exclusions are honoured (this one touches `web/src/components/Today.tsx` and `web/src/lib/example-costs.ts`; keep the change minimal and add a web test).
+3. [P3] Filter the public `market-crop-reports.json` shard to enabled state/crop pairs; keep retired evidence separately if reactivation needs it.
+All pipeline, release and web tests, plus web lint, typecheck and build must pass. Do not run git commands. Finish with a table: finding | fix | test | status.

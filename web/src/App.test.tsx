@@ -568,6 +568,32 @@ describe('answer-first Today', () => {
     expect(loadSettings().lot).toBeNull()
   })
 
+  it('shows excluded Hoshiarpur radish quotes without ranking them in a published release', async () => {
+    const { release: legacy } = await vi.mocked(loadBundle)({ ...publishedDistrict, cropId: 'radish' })
+    const releaseId = 'published-with-radish-exclusions'
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false,
+      release: {
+        ...legacy,
+        manifest: { ...legacy.manifest, releaseId, configRevision: 'configured-exclusions' },
+        markets: { pb: { ...legacy.markets.pb!, markets: legacy.markets.pb!.markets
+          .map((market) => ({ ...market, channel: 'wholesale' })) } },
+        routes: { 'pb-hoshiarpur': {
+          schemaVersion: 1, releaseId, districtId: 'pb-hoshiarpur', anchor: null,
+          routes: release.routes.hoshiarpur!.routes.filter(({ marketId }) => selectedIds.includes(marketId)),
+        } },
+      },
+    })
+
+    await openApp(publishedDistrict)
+    expect(host.querySelector('.ranking > ol, .answer-gain, .hero .baseline')).toBeNull()
+    const outsideCoverage = find(`[aria-label="${en.outsideCropCoverage}"]`)
+    expect([...outsideCoverage.querySelectorAll('.market-name strong')].map((market) => market.textContent))
+      .toEqual(['Tanda Urmur', 'Kalanaur'])
+    expect(outsideCoverage.textContent).toContain('₹1,200')
+    expect(outsideCoverage.textContent).toContain('₹1,700')
+  })
+
   it('shows the district centre and example source in the hero route strip', async () => {
     await openApp(publishedDistrict)
     const route = find('.route-strip')

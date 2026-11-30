@@ -100,7 +100,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const lotLabel = <>{cropName}{lotQualifiers.map((label) =>
     <Fragment key={label}><Sep /><span className="lot-qualifier">{label}</span></Fragment>)}</>
   const lotConfirmed = savedLot?.confirmed === true
-  const illustrative = pilotDistrict && !covered.length && Boolean(lot && sameLot(lot, pilotExample.lot))
+  const illustrative = release.manifest.releaseId === pilotExample.fixtureReleaseId
+    && pilotDistrict && Boolean(lot && sameLot(lot, pilotExample.lot))
   const exampleRoutes: Route[] = illustrative ? Object.entries(pilotExample.routes).map(([marketId, oneWayKm]) =>
     ({ marketId, oneWayKm, method: 'estimated' as const, asOf: null })) : []
   const markets = illustrative ? localMarkets.filter(({ id }) => Object.hasOwn(pilotExample.routes, id)) : covered

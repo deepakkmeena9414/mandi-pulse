@@ -257,6 +257,22 @@ class PublishTests(unittest.TestCase):
     def publish(self, name="punjab-markets", target=DAY):
         return run(target, fixture(name), self.archive, self.site)
 
+    def publish_dated_punjab(self, day):
+        capture = read_json(fixture("punjab-markets"))
+        capture["metadata"]["fetched_at"] = f"{day}T12:00:00Z"
+        for row in capture["records"]:
+            row["arrival_date"] = day.strftime("%d/%m/%Y")
+        path = self.root / "dated-punjab.json"
+        path.write_bytes(encode(capture))
+        return run(day, path, self.archive, self.site)
+
+    def write_coverage(self, config):
+        for source in [config["geographySource"], *config["geographyRegistry"].values()]:
+            destination = self.root / source
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes((ROOT / source).read_bytes())
+        (self.root / "config/coverage.json").write_bytes(encode(config))
+
     def publish_indore(self, day, *crops, fetched_hour=12):
         rows = [
             {**dict(zip(("state", "district", "market"), self.INDORE)),
@@ -321,17 +337,63 @@ class PublishTests(unittest.TestCase):
             **self.indore_soybean_report(first), "lastSeen": str(new_report_day),
         })
 
+    def test_expired_corrupt_receipt_cannot_block_publication(self):
+        self.publish()
+        receipt, = (self.archive / str(DAY) / "captures").glob("*.json")
+        receipt.write_text("{")
+
+        day = DAY + timedelta(days=30)
+        release = self.publish_dated_punjab(day)
+        self.assertEqual(read_json(self.stable / "latest.json"), release)
+        health = read_json(self.stable / "health.json")
+        self.assertEqual((health["status"], health["lastComplete"]["arrivalDate"]), ("ok", str(day)))
+        reports = read_json(self.site / release["basePath"] / publish.REPORT_SHARD)["reports"]
+        self.assertIn({"sourceTuple": ["Punjab", "Hoshiarpur", "Tanda Urmur APMC"],
+                       "sourceCrop": "Raddish", "firstSeen": str(DAY), "lastSeen": str(day)}, reports)
+
+    def test_retiring_crop_or_state_removes_its_public_reports(self):
+        for config_key, entity_id in (("crops", "radish"), ("states", "pb")):
+            with self.subTest(retired=entity_id):
+                self.archive = self.root / entity_id / "archive"
+                self.site = self.root / entity_id / "site"
+                self.publish()
+                config = read_json(ROOT / "config/coverage.json")
+                next(row for row in config[config_key] if row["id"] == entity_id)["enabled"] = False
+                self.write_coverage(config)
+                with patch("pipeline.__main__.ROOT", self.root):
+                    manifest = self.publish_dated_punjab(DAY + timedelta(days=1))
+                release = self.site / manifest["basePath"]
+                catalogue = read_json(release / "catalogue.json")
+                self.assertNotIn(entity_id, {row["id"] for row in catalogue[config_key]})
+                self.assertFalse((release / "quotes/pb/radish.json").exists())
+                reports = read_json(release / publish.REPORT_SHARD)["reports"]
+                self.assertEqual({row["sourceCrop"] for row in reports},
+                                 {"Potato"} if entity_id == "radish" else set())
+
+    def test_excluding_both_hoshiarpur_radish_markets_retains_quotes(self):
+        config = read_json(ROOT / "config/coverage.json")
+        market_ids = {"pb-tanda-urmur", "pb-kalanaur"}
+        config["marketCropOverrides"] = {market_id: {"exclude": ["radish"]} for market_id in market_ids}
+        self.write_coverage(config)
+        with patch("pipeline.__main__.ROOT", self.root):
+            manifest = self.publish()
+        release = self.site / manifest["basePath"]
+        markets = read_json(release / "markets/pb.json")["markets"]
+        districts = read_json(release / "catalogue.json")["districts"]
+        origin = next(row for row in districts if row["id"] == "pb-hoshiarpur")
+        local = {origin["id"], *origin["neighbourIds"]}
+        self.assertFalse([row for row in markets if row["displayDistrictId"] in local
+                          and row["channel"] == "wholesale" and "radish" in row["cropIds"]])
+        quotes = read_json(release / "quotes/pb/radish.json")["quotes"]
+        self.assertEqual({row["marketId"] for row in quotes if row["grade"] == "Grade A"}, market_ids)
+
     def test_config_crop_pin_and_exclude_override_reports(self):
         market_id = Coverage(ROOT).markets[self.INDORE]["id"]
         config = read_json(ROOT / "config/coverage.json")
         config["marketCropOverrides"] = {
             market_id: {"pin": ["wheat", "soybean"], "exclude": ["soybean"]},
         }
-        for source in [config["geographySource"], *config["geographyRegistry"].values()]:
-            destination = self.root / source
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes((ROOT / source).read_bytes())
-        (self.root / "config/coverage.json").write_bytes(encode(config))
+        self.write_coverage(config)
         with patch("pipeline.__main__.ROOT", self.root):
             release = self.publish_indore(DAY, "Soyabean")
         self.assertEqual(self.indore_market(release)["cropIds"], ["wheat"])
