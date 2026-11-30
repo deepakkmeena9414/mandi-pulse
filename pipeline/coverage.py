@@ -2,9 +2,11 @@
 
 import re
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 from pathlib import Path
 
-from .codec import IST, digest, read_json, timestamp
+from .codec import IST, digest, parse_iso_date, read_json, timestamp
+from .geography import MARKET_REVIEW_LIMIT_KM, district_neighbours, haversine_km
 
 
 def _index(entries, field):
@@ -28,17 +30,78 @@ def _entities(entries):
     return indexed
 
 
+def _validate_point(point):
+    if point is not None and not (
+        isinstance(point, list) and len(point) == 2
+        and all(type(value) in (int, float, Decimal) and -limit <= value <= limit
+                for value, limit in zip(point, (180, 90)))
+    ):
+        raise ValueError("Invalid geography coordinates")
+
+
+def _geography_registry(config: dict, root: Path) -> tuple[dict, dict]:
+    sources = config.get("geographyRegistry")
+    if sources is None:
+        return {}, {}
+    districts = read_json(root / sources["districts"])
+    markets = read_json(root / sources["markets"])
+    return districts, markets
+
+
 class Coverage:
     def __init__(self, root: Path):
         config = read_json(root / "config/coverage.json")
         geography = read_json(root / config["geographySource"])
-        self.revision = digest([config, geography])
+        geo_districts, geo_markets = _geography_registry(config, root)
+        self.revision = digest([config, geography, geo_districts, geo_markets])
         states = _entities(config["states"])
         state_labels = _index(config["states"], "sourceLabel")
         crops = _entities(config["crops"])
         _index(config["crops"], "sourceLabel")
         districts = _entities(config["districts"])
         markets = _entities(config["markets"])
+        for key, row in _entities(geo_districts.get("districts", [])).items():
+            if key in districts and any(districts[key][field] != row[field] for field in ("stateId", "sourceLabel")):
+                raise ValueError("Geography changes a configured district identity")
+            _validate_point(row["anchor"])
+            parse_iso_date(row["fetchedOn"])
+            if (row["anchor"] is None) != (row["confidence"] == "needs_review"):
+                raise ValueError("Inconsistent district geography")
+            districts[key] = {**districts.get(key, {}), **row}
+        districts_by_anchor = district_neighbours(districts)
+        for row in geo_districts.get("districts", []):
+            if row["neighbourIds"] != districts_by_anchor[row["id"]]:
+                raise ValueError("Geography contains inconsistent district neighbours")
+        for key, row in _entities(geo_markets.get("markets", [])).items():
+            if key in markets and markets[key]["sourceTuple"] != row["sourceTuple"]:
+                raise ValueError("Geography changes a configured market identity")
+            district = districts.get(row["displayDistrictId"])
+            _validate_point(row["gate"])
+            _validate_point(row["routePoint"])
+            parse_iso_date(row["fetchedOn"])
+            if row["routePoint"] is not None:
+                parse_iso_date(row["routePointFetchedOn"])
+            method = row["method"]
+            anchor = district["anchor"] if district is not None else None
+            if method == "osm_market":
+                valid = row["gate"] is not None and row["gate"] == row["routePoint"]
+            elif method == "osm_town":
+                valid = row["gate"] is None and row["routePoint"] is not None
+            else:
+                valid = (method == "district_fallback" and district is not None and row["gate"] is None
+                         and row["routePoint"] == anchor)
+            if valid and method != "district_fallback":
+                valid = anchor is not None and haversine_km(anchor, row["routePoint"]) <= MARKET_REVIEW_LIMIT_KM
+            if not valid or row["confidence"] == "needs_review" and method != "district_fallback":
+                raise ValueError("Inconsistent market geography")
+            markets[key] = {
+                "verifiedOn": None, "feePct": None, "feeSource": None, "feeAsOf": None,
+                "reason": "field_verification_pending", **markets.get(key, {}), **row,
+            }
+        self.geo_attribution = ({
+            "text": geo_districts["attribution"], "url": "https://www.openstreetmap.org/copyright",
+            "license": "ODbL 1.0",
+        } if geo_districts else None)
         _entities(config["vehicles"])
         self.states = {key: state for key, state in states.items() if state.get("enabled", True)}
         self.states_by_label = _index(self.states.values(), "sourceLabel")
@@ -61,6 +124,9 @@ class Coverage:
             if district["stateId"] in self.states:
                 self.districts[key] = district.copy()
         for district in self.districts.values():
+            if "neighbourIds" in district:
+                district["neighbourIds"] = [key for key in district["neighbourIds"] if key in self.districts]
+                continue
             state = states[district["stateId"]]["sourceLabel"]
             district["neighbourIds"] = sorted(
                 other["id"] for other in self.districts.values()
@@ -85,7 +151,15 @@ class Coverage:
                 if source in self.markets:
                     raise ValueError("Duplicate market source tuple")
                 self.markets[source] = market
-        self.defaults = config["defaults"]
+        self.defaults = config["defaults"].copy()
+        if "districtId" in self.defaults or "cropId" in self.defaults:
+            district = districts.get(self.defaults.get("districtId"))
+            crop_id = self.defaults.get("cropId")
+            if district is None or crop_id not in crops:
+                raise ValueError("Default region references unknown entities")
+            if (district["stateId"], crop_id) not in self.pairs:
+                self.defaults.pop("districtId")
+                self.defaults.pop("cropId")
         self.vehicles = config["vehicles"]
         self.rules = {**config["rules"], "validatedRoutes": []}
         for route in config["rules"]["validatedRoutes"]:

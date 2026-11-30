@@ -25,4 +25,60 @@ Edit [coverage.json](../config/coverage.json) to change enabled states or crops.
 
 Read `latest.json` first, then use stable health when its `lastComplete.releaseId` matches the manifest. If stable health is missing or its release differs, use the manifest's `basePath/health.json` for release details. A separately recorded newer attempt still supplies the attempt fields. Compute its gaps over its 30-day window using the manifest release's gaps plus the dates after that release's arrival date. With no manifest, use stable health when `lastComplete` is null. The pipeline's `read_health()` implements this lookup.
 
-Keep the archive outside the public output. Use the same archive and output paths for scheduled runs. The archive lock serializes collection and publication, and previous releases remain readable. GeoJSON boundaries are empty pending district boundary work. Reporting markets without a reviewed entry receive stable IDs from their exact source tuples and have no configured serving crops or route eligibility. The plan's market-gate, distance, fee, and route-validation work will populate those fields.
+Keep the archive outside the public output. Use the same archive and output paths for scheduled runs. The archive lock serializes collection and publication, and previous releases remain readable.
+
+## Geography and first open
+
+The pipeline reads the checked-in [district registry](../config/geo/districts.json) and [market registry](../config/geo/markets.json) offline. Each district has a public catalogue entry and a `routes/{districtId}.json` shard. Eligible destinations are the markets in that district and same-state districts with anchors up to 90 km away. Each one-way estimate is great-circle distance × 1.3 rounded to the nearest kilometre. The route identifies the destination method and the date of its coordinate evidence. GeoJSON boundaries are empty pending district boundary work.
+
+Market crop-serving entries come from exact crop labels observed for the market's exact source tuple in the committed snapshots. The registry continues to list these markets on days without a quote. A new source tuple receives a stable ID and keeps serving crops and route eligibility unresolved until it enters the registry. The health field `positiveLocalPairs` retains the original [saved adjacency definition](../data/snapshots/2026-11-29-district-adjacency.json) for capture-to-capture comparison.
+
+An `osm_market` gate is an OpenStreetMap market-site point. Field verification of the entrance, access, and fees remains pending. `osm_town` uses a named locality for distance, and `district_fallback` uses the destination district anchor. Those methods leave `gate` null. A fallback within the origin district produces 0 km between the two anchors. Actual freight and one-way travel still need farmer input. The release has no field-validated routes or alert eligibility.
+
+The catalogue defaults to **Ujjain, Madhya Pradesh · soybean** (`mp-ujjain` / `soybean`). The 29 November 2026 capture supplies six mandis with estimated distances and screened quotes for the exact lot `Soyabeen` / `FAQ`. Two distances end at mapped market sites, two at town centres, and two at destination district centres. The nearest covered mandi is the mapped Ujjain APMC site at an estimated 25 km from the district anchor. All six routes have nonzero estimates. Net ranking uses farmer-confirmed freight, load and fees.
+
+### Regenerate the registries
+
+```sh
+python3 scripts/geo/geocode.py
+```
+
+The command above replays the checked-in Nominatim responses, including empty responses. Keep [the Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/) with the tool. For this bounded one-time collection, `--online` fills uncached queries on one machine, sequentially, with an identifying User-Agent and at least one second between requests. Cache the results and stop on HTTP errors. Use an offline replay for CI, scheduled publication and ordinary rebuilds. A compatible private endpoint can be selected with `--endpoint`. Public geography derives from [© OpenStreetMap contributors, ODbL 1.0](https://www.openstreetmap.org/copyright).
+
+### Offline rebuild evidence
+
+The 30 November 2026 IST geography collection produced 669 cached HTTP responses. An offline replay used zero requests and reproduced both registries byte for byte. The 29 November seed rebuild published 125 route shards with 1,296 estimated one-way distances. A repeat build preserved the release manifest. All 42 pipeline tests and seven release tests passed, and the web validators accepted every route shard.
+
+| State | District anchors | Mapped market sites | Town centres | District centre | District centre, needs review |
+|---|---:|---:|---:|---:|---:|
+| Madhya Pradesh | 50 | 4 | 73 | 30 | 21 |
+| Uttar Pradesh | 66 | 3 | 39 | 43 | 43 |
+| Punjab | 9 | 1 | 9 | 2 | 0 |
+| **Total** | **125** | **8** | **121** | **75** | **64** |
+
+Sample counts include distinct wholesale mandis with an estimated route and screened quotes for the same crop, variety and grade. They use the largest local lot for the listed crop. The app's trip calculation ranked all six Ujjain quotes in an offline check using synthetic costs.
+
+| Origin district | Crop | Variety and grade | Rankable mandis |
+|---|---|---|---:|
+| Ujjain, Madhya Pradesh | Soybean | Soyabeen / FAQ | 6 |
+| Dhar, Madhya Pradesh | Soybean | Soyabeen / FAQ | 7 |
+| Rewa, Madhya Pradesh | Wheat | Mill Quality / FAQ | 6 |
+| Gonda, Uttar Pradesh | Common paddy | Common / FAQ | 12 |
+| Hoshiarpur, Punjab | Radish | Raddish / Grade A | 2 |
+
+Build run record for MP-08 and MP-09, 30 November 2026 IST. Codex resumed the bounded collection from disk, checked market identities and location precision, and rebuilt the frozen release to verify the first-open comparison. The session did not expose the exact model variant, reasoning effort or token counters. No subagent ran.
+
+### Market matches needing review
+
+The five distance rejections exceeded 60 km from their district anchor. The other 59 results did not establish an identity at market or locality precision. All 64 estimate to the district centre and have a null gate. The registry keeps the specific query, candidate and source for each rejection. District names in parentheses below are the raw feed labels.
+
+**Madhya Pradesh**
+
+- Distance rejections — Kukshi APMC (Dhar), Beohari APMC (Shehdol).
+- Unconfirmed identities — Betul APMC (Betul), Bhind APMC (Bhind), Damoh APMC (Damoh), Harda APMC (Harda), Timarni APMC (Harda), Gautampura APMC (Indore), Mundi APMC (Khandwa), Bedia APMC (Khargone), Sanawad APMC (Khargone), Maihar APMC (Maihar), Pipariya APMC (Narmadapuram), Kareli APMC (Narsinghpur), Narsinghpur APMC (Narsinghpur), Pandhurna APMC (Pandhurna), Panna APMC (Panna), Raisen APMC (Raisen), Budhar APMC (Shehdol), Sidhi APMC (Sidhi), Khargapur APMC (Tikamgarh).
+
+**Uttar Pradesh**
+
+- Distance rejections — Sultanpur APMC (Amethi), Jahanabad APMC (Fatehpur), Maigalganj APMC (Khiri (Lakhimpur)).
+- Unconfirmed identities — Charra APMC (Aligarh), Tanda Akbarpur APMC (Ambedkarnagar), Amroha APMC (Amroha), Auraiya APMC (Auraiya), Rudauli APMC (Ayodhya), Ujhani APMC (Badaun), Rupaidiha APMC (Bahraich), Balrampur APMC (Balrampur), Utraula APMC (Balrampur), Atarra APMC (Banda), Baberu APMC (Banda), Banda APMC (Banda), Safdarganj APMC (Barabanki), Baheri APMC (Bareilly), Basti APMC (Basti), Gopiganj APMC (Bhadohi(Sant Ravi Nagar)), Nagina APMC (Bijnor), Etawah APMC (Etawah), Kayamganj APMC (Farukhabad), Bindki APMC (Fatehpur), Fatehpur APMC (Fatehpur), Saidpur APMC (Ghazipur), Yusufpur APMC (Ghazipur), Madhoganj APMC (Hardoi), Sandila APMC (Hardoi), Jalaun APMC (Jalaun (Orai)), Konch APMC (Jalaun (Orai)), Orai APMC (Jalaun (Orai)), Chhibramau APMC (Kannuj), Kannauj APMC (Kannuj), Kasganj APMC (Kasganj), Banthara APMC (Lucknow), Khatauli APMC (Muzaffarnagar), Muzzafarnagar APMC (Muzaffarnagar), Puranpur APMC (Pillibhit), Jalalabad APMC (Shahjahanpur), Shahjahanpur APMC (Shahjahanpur), Tilhar APMC (Shahjahanpur), Bhinga APMC (Shravasti), Purwa APMC (Unnao).
+

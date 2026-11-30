@@ -148,6 +148,8 @@
     }
   ],
   "defaults": {
+    "districtId": "mp-ujjain",
+    "cropId": "soybean",
     "loadQuintals": 20,
     "minimumAlertGainInrPerTrip": 1000,
     "telegramSubscriptionStorage": "cloudflare-d1-free-planned"
@@ -157,6 +159,10 @@
     "17:15"
   ],
   "geographySource": "data/snapshots/2026-11-29-district-adjacency.json",
+  "geographyRegistry": {
+    "districts": "config/geo/districts.json",
+    "markets": "config/geo/markets.json"
+  },
   "districts": [
     {
       "id": "pb-malerkotla",
