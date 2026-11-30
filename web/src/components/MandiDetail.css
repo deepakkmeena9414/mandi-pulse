@@ -1,0 +1,35 @@
+.detail-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-block-start: 11px; }
+.detail-badges .chip { background: var(--sunk); font-weight: 700; padding-inline: 11px; }
+.detail-badges a.chip { min-height: 48px; color: var(--gd); background: var(--g50); }
+.detail-badges a[data-stale="true"] { background: var(--h50); color: var(--stale); }
+.detail-prices { margin-block-start: 13px; }
+.detail-prices h2 { display: flex; align-items: baseline; gap: 2px 8px; flex-wrap: wrap; }
+.detail-prices h2 strong { font-size: clamp(2.55rem, calc(9vw + .6rem), 3.45rem); line-height: 1; font-weight: 800; }
+.detail-prices h2 span { color: var(--mut); font-size: 1rem; font-weight: 650; }
+.detail-range { margin-block: 12px 7px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.detail-range > div { display: flex; flex-flow: row wrap; align-items: baseline; gap: 0 4px; }
+.detail-range > div:last-child { justify-content: end; }
+.detail-range dt { color: var(--mut); }
+.price-rail { height: 10px; background: var(--sunk); border-radius: 10px; position: relative; }
+.price-rail i { position: absolute; inset: 0 12%; border-radius: 10px; background: linear-gradient(90deg, var(--g100), var(--g)); }
+.price-rail b { position: absolute; top: 50%; left: var(--modal-position); transform: translate(-50%, -50%); border: 4px solid var(--gd); border-radius: 50%; width: 21px; height: 21px; background: var(--card); box-shadow: var(--shadow); }
+.detail-chart { margin-block-start: 19px; padding: 14px; background: var(--bg); border-radius: 22px; }
+.detail-chart > header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 2px 5px; }
+.detail-chart h2, .outlook h2 { font-size: 1.12rem; }
+.detail-chart > p { margin-block: 6px; overflow-wrap: anywhere; }
+.chart-toggle { display: flex; gap: 2px; background: var(--card); border-radius: 14px; padding: 4px; }
+.chart-toggle button { min-height: 48px; min-width: 48px; padding: 3px 8px; border-radius: 11px; font-weight: 800; font-size: .86rem; }
+.chart-toggle [aria-pressed="true"] { background: var(--action); color: #fff; }
+.history-chart { margin-block-start: 10px; }
+.chart-grid { stroke: var(--line); stroke-dasharray: 3 4; }
+.chart-modal { stroke-dasharray: 1; animation: draw-line 1.4s var(--ease) .25s both; }
+.history-chart polygon { animation: fade-in .9s var(--ease) .4s both; }
+.chart-gap { grid-column: 2; justify-self: center; margin-block-start: 4px; padding: 2px 8px; border: 1px dashed var(--outline); border-radius: 8px; background: var(--card); }
+.chart-single time { display: block; text-align: center; }
+.chart-single p { margin-block-start: 6px; }
+.outlook { display: flex; align-items: start; gap: 10px; margin-block-start: 12px; padding: 13px; background: var(--h50); border: 0; border-radius: 18px; }
+.outlook h2, .outlook svg { color: var(--hd); }
+.detail-actions { margin-block-start: 16px; }
+.detail-actions .button { min-height: 50px; }
+.detail-breakdown { margin-block-start: 14px; display: grid; gap: 8px; }
+.detail-breakdown h2 { font-size: 1.15rem; }

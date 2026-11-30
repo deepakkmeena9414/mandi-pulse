@@ -1,7 +1,7 @@
-import { lazy, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CircleAlert, Moon, Sun, WifiOff, X } from 'lucide-react'
 import { en } from './i18n/en'
-import { hi } from './i18n/hi'
+import type { Messages } from './i18n/en'
 import type { Catalogue, ReleaseBundle } from './lib/contracts'
 import { formatters } from './lib/format'
 import { todayInIst } from './lib/market-data'
@@ -16,7 +16,7 @@ import { Logo } from './components/Logo'
 import { BottomNav } from './components/BottomNav'
 import { DetailSheet } from './components/DetailSheet'
 import { LanguageGrid } from './components/LanguageGrid'
-import { LazyPanel } from './components/LazyPanel'
+import { LazyPanel, PanelBoundary } from './components/LazyPanel'
 import type { VoiceState } from './components/VoiceOverlay'
 import { matchTranscript, startRecognition } from './lib/voice'
 import type { VoiceFailure } from './lib/voice'
@@ -30,6 +30,11 @@ const VoiceOverlay = lazy(() => import('./components/VoiceOverlay').then(({ Voic
 const installDismissedKey = 'mandi-pulse.install-dismissed'
 const pickerRetryKey = 'mandiPulsePickerRetry'
 
+let hindiMessages: Promise<Messages> | undefined
+function loadHindi() {
+  return hindiMessages ??= import('./i18n/hi').then(({ hi }) => hi)
+}
+
 type DataState = { key: string; status: 'error'; invalid: boolean } |
   { key: string; status: 'ready'; release: ReleaseBundle; saved: boolean; invalid?: boolean; cacheUnavailable?: boolean }
 
@@ -38,6 +43,15 @@ interface InstallPrompt extends Event {
 }
 
 export function App() {
+  return <PanelBoundary fallback={<main className="page"><section className="state-panel" role="alert">
+    <h1>{en.screenError}</h1>
+    <button className="button primary" onClick={() => window.location.reload()}>{en.reloadToRetry}</button>
+  </section></main>}>
+    <Suspense fallback={<p className="page" role="status">लोड हो रहा है…</p>}><LocalizedApp /></Suspense>
+  </PanelBoundary>
+}
+
+function LocalizedApp() {
   const [settings, setSettings] = useState(loadSettings)
   const latestSettings = useRef(settings)
   const [storageError, setStorageError] = useState(false)
@@ -83,7 +97,7 @@ export function App() {
   const currentDate = useMemo(() => todayInIst(new Date(now)), [now])
   const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
   const dark = settings.theme === 'dark' || (settings.theme === 'system' && systemDark)
-  const t = settings.language === 'hi' ? hi : en
+  const t = settings.language === 'hi' ? use(loadHindi()) : en
   const format = useMemo(() => formatters(settings.language), [settings.language])
 
   function update(patch: Partial<Settings>) {

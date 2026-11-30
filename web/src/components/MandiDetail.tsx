@@ -1,3 +1,4 @@
+import './MandiDetail.css'
 import { Sep, SeparatedText } from './Sep'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'

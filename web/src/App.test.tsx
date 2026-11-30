@@ -179,7 +179,8 @@ describe('review regressions', () => {
           : { ...route, destinationMethod: 'osm_town' }) } },
     } })
     await openApp(hoshiarpur)
-    const tanda = find('h3', 'Tanda Urmur').closest('li')!
+    const tanda = find('.unranked-group .market-name strong', 'Tanda Urmur').closest('li')!
+    expect(tanda.closest('section')?.getAttribute('aria-label')).toBe(en.distanceUnknown)
     expect(tanda.textContent).toContain(en.enterDistance)
     expect(tanda.textContent).toContain(en.modal)
     expect(find('.hero').textContent).toContain(en.unknownBaseline)
@@ -402,18 +403,22 @@ describe('review regressions', () => {
   })
 })
 
-describe('the published 29 November release', () => {
+function usePublishedFixture(date: string, clock: string) {
   beforeEach(async () => {
     const published = await vi.importActual<typeof import('./lib/published')>('./lib/published')
-    const fixture = new FileURL('../fixtures/published-2026-11-29/', import.meta.url)
+    const fixture = new FileURL(`../fixtures/published-${date}/`, import.meta.url)
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const path = new URL(String(input)).pathname.slice(1)
       if (!path.startsWith('data/v1/') || path.includes('..')) throw new Error(`Unexpected request: ${path}`)
       return new Response(readFileSync(new FileURL(path, fixture), 'utf8'))
     })
     vi.mocked(loadBundle).mockImplementation(published.loadBundle)
-    vi.setSystemTime(new Date('2026-11-30T00:42:00+05:30'))
+    vi.setSystemTime(new Date(clock))
   })
+}
+
+describe('the published 29 November release', () => {
+  usePublishedFixture('2026-11-29', '2026-11-30T00:42:00+05:30')
 
   it('shows Ujjain soybean net estimates and an animated gain on a fresh visit', async () => {
     expect(localStorage.length).toBe(0)
@@ -437,7 +442,7 @@ describe('the published 29 November release', () => {
 
   it('requires manual distance for Dhar’s Kukshi even with example freight and fees', async () => {
     await openApp({ districtId: 'mp-dhar', cropId: 'soybean' })
-    const kukshi = [...host.querySelectorAll('.market-heading')].find((row) => row.querySelector('h3')?.textContent === 'Kukshi')!
+    const kukshi = find('.unranked-group .market-name strong', 'Kukshi').closest('li')!
     expect(kukshi.textContent).toContain(en.enterDistance)
     expect(kukshi.textContent).toContain(en.modal)
     expect(find('.hero').textContent).toContain(en.unknownBaseline)
@@ -452,6 +457,70 @@ describe('the published 29 November release', () => {
     expect(find('.answer-gain').textContent).toContain(en.withExampleCosts)
     expect(find('.hero .baseline').textContent).toContain('Dhar')
   })
+})
+
+describe('the published 30 November release', () => {
+  usePublishedFixture('2026-11-30', '2026-11-30T22:20:00+05:30')
+
+  it.each([
+    ['en', en, 'Ujjain', 'Your nearest mandi pays best', '₹840 more per trip than Sailana'],
+    ['hi', hi, 'Ujjain', 'पास की मंडी ही सबसे अच्छी', 'Sailana से ₹840/फेरा ज़्यादा'],
+  ] as const)('shows the nearest-best title, margin and alert preview in %s', async (language, t, market, title, margin) => {
+    if (language === 'hi') saveSettings({ ...loadSettings(), language })
+    else expect(localStorage.length).toBe(0)
+    await act(async () => root.render(<App />))
+    expect(find('.today-header h1').textContent).toBe(title)
+    expect(find('.hero h2').textContent).toBe(market)
+    expect(find('.hero-tag').textContent).toBe(t.estimateTag)
+    expect(find('.hero-source time').getAttribute('datetime')).toBe('2026-11-30')
+    expect(find('.nearest-answer').textContent).toContain('₹7,450')
+    expect(find('.nearest-answer').textContent).toContain(margin)
+    expect(find('.nearest-answer').textContent).toContain(t.withExampleCosts)
+    expect(host.querySelector('.gain-figure')).toBeNull()
+    expect(loadSettings().trip.rates).toEqual({})
+    expect(loadSettings().trip.overridesByDistrict).toEqual({})
+    click(find<HTMLButtonElement>('.hero-lot button.primary'))
+    await act(async () => {
+      window.location.hash = '#/alerts'
+      window.dispatchEvent(new Event('hashchange'))
+      await import('./components/Alerts')
+    })
+    expect(find('.alert-preview').textContent).toContain(title)
+    expect(find('.alert-preview').textContent).toContain(margin)
+    expect(find('.alert-preview').textContent).toContain(t.exampleEstimate)
+    expect(find('.alert-preview').textContent).not.toContain('₹0')
+  })
+
+  it.each([
+    ['en', en, 'Indore', 'Badnawar', 'Ujjain'],
+    ['hi', hi, 'इन्दौर', 'Badnawar', 'Ujjain'],
+  ] as const)('groups same-lot quotes outside crop coverage and other lots separately in %s', async (language, t, indore, badnawar, ujjain) => {
+    if (language === 'hi') saveSettings({ ...loadSettings(), language })
+    await act(async () => root.render(<App />))
+    const ranked = find('.ranking > ol')
+    for (const [name, price] of [[indore, '₹7,600'], [badnawar, '₹7,488']] as const) {
+      const row = find(`[aria-label="${t.outsideCropCoverage}"] .market-name strong`, name).closest('li')!
+      expect(row.textContent).toContain(t.cropCoverageReason)
+      expect(row.textContent).toContain(price + t.unitQ)
+      expect(row.textContent).toContain(t.modal)
+      expect(ranked.textContent).not.toContain(name)
+    }
+    const otherLots = find(`[aria-label="${t.otherLots}"]`)
+    expect(otherLots.textContent).toContain(ujjain)
+    expect(otherLots.textContent).toContain('Yellow · FAQ')
+    expect(otherLots.textContent).toContain('Soyabeen · Non-FAQ')
+  })
+})
+
+it('shows the missing-cost reason for matching quotes with known distances', async () => {
+  vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: {
+    ...release, catalogue: { ...release.catalogue, vehicles: [] },
+  } })
+  await openApp(hoshiarpur)
+  const group = find(`[aria-label="${en.unrankedCosts}"]`)
+  expect(group.querySelectorAll('li')).toHaveLength(6)
+  expect(group.textContent).toContain(en.modal)
+  expect(host.querySelector('.ranking > ol')).toBeNull()
 })
 
 describe('answer-first Today', () => {
@@ -780,7 +849,8 @@ describe('review fix pass', () => {
     history.replaceState(null, '', '#/alerts')
     const trip = { ...loadSettings().trip, loadQuintals: 1, rates: { tractor: 20 } }
     await openApp({ ...hoshiarpur, lot: freshLot, trip })
-    expect(find('.alert-preview').textContent).toContain(fill(en.alertZeroGain, { gain: '₹0' }))
+    expect(find('.alert-preview').textContent).toContain(en.nearestBest)
+    expect(find('.alert-preview').textContent).not.toContain('₹0')
     act(() => root.unmount())
     root = createRoot(host)
     const routes = release.routes.hoshiarpur!
@@ -789,6 +859,19 @@ describe('review fix pass', () => {
     } } })
     await openApp({ ...hoshiarpur, lot: freshLot, trip })
     expect(find('.alert-preview').textContent).toContain(en.alertNoCurrentGain)
+  })
+
+  it('shows a tie with the next mandi without animating a zero gain', async () => {
+    const quoteShard = release.quotes[0]!
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: {
+      ...release, quotes: [{ ...quoteShard, quotes: quoteShard.quotes.filter(
+        ({ marketId }) => marketId === 'pb-tanda-urmur' || marketId === 'pb-kalanaur',
+      ) }],
+    } })
+    await openApp({ ...hoshiarpur, lot: freshLot, trip: { ...loadSettings().trip, loadQuintals: 1.6 } })
+    expect(find('.hero h2').textContent).toBe('Tanda Urmur')
+    expect(find('.nearest-answer').textContent).toContain('Same estimated proceeds as Kalanaur')
+    expect(host.querySelector('.gain-figure')).toBeNull()
   })
 
   it.each([['en', en], ['hi', hi]] as const)('allows local alert edits with no cached quotes (%s)', async (language, t) => {
@@ -867,10 +950,10 @@ describe('review fix pass', () => {
     expect(pin.getAttribute('aria-label')).toContain('Kalanaur')
     expect(pin.textContent).toBe('1')
     const baseStyles = readFileSync(new FileURL('./styles.css', import.meta.url), 'utf8')
-    const vividStyles = readFileSync(new FileURL('./vivid.css', import.meta.url), 'utf8')
+    const mapStyles = readFileSync(new FileURL('./components/MarketMap.css', import.meta.url), 'utf8')
     const style = document.createElement('style')
     // jsdom does not resolve var() for computed color. Use the production hex tokens in the test sheet.
-    style.textContent = vividStyles.slice(vividStyles.indexOf('.map-pin {'), vividStyles.indexOf('.map-pin:focus-visible'))
+    style.textContent = mapStyles.slice(mapStyles.indexOf('.map-pin {'), mapStyles.indexOf('.map-pin:focus-visible'))
       .replace(/var\((--[\w-]+)\)/g, (original, token: string) => baseStyles.match(new RegExp(`${token}: (#[\\da-f]+)`, 'i'))?.[1] ?? original)
     document.head.append(style)
     try {

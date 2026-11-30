@@ -16,8 +16,8 @@ export function CountUp({ value, format }: { value: number; format: Formatters }
     return () => cancelAnimationFrame(frame)
   }, [reduced])
 
-  const actual = format.rupees(value, 0, true)
-  const display = reduced ? actual : format.rupees(value * progress, 0, true)
+  const actual = value < 1 ? `<${format.rupees(1)}` : format.rupees(value, 0, true)
+  const display = reduced || value < 1 ? actual : format.rupees(Math.max(1, value * progress), 0, true)
   return <><span className="sr-only">{actual}</span><span className="gain-figure" aria-hidden="true">
     {display.startsWith('+') ? <><span className="gain-plus">+</span>{display.slice(1)}</> : display}
   </span></>
