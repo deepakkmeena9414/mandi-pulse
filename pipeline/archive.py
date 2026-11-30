@@ -4,7 +4,7 @@ import gzip
 import os
 import tempfile
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 
 from .codec import decode, digest, encode, parse_iso_date, parse_timestamp, read_json
@@ -12,7 +12,7 @@ from .collect import Capture
 from .coverage import Coverage
 from .screen import Quote, Screened, screen
 
-SCREEN_VERSION = 2
+SCREEN_VERSION = 3
 
 
 def atomic_write(path: Path, data: bytes) -> None:
@@ -58,6 +58,7 @@ class Receipt:
             write_json(path, {
                 "quotes": [[q.market, q.commodity, q.variety, q.grade, q.prices] for q in result.quotes],
                 "quarantine": result.quarantine, "quality": result.quality, "review": result.review,
+                "cropReports": sorted(result.crop_reports),
             })
             return result
         value = read_json(path)
@@ -65,6 +66,7 @@ class Receipt:
             [Quote(tuple(source), crop, variety, grade, self.day, tuple(prices))
              for source, crop, variety, grade, prices in value["quotes"]],
             value["quarantine"], value["quality"], value["review"],
+            {(tuple(source), crop) for source, crop in value["cropReports"]},
         )
 
 
@@ -86,7 +88,7 @@ class Archive:
             write_json(receipt_path, metadata)
         return receipt
 
-    def window(self) -> dict[date, Receipt]:
+    def receipts(self) -> dict[date, list[Receipt]]:
         days = {}
         for directory in self.path.iterdir():
             if directory.is_dir():
@@ -94,14 +96,7 @@ class Archive:
                     day = parse_iso_date(directory.name)
                 except ValueError:
                     continue
-                receipts = sorted((directory / "captures").glob("*.json"))
-                if receipts:
-                    days[day] = receipts
-        latest = max(days)
-        start = latest - timedelta(days=29)
-        active = {}
-        for day, paths in sorted(days.items()):
-            if day >= start:
-                receipts = (Receipt(path.parent.parent, read_json(path)) for path in paths)
-                active[day] = max(receipts, key=lambda r: (r.fetched_at, digest(r.metadata)))
-        return active
+                paths = sorted((directory / "captures").glob("*.json"))
+                if paths:
+                    days[day] = [Receipt(directory, read_json(path)) for path in paths]
+        return dict(sorted(days.items()))

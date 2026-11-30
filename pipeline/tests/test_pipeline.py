@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from collections import Counter
 from copy import deepcopy
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from email.message import Message
 from pathlib import Path
@@ -169,6 +169,17 @@ class CoverageAndScreeningTests(unittest.TestCase):
         self.assertEqual(self.config.defaults["loadQuintals"], 20)
         self.assertEqual(self.config.defaults["minimumAlertGainInrPerTrip"], 1000)
 
+    def test_crop_report_requires_exact_identity_and_date_but_usable_quote_requires_more(self):
+        row = read_json(fixture("punjab-markets"))["records"][0]
+        result = screen([
+            {**row, "grade": None, "modal_price": "0"},
+            {**row, "commodity": "Wheat", "arrival_date": "28/11/2026"},
+            {**row, "commodity": "Radish"},
+        ], DAY, self.config)
+        source = (row["state"], row["district"], row["market"])
+        self.assertEqual(result.crop_reports, {(source, row["commodity"])})
+        self.assertTrue(all(quote.commodity != row["commodity"] for quote in result.quotes))
+
     def test_coverage_change_and_dangling_reference(self):
         with tempfile.TemporaryDirectory(dir=TEST_TMP) as directory:
             root = Path(directory)
@@ -233,6 +244,8 @@ class CoverageAndScreeningTests(unittest.TestCase):
 
 
 class PublishTests(unittest.TestCase):
+    INDORE = ("Madhya Pradesh", "Indore", "Indore APMC")
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory(dir=TEST_TMP)
         self.addCleanup(folder.cleanup)
@@ -243,6 +256,122 @@ class PublishTests(unittest.TestCase):
 
     def publish(self, name="punjab-markets", target=DAY):
         return run(target, fixture(name), self.archive, self.site)
+
+    def publish_indore(self, day, *crops, fetched_hour=12):
+        rows = [
+            {**dict(zip(("state", "district", "market"), self.INDORE)),
+             "commodity": crop, "variety": crop, "grade": "FAQ",
+             "arrival_date": day.strftime("%d/%m/%Y"),
+             "min_price": "990", "modal_price": "1000", "max_price": "1010"}
+            for crop in crops
+        ]
+        path = self.root / "indore.json"
+        path.write_bytes(encode({
+            "metadata": {"fetched_at": f"{day}T{fetched_hour:02d}:00:00Z", "total": len(rows)},
+            "records": rows,
+        }))
+        return self.site / run(day, path, self.archive, self.site)["basePath"]
+
+    def indore_market(self, release):
+        return next(row for row in read_json(release / "markets/mp.json")["markets"]
+                    if tuple(row["sourceTuple"]) == self.INDORE)
+
+    def indore_soybean_report(self, release):
+        reports = read_json(release / publish.REPORT_SHARD)["reports"]
+        return next(row for row in reports
+                    if tuple(row["sourceTuple"]) == self.INDORE and row["sourceCrop"] == "Soyabean")
+
+    def test_market_first_reporting_crop_on_day_two_gains_coverage(self):
+        first = self.publish_indore(DAY, "Maize")
+        self.assertEqual(self.indore_market(first)["cropIds"], ["maize"])
+        day_two = DAY + timedelta(days=1)
+        second = self.publish_indore(day_two, "Soyabean", "Soybean")
+        market = self.indore_market(second)
+        self.assertEqual(market["cropIds"], ["maize", "soybean"])
+        self.assertEqual(self.indore_soybean_report(second), {
+            "sourceTuple": list(self.INDORE), "sourceCrop": "Soyabean",
+            "firstSeen": str(day_two), "lastSeen": str(day_two),
+        })
+        districts = read_json(second / "catalogue.json")["districts"]
+        neighbours = {district["id"] for district in districts if
+                      market["displayDistrictId"] in {district["id"], *district["neighbourIds"]}}
+        self.assertIn("mp-ujjain", neighbours)
+        for path in (second / "routes").glob("*.json"):
+            rows = read_json(path)["routes"]
+            self.assertEqual(sum(row["marketId"] == market["id"] for row in rows), int(path.stem in neighbours))
+
+        afternoon = self.publish_indore(day_two, "Maize", fetched_hour=15)
+        self.assertEqual(read_json(afternoon / "quotes/mp/soybean.json")["quotes"], [])
+        self.assertIn("soybean", self.indore_market(afternoon)["cropIds"])
+        self.assertEqual(self.indore_soybean_report(afternoon), self.indore_soybean_report(second))
+
+    def test_crop_expires_after_30_days_and_renewal_keeps_first_seen(self):
+        first = self.publish_indore(DAY, "Soyabean")
+        self.archive = self.root / "fresh-archive"
+        last_active = self.publish_indore(DAY + timedelta(days=29), "Maize")
+        self.assertIn("soybean", self.indore_market(last_active)["cropIds"])
+        self.assertEqual(read_json(last_active / "quotes/mp/soybean.json")["quotes"], [])
+        expired = self.publish_indore(DAY + timedelta(days=30), "Maize")
+        self.assertNotIn("soybean", self.indore_market(expired)["cropIds"])
+        self.assertEqual(self.indore_soybean_report(expired), self.indore_soybean_report(first))
+        new_report_day = DAY + timedelta(days=31)
+        renewed = self.publish_indore(new_report_day, "Soyabean")
+        self.assertIn("soybean", self.indore_market(renewed)["cropIds"])
+        self.assertEqual(self.indore_soybean_report(renewed), {
+            **self.indore_soybean_report(first), "lastSeen": str(new_report_day),
+        })
+
+    def test_config_crop_pin_and_exclude_override_reports(self):
+        market_id = Coverage(ROOT).markets[self.INDORE]["id"]
+        config = read_json(ROOT / "config/coverage.json")
+        config["marketCropOverrides"] = {
+            market_id: {"pin": ["wheat", "soybean"], "exclude": ["soybean"]},
+        }
+        for source in [config["geographySource"], *config["geographyRegistry"].values()]:
+            destination = self.root / source
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes((ROOT / source).read_bytes())
+        (self.root / "config/coverage.json").write_bytes(encode(config))
+        with patch("pipeline.__main__.ROOT", self.root):
+            release = self.publish_indore(DAY, "Soyabean")
+        self.assertEqual(self.indore_market(release)["cropIds"], ["wheat"])
+        self.assertEqual(self.indore_soybean_report(release)["lastSeen"], str(DAY))
+        self.assertEqual(len(read_json(release / "quotes/mp/soybean.json")["quotes"]), 1)
+        self.assertEqual(read_json(release / "quotes/mp/wheat.json")["quotes"], [])
+
+    def test_monday_golden_recovers_ujjain_soybean_comparison(self):
+        snapshots = ROOT / "data/snapshots"
+        monday = date(2026, 11, 30)
+        run(DAY, snapshots / f"{DAY}.json", self.archive, self.site, seed=True)
+        manifest = run(monday, snapshots / f"{monday}.json", self.archive, self.site)
+        after = self.site / manifest["basePath"]
+        fixture_site = ROOT / "web/fixtures/published-2026-11-30"
+        before = fixture_site / read_json(fixture_site / "data/v1/latest.json")["basePath"]
+
+        def ujjain_soybean(release):
+            markets = {m["id"]: m for m in read_json(release / "markets/mp.json")["markets"]}
+            distances = {r["marketId"]: r["oneWayKm"]
+                         for r in read_json(release / "routes/mp-ujjain.json")["routes"]}
+            candidates = {}
+            covered = set()
+            for quote in read_json(release / "quotes/mp/soybean.json")["quotes"]:
+                market_id = quote["marketId"]
+                market = markets[market_id]
+                distance = distances.get(market_id)
+                if ((quote["variety"], quote["grade"]) == ("Soyabeen", "FAQ")
+                        and market["channel"] == "wholesale" and distance is not None):
+                    name = market["sourceTuple"][2]
+                    candidates[name] = (distance, quote["modal"])
+                    if "soybean" in market["cropIds"]:
+                        covered.add(name)
+            return candidates, covered
+
+        before_candidates, before_covered = ujjain_soybean(before)
+        after_candidates, after_covered = ujjain_soybean(after)
+        self.assertEqual(after_candidates, before_candidates)
+        self.assertEqual((len(before_covered), len(after_covered)), (6, 13))
+        self.assertTrue({"Indore APMC", "Badnawar APMC", "Manawar APMC", "Gandhwani APMC"}
+                        <= after_covered - before_covered)
 
     def test_sunday_golden_reproduces_understand(self):
         manifest = run(DAY, ROOT / "data/snapshots/2026-11-29.json", self.archive, self.site)

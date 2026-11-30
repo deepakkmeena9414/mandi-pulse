@@ -263,6 +263,7 @@
       "reason": "field_verification_pending"
     }
   ],
+  "marketCropOverrides": {},
   "vehicles": [
     {
       "id": "tractor-trolley",
