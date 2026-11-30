@@ -15,6 +15,12 @@ python3 -m pipeline run
 
 For live collection, set `DATA_GOV_IN_API_KEY` in the environment or in the repository's local `.env`. Scheduled jobs should use the environment. Live collection requests the national feed with an exact arrival-date filter. Add `--date YYYY-MM-DD` to override the target. Offline runs use the recorded fixture clock and accept either a snapshot or scripted pages. A failed, partial or empty attempt exits with code 1 and records public health when storage is writable.
 
+## Operations
+
+The [capture workflow](../.github/workflows/capture.yml) runs on the owner's India-based Mac at 07:15 and 17:15 IST. The launchd runner needs `gh` on its PATH or at `/opt/homebrew/bin/gh`. Each run clears `pipeline/.tmp/capture` before restoring history and the last published bundle from GitHub Releases.
+
+Jobs wait while the Mac sleeps and can start on wake within the 24-hour queue limit. Check Actions for job status and the app's Health page for stale quotes or an overdue attempt. From `main`, dispatch with an explicit IST `arrival_date` to retry a missed date, or set `recover` to rebuild from its archived receipt. [Runner decision](../docs/adr/0007-india-capture-runner.md)
+
 ## Coverage and an output tree
 
 Edit [coverage.json](../config/coverage.json) to change enabled states or crops. Set `enabled` to `false` on a state or crop to retire it from publication while retaining its configured identity. Crops apply to all enabled states by default. An optional `stateIds` list narrows a crop. Preserve IDs when editing display names. Exact source labels govern matching. The catalogue exports the same coverage and owner defaults used by the pipeline.

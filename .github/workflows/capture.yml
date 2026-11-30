@@ -23,7 +23,7 @@ concurrency:
 jobs:
   capture:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, india-capture]
     timeout-minutes: 30
     permissions:
       contents: write
@@ -34,10 +34,19 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          clean: true
           persist-credentials: false
+      - name: Reset capture workspace
+        run: rm -rf pipeline/.tmp/capture
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
         with:
           python-version: '3.12'
+      - name: Make GitHub CLI available to release steps
+        run: |
+          if ! command -v gh >/dev/null; then
+            test -x /opt/homebrew/bin/gh
+            printf '%s\n' /opt/homebrew/bin >> "$GITHUB_PATH"
+          fi
       - name: Restore the last published bundle
         env:
           GH_TOKEN: ${{ github.token }}
