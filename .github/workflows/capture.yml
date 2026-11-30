@@ -38,15 +38,23 @@ jobs:
           persist-credentials: false
       - name: Reset capture workspace
         run: rm -rf pipeline/.tmp/capture
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
-        with:
-          python-version: '3.12'
       - name: Make GitHub CLI available to release steps
         run: |
           if ! command -v gh >/dev/null; then
             test -x /opt/homebrew/bin/gh
             printf '%s\n' /opt/homebrew/bin >> "$GITHUB_PATH"
           fi
+      - name: Select the runner's Python
+        run: |
+          if [[ -x /opt/homebrew/bin/python3 ]]; then
+            python=/opt/homebrew/bin/python3
+          elif ! python=$(command -v python3); then
+            echo 'Capture requires Python 3.12 or newer. No python3 was found on the runner.' >&2
+            exit 1
+          fi
+          "$python" --version
+          "$python" -c 'import sys; sys.exit("Capture requires Python 3.12 or newer.") if sys.version_info < (3, 12) else None'
+          dirname "$python" >> "$GITHUB_PATH"
       - name: Restore the last published bundle
         env:
           GH_TOKEN: ${{ github.token }}
