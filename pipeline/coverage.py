@@ -59,7 +59,8 @@ class Coverage:
         crops = _entities(config["crops"])
         _index(config["crops"], "sourceLabel")
         districts = _entities(config["districts"])
-        markets = _entities(config["markets"])
+        configured_markets = _entities(config["markets"])
+        markets = configured_markets.copy()
         for key, row in _entities(geo_districts.get("districts", [])).items():
             if key in districts and any(districts[key][field] != row[field] for field in ("stateId", "sourceLabel")):
                 raise ValueError("Geography changes a configured district identity")
@@ -95,12 +96,12 @@ class Coverage:
             if not valid or row["confidence"] == "needs_review" and method != "district_fallback":
                 raise ValueError("Inconsistent market geography")
             markets[key] = {
-                "verifiedOn": None, "feePct": None, "feeSource": None, "feeAsOf": None,
+                "feePct": None, "feeSource": None, "feeAsOf": None,
                 "reason": "field_verification_pending", **markets.get(key, {}), **row,
             }
         self.geo_attribution = ({
             "text": geo_districts["attribution"], "url": "https://www.openstreetmap.org/copyright",
-            "license": "ODbL 1.0",
+            "licence": "ODbL 1.0",
         } if geo_districts else None)
         _entities(config["vehicles"])
         self.states = {key: state for key, state in states.items() if state.get("enabled", True)}
@@ -135,6 +136,20 @@ class Coverage:
             )
         self.markets = {}
         for key, market in markets.items():
+            configured = configured_markets.get(key, {})
+            verified_on = configured.get("verifiedOn")
+            market = {**market, "verifiedOn": verified_on}
+            if verified_on is not None:
+                gate = configured.get("gate")
+                parse_iso_date(verified_on)
+                _validate_point(gate)
+                if gate is None:
+                    raise ValueError("Verified market requires a field-surveyed gate")
+                market.update(
+                    gate=gate, routePoint=gate, method="field_verified", confidence="field_verified",
+                    routePointSource="Field-surveyed market gate", routePointFetchedOn=verified_on,
+                    reviewReason=None,
+                )
             source = tuple(market["sourceTuple"])
             if len(source) != 3 or source[0] not in state_labels or not all(
                 isinstance(label, str) and label.strip() for label in source

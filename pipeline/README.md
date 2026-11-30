@@ -33,7 +33,7 @@ The pipeline reads the checked-in [district registry](../config/geo/districts.js
 
 Market crop-serving entries come from exact crop labels observed for the market's exact source tuple in the committed snapshots. The registry continues to list these markets on days without a quote. A new source tuple receives a stable ID and keeps serving crops and route eligibility unresolved until it enters the registry. The health field `positiveLocalPairs` retains the original [saved adjacency definition](../data/snapshots/2026-11-29-district-adjacency.json) for capture-to-capture comparison.
 
-An `osm_market` gate is an OpenStreetMap market-site point. Field verification of the entrance, access, and fees remains pending. `osm_town` uses a named locality for distance, and `district_fallback` uses the destination district anchor. Those methods leave `gate` null. A fallback within the origin district produces 0 km between the two anchors. Actual freight and one-way travel still need farmer input. The release has no field-validated routes or alert eligibility.
+An `osm_market` gate is an OpenStreetMap market-site point. A field-surveyed gate in coverage config with `verifiedOn` takes precedence and gives the route endpoint method `field_verified`. `osm_town` uses a named locality, and `district_fallback` uses the destination district anchor. A district fallback less than 1 km great-circle from the origin anchor publishes an unknown distance and requires a manual distance for freight and the nearest covered mandi. The seed has no field-validated routes or alert eligibility.
 
 The catalogue defaults to **Ujjain, Madhya Pradesh · soybean** (`mp-ujjain` / `soybean`). The 29 November 2026 capture supplies six mandis with estimated distances and screened quotes for the exact lot `Soyabeen` / `FAQ`. Two distances end at mapped market sites, two at town centres, and two at destination district centres. The nearest covered mandi is the mapped Ujjain APMC site at an estimated 25 km from the district anchor. All six routes have nonzero estimates. Net ranking uses farmer-confirmed freight, load and fees.
 
@@ -47,7 +47,7 @@ The command above replays the checked-in Nominatim responses, including empty re
 
 ### Offline rebuild evidence
 
-The 30 November 2026 IST geography collection produced 669 cached HTTP responses. An offline replay used zero requests and reproduced both registries byte for byte. The 29 November seed rebuild published 125 route shards with 1,296 estimated one-way distances. A repeat build preserved the release manifest. All 42 pipeline tests and seven release tests passed, and the web validators accepted every route shard.
+The 30 November 2026 IST geography collection produced 669 cached HTTP responses. The PR #6 review fix replay used zero network requests and reproduced both registries byte for byte. All required queries were cached and all market method counts stayed the same. The 29 November seed publishes 125 route shards with 1,157 estimated and 139 unknown one-way distances. All 139 unknowns are near-coincident district fallbacks, with 51 in Madhya Pradesh, 86 in Uttar Pradesh and two in Punjab.
 
 | State | District anchors | Mapped market sites | Town centres | District centre | District centre, needs review |
 |---|---:|---:|---:|---:|---:|
@@ -56,17 +56,17 @@ The 30 November 2026 IST geography collection produced 669 cached HTTP responses
 | Punjab | 9 | 1 | 9 | 2 | 0 |
 | **Total** | **125** | **8** | **121** | **75** | **64** |
 
-Sample counts include distinct wholesale mandis with an estimated route and screened quotes for the same crop, variety and grade. They use the largest local lot for the listed crop. The app's trip calculation ranked all six Ujjain quotes in an offline check using synthetic costs.
+The 268 markets comprise 8 `osm_market`, 121 `osm_town`, 139 `district_fallback` (including 64 flagged `needs_review`) and 0 `field_verified`. Sample counts include distinct wholesale mandis with an estimated route and screened quotes for the listed exact lot. These mandis can be ranked once the farmer supplies valid costs. Dhar and Rewa still require manual distances for Kukshi and Chaakghat respectively to establish the nearest baseline and show gains.
 
 | Origin district | Crop | Variety and grade | Rankable mandis |
 |---|---|---|---:|
 | Ujjain, Madhya Pradesh | Soybean | Soyabeen / FAQ | 6 |
-| Dhar, Madhya Pradesh | Soybean | Soyabeen / FAQ | 7 |
-| Rewa, Madhya Pradesh | Wheat | Mill Quality / FAQ | 6 |
+| Dhar, Madhya Pradesh | Soybean | Soyabeen / FAQ | 6 |
+| Rewa, Madhya Pradesh | Wheat | Mill Quality / FAQ | 5 |
 | Gonda, Uttar Pradesh | Common paddy | Common / FAQ | 12 |
 | Hoshiarpur, Punjab | Radish | Raddish / Grade A | 2 |
 
-Build run record for MP-08 and MP-09, 30 November 2026 IST. Codex resumed the bounded collection from disk, checked market identities and location precision, and rebuilt the frozen release to verify the first-open comparison. The session did not expose the exact model variant, reasoning effort or token counters. No subagent ran.
+Review fix run for PR #6, 30 November 2026 IST. All 46 pipeline tests and seven release tests passed offline. The regression fixtures cover the published Dhar/Kukshi distance, a synthetic field survey for Ahmedgarh, and geocoder recovery after a rejected result. Seed release ID `594130c0ca38077975d46440cb0df185a49c0ed29d9a4966f09cac85cd00a8e1`. The session did not expose the exact model variant, reasoning effort or token counters. No subagent ran.
 
 ### Market matches needing review
 

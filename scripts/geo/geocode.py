@@ -291,14 +291,16 @@ def resolve_market(market: dict, district: dict, client: Nominatim) -> dict:
     name = market_name(market["sourceTuple"][2])
     label = district["sourceLabel"]
     selected = None
+    rejected = None
     attempted = []
     review_reason = None
     override = market.get("searchOverride")
     queries = [(f"{name} mandi, {label}, {state}, India", None), (f"{name}, {label}, {state}", None)]
     if override:
+        queries = [(query, reviewed) for query, reviewed in queries if query != override["query"]]
         queries.append((override["query"], override))
     for query, reviewed in queries:
-        if query in attempted:
+        if not reviewed and selected and selected[3] == "osm_market":
             continue
         attempted.append(query)
         results, fetched_on = client.search(query)
@@ -317,21 +319,22 @@ def resolve_market(market: dict, district: dict, client: Nominatim) -> dict:
                 reason = "district_mismatch"
         if reason is not None:
             review_reason = reason
-            selected = (query, match, fetched_on, None)
-            break
+            rejected = (query, match, fetched_on, None)
+            continue
         method = location_method(match) if reviewed else match_method(name, match)
         if reviewed and method != reviewed["method"]:
             continue
         if method is None:
-            review_reason = "market_identity_unconfirmed"
-            selected = selected or (query, match, fetched_on, None)
+            if rejected is None:
+                review_reason = "market_identity_unconfirmed"
+                rejected = (query, match, fetched_on, None)
             continue
-        if method == "osm_market" or reviewed or selected is None or selected[3] is None:
+        if method == "osm_market" or reviewed or selected is None:
             selected = (query, match, fetched_on, method)
-        if method == "osm_market":
+        if method == "osm_market" and not override:
             break
 
-    query, match, fetched_on, method = selected or (attempted[-1], {}, fetched_on, None)
+    query, match, fetched_on, method = selected or rejected or (attempted[-1], {}, fetched_on, None)
     metadata = source_record(query, match, fetched_on, client.endpoint)
     market = {key: value for key, value in market.items() if key != "searchOverride"}
     if override and query == override["query"] and method is not None:

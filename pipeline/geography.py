@@ -8,6 +8,7 @@ EARTH_RADIUS_KM = 6371.0088
 NEIGHBOUR_LIMIT_KM = 90
 MARKET_REVIEW_LIMIT_KM = 60
 ROAD_DISTANCE_FACTOR = 1.3
+MIN_FALLBACK_SEPARATION_KM = 1
 
 Coordinates = Sequence[float | Decimal]
 
@@ -22,7 +23,11 @@ def haversine_km(origin: Coordinates, destination: Coordinates) -> float:
 
 
 def estimated_road_km(origin: Coordinates, destination: Coordinates) -> int:
-    return math.floor(haversine_km(origin, destination) * ROAD_DISTANCE_FACTOR + 0.5)
+    return _round_road_km(haversine_km(origin, destination))
+
+
+def _round_road_km(great_circle_km: float) -> int:
+    return math.floor(great_circle_km * ROAD_DISTANCE_FACTOR + 0.5)
 
 
 def district_neighbours(districts: dict[str, dict]) -> dict[str, list[str]]:
@@ -42,19 +47,24 @@ ROUTE_POINT_LABELS = {
     "osm_market": "OpenStreetMap market",
     "osm_town": "OpenStreetMap town centre",
     "district_fallback": "destination district centre fallback",
+    "field_verified": "field-surveyed market gate",
 }
 
 
 def district_route(district: dict, market: dict) -> dict:
     """Describe a district-anchor estimate and the precision of its endpoint."""
     origin, destination = district["anchor"], market.get("routePoint")
+    method = market.get("method", "district_fallback")
+    route = {"marketId": market["id"], "destinationMethod": method}
     if origin is None or destination is None:
-        return {"marketId": market["id"], "oneWayKm": None, "method": "unknown",
+        return {**route, "oneWayKm": None, "method": "unknown",
                 "asOf": None, "reason": "coordinates_unavailable"}
-    method = market["method"]
+    separation_km = haversine_km(origin, destination)
+    if method == "district_fallback" and separation_km < MIN_FALLBACK_SEPARATION_KM:
+        return {**route, "oneWayKm": None, "method": "unknown", "asOf": None,
+                "reason": "district_fallback_too_close_to_origin"}
     return {
-        "marketId": market["id"], "oneWayKm": estimated_road_km(origin, destination),
-        "method": "estimated", "asOf": max(district["fetchedOn"], market["routePointFetchedOn"]),
+        **route, "oneWayKm": _round_road_km(separation_km), "method": "estimated",
+        "asOf": max(district["fetchedOn"], market["routePointFetchedOn"]),
         "source": f"Great-circle distance × {ROAD_DISTANCE_FACTOR} to {ROUTE_POINT_LABELS[method]}",
-        "destinationMethod": method,
     }

@@ -1,0 +1,3 @@
+Reading additional input from stdin...
+2026-11-30T01:36:24.679333Z ERROR codex_core::tools::router: error=apply_patch verification failed: Failed to find expected lines in ~/Desktop/mandi-pulse-worktrees/geo/docs/02-plan.md:
+| `history/{stateId}/{cropId}/{marketId}.json` | stateId, cropId, marketId, throughDate, series[{variety,grade,days[{date,min,modal,max}]}] | 30 calendar days with explicit null gaps, no interpolation. |

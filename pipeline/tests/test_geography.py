@@ -41,8 +41,17 @@ class GeographyMathTests(unittest.TestCase):
         })
         self.assertEqual(district_route(district, {**market, "routePoint": None}), {
             "marketId": "market", "oneWayKm": None, "method": "unknown", "asOf": None,
-            "reason": "coordinates_unavailable",
+            "reason": "coordinates_unavailable", "destinationMethod": "district_fallback",
         })
+
+    def test_near_coincident_points_only_suppress_district_fallback_distances(self):
+        district = {"anchor": [75, 30], "fetchedOn": "2026-11-29"}
+        market = {"id": "market", "routePoint": [75.006, 30], "routePointFetchedOn": "2026-11-30"}
+        fallback = district_route(district, {**market, "method": "district_fallback"})
+        self.assertIsNone(fallback["oneWayKm"])
+        self.assertEqual(fallback["reason"], "district_fallback_too_close_to_origin")
+        precise = district_route(district, {**market, "method": "osm_market"})
+        self.assertEqual(precise["oneWayKm"], 1)
 
 
 class GeocodingTests(unittest.TestCase):
@@ -74,13 +83,28 @@ class GeocodingTests(unittest.TestCase):
         }
         for reason, result in cases.items():
             with self.subTest(reason=reason):
-                row = resolve_market(self.market, self.district, self.client([result]))
+                row = resolve_market(self.market, self.district, self.client([result], []))
                 self.assertEqual(row["reviewReason"], reason)
                 self.assertEqual(row["method"], "district_fallback")
                 self.assertEqual(row["confidence"], "needs_review")
                 self.assertEqual(row["routePoint"], self.district["anchor"])
                 self.assertEqual(row["routePointFetchedOn"], self.district["fetchedOn"])
                 self.assertIsNone(row["gate"])
+
+    def test_rejected_first_candidate_does_not_prevent_accepting_second(self):
+        too_far = {**self.market_result, "lon": "76"}
+        client = self.client([too_far], [self.market_result])
+        row = resolve_market(self.market, self.district, client)
+        self.assertEqual(client.search.call_count, 2)
+        self.assertEqual((row["method"], row["gate"]), ("osm_market", [75.1, 30]))
+        self.assertIsNone(row["reviewReason"])
+
+    def test_rejected_second_candidate_does_not_discard_accepted_town(self):
+        town = {**self.market_result, "name": "Example", "type": "town", "addresstype": "town"}
+        too_far = {**self.market_result, "lon": "76"}
+        row = resolve_market(self.market, self.district, self.client([town], [too_far]))
+        self.assertEqual((row["method"], row["routePoint"]), ("osm_town", [75.1, 30]))
+        self.assertIsNone(row["reviewReason"])
 
     def test_only_market_features_get_gates(self):
         row = resolve_market(self.market, self.district, self.client([self.market_result]))
@@ -111,7 +135,8 @@ class GeocodingTests(unittest.TestCase):
         }
         market = {**self.market, "searchOverride": alias}
         result = {**self.market_result, "name": "Grain market", "osm_type": "node"}
-        verified = resolve_market(market, self.district, self.client([], [], [{**result, "osm_id": 123}]))
+        too_far = {**self.market_result, "lon": "76"}
+        verified = resolve_market(market, self.district, self.client([too_far], [], [{**result, "osm_id": 123}]))
         self.assertEqual(verified["gate"], [75.1, 30])
         self.assertEqual(verified["identitySource"], alias["identitySource"])
         rejected = resolve_market(market, self.district, self.client([], [], [{**result, "osm_id": 456}]))
