@@ -28,6 +28,7 @@ export interface District {
   id: string
   stateId: string
   names: Names
+  searchAliases?: readonly string[]
   anchor: Coordinates | null
   neighbourIds: readonly string[]
 }
@@ -49,6 +50,7 @@ export interface Catalogue extends ReleaseShard {
   rulesPath: string
   defaults?: { districtId?: string; cropId?: string }
   geographyAttribution?: GeographyAttribution | null
+  districtComparisons?: true
 }
 
 export interface Market {
@@ -56,6 +58,7 @@ export interface Market {
   sourceTuple: readonly [state: string, district: string, market: string]
   displayDistrictId: string | null
   names: Names
+  searchAliases?: readonly string[]
   cropIds: readonly string[]
   channel: string | null
   gate: Coordinates | null

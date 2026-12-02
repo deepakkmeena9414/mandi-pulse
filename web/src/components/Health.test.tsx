@@ -126,18 +126,21 @@ describe('public health', () => {
     },
   )
 
-  it('renders stale reporting mandis and covered mandis missing a quote separately', async () => {
+  it.each([
+    ['en', en, 'Kalanaur', 'Tanda Urmur'],
+    ['hi', hi, 'कलानौर', 'टांडा उरमुड़'],
+  ] as const)('renders stale and missing-quote mandis separately in %s', async (language, t, reported, missing) => {
     const marketShard = release.markets.pb!
     vi.mocked(readCoverage).mockResolvedValue({
       marketShard,
       quoteShard: { ...release.quotes[0]!, quotes: [release.quotes[0]!.quotes[1]!] },
     })
-    await open('2026-11-30')
-    const check = [...host.querySelectorAll('button')].find((button) => button.textContent === en.checkMandis)!
+    await open('2026-11-30', false, language)
+    const check = [...host.querySelectorAll('button')].find((button) => button.textContent === t.checkMandis)!
     await act(async () => check.click())
     const results = host.querySelector('[aria-live]')?.textContent
-    expect(results).toContain(`${en.staleMandis} 1Kalanaur`)
-    expect(results).toContain(`${en.missingMandis} 5Tanda Urmur`)
+    expect(results).toContain(`${t.staleMandis} 1${reported}`)
+    expect(results).toContain(`${t.missingMandis} 5${missing}`)
   })
 
   it('labels a stale offline report with its retrieval time in Hindi', async () => {

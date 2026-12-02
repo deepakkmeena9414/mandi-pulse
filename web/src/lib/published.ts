@@ -75,7 +75,8 @@ async function assemble(read: Read, selection: Selection, useCatalogueDefault: b
     selected && (async () => {
       const { district, crop } = selected
       const [coverage, rawRoutes] = await Promise.all([
-        fetchCoverage(manifest, catalogue, district.stateId, crop.id, read),
+        fetchCoverage(manifest, catalogue, district.stateId, crop.id, read,
+          catalogue.districtComparisons ? district : undefined),
         read(`${base}routes/${district.id}.json`),
       ])
       const { marketShard, quoteShard } = coverage
@@ -145,12 +146,21 @@ export async function loadCatalogue(manifest: Manifest) {
     (value) => validate.catalogue(value, manifest))
 }
 
-async function fetchCoverage(manifest: Manifest, catalogue: Catalogue, stateId: string, cropId: string, read: Read) {
+async function fetchCoverage(manifest: Manifest, catalogue: Catalogue, stateId: string, cropId: string, read: Read,
+  district?: Catalogue['districts'][number]) {
   const base = manifest.basePath
+  const marketPath = district ? `comparison/${district.id}/markets.json` : `markets/${stateId}.json`
+  const quotePath = district ? `comparison/${district.id}/quotes/${cropId}.json` : `quotes/${stateId}/${cropId}.json`
   const [rawMarkets, rawQuotes] = await Promise.all([
-    read(`${base}markets/${stateId}.json`), read(`${base}quotes/${stateId}/${cropId}.json`),
+    read(base + marketPath), read(base + quotePath),
   ])
   const marketShard = validate.markets(rawMarkets, manifest, stateId, catalogue)
+  if (district) {
+    const localIds = new Set([district.id, ...district.neighbourIds])
+    validate.requireValid(validate.record(rawMarkets) && rawMarkets.districtId === district.id &&
+      validate.record(rawQuotes) && rawQuotes.districtId === district.id &&
+      marketShard.markets.every(({ displayDistrictId }) => displayDistrictId !== null && localIds.has(displayDistrictId)))
+  }
   const marketIds = new Set(marketShard.markets.map(({ id }) => id))
   return { marketShard, quoteShard: validate.quotes(rawQuotes, manifest, stateId, cropId, marketIds) }
 }
@@ -227,10 +237,10 @@ async function readSavedHealth(): Promise<HealthSnapshot | null> {
   }
 }
 
-export async function loadHealth(): Promise<HealthSnapshot> {
+export async function loadHealth(activeManifest?: Manifest): Promise<HealthSnapshot> {
   try {
     const [pointer, stable] = await Promise.all([
-      request(latestPath, true).then(validate.manifest).catch((error: unknown) => {
+      activeManifest ?? request(latestPath, true).then(validate.manifest).catch((error: unknown) => {
         if (error instanceof MissingResource) return null
         throw error
       }),

@@ -5,6 +5,6 @@ export function Sep() {
 }
 
 export function SeparatedText({ text }: { text: string }) {
-  return text.split(' · ').map((part, index) =>
+  return text.split(/\s*·\s*/).map((part, index) =>
     <Fragment key={index}>{index > 0 && <Sep />}{part}</Fragment>)
 }

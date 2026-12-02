@@ -85,6 +85,28 @@ describe('published v1 bundle', () => {
     expect(fetchFile.mock.calls[0]?.[0]).toMatch(/\/mandi-pulse\/data\/v1\/latest\.json$/)
   })
 
+  it('loads only neighbourhood comparison shards and reopens them offline', async () => {
+    files.set(manifest.cataloguePath, { ...catalogue, districtComparisons: true })
+    const districtId = selection.districtId
+    const comparison = active + `comparison/${districtId}/`
+    const district = catalogue.districts.find(({ id }) => id === districtId)!
+    const localIds = [district.id, ...district.neighbourIds]
+    const localMarkets = markets.pb!.markets.filter(({ displayDistrictId }) => localIds.includes(displayDistrictId ?? ''))
+    const localQuotes = quotes[0]!.quotes.filter(({ marketId }) => localMarkets.some(({ id }) => id === marketId))
+    const marketPath = comparison + 'markets.json'
+    const marketShard = { ...markets.pb, districtId, markets: localMarkets }
+    files.set(marketPath, marketShard)
+    files.set(comparison + 'quotes/radish.json', { ...quotes[0], districtId, quotes: localQuotes })
+    const initial = await loadBundle(selection)
+    expect(initial.release.markets.pb?.markets).toEqual(localMarkets)
+    expect(initial.release.quotes[0]?.quotes).toEqual(localQuotes)
+    expect(fetchFile.mock.calls.some(([url]) => url.endsWith('markets/pb.json') || url.endsWith('quotes/pb/radish.json'))).toBe(false)
+    files.set(marketPath, { ...marketShard, districtId: 'gurdaspur' })
+    expect(await loadBundle(selection)).toMatchObject({ saved: true, invalid: true, release: initial.release })
+    offline = true
+    expect(await loadBundle(selection)).toMatchObject({ saved: true, release: initial.release })
+  })
+
   it.each([
     ['unsupported schema', { ...manifest, schemaVersion: 2 }],
     ['invalid day', { ...manifest, arrivalDate: '2026-11-31' }],
@@ -137,6 +159,11 @@ describe('published v1 bundle', () => {
 })
 
 describe('published health', () => {
+  it('reuses the freshly validated comparison manifest when checking attempt health', async () => {
+    expect(await loadHealth(manifest)).toMatchObject({ manifest, report: { status: 'ok' } })
+    expect(fetchFile.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(['/mandi-pulse/data/v1/health.json'])
+  })
+
   it('preserves the current release details and overlays only the independently newer attempt', async () => {
     const other = 'other-release'
     const newer = {

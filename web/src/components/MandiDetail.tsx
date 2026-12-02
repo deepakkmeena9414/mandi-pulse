@@ -63,7 +63,8 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
   const distinctDays = new Set(days.filter(({ modal }) => modal !== null).map(({ date }) => date)).size
   const visibleCount = new Set(visibleDays.filter(({ modal }) => modal !== null).map(({ date }) => date)).size
   return <DetailSheet title={fill(t.mandiTitle, { market: market.names[language] })} onClose={() => window.location.replace(returnRoute)} t={t}
-    subtitle={<><span lang="en">{market.sourceTuple[2]}</span><Sep />{marketDistrict?.names[language] ?? market.sourceTuple[1]}, {marketState?.names[language] ?? market.sourceTuple[0]}</>}>
+    subtitle={<>{language === 'en' && <>{market.sourceTuple[2]}<Sep /></>}
+      {marketDistrict?.names[language] ?? (language === 'en' ? market.sourceTuple[1] : t.unknown)}, {marketState?.names[language] ?? market.sourceTuple[0]}</>}>
       <div className="detail-badges">
         <a className="chip" href="#/health" data-stale={release.manifest.arrivalDate !== currentDate}>
           {release.manifest.arrivalDate === currentDate ? t.reportedToday : t.quoteDate}<Sep />

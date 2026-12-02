@@ -42,8 +42,8 @@ export function Alerts({ settings, format, t, change, preview, nearestSummary, c
   return <section className="alert-screen stack">
     <header className="screen-heading"><h1 tabIndex={-1} ref={heading}>{t.alertTitle}</h1></header>
     <div className="alert-panel alert-switch">
-      <div><h2 id="alert-only">{t.alertOnly}</h2><p className="meta">{t.alertOnlyHelp}</p></div>
-      <button className="switch" type="button" role="switch" aria-checked={alertWhenPays} aria-labelledby="alert-only"
+      <div><h2 id="alert-only">{t.alertOnly}</h2><p className="meta" id="alert-only-help">{t.alertOnlyHelp}</p></div>
+      <button className="switch" type="button" role="switch" aria-checked={alertWhenPays} aria-labelledby="alert-only" aria-describedby="alert-only-help"
         onClick={() => change(trip, !alertWhenPays)}><span aria-hidden="true" /></button>
     </div>
     <div className="alert-panel">
@@ -70,7 +70,5 @@ export function Alerts({ settings, format, t, change, preview, nearestSummary, c
       {preview && confirmed && <p className="meta"><SeparatedText text={t.governmentSource} /><Sep /><time dateTime={preview.date}>{format.shortDate(preview.date)}</time></p>}
       {canConfirm && !confirmed && <a className="button soft" href="#/confirm-lot">{t.alertConfirmLot}</a>}
     </div>
-    <p className="alert-coming"><span><SeparatedText text={t.alertSoon} /></span></p>
-    <p className="meta">{t.alertNotSent}</p>
   </section>
 }

@@ -41,6 +41,8 @@ const coordinates = tuple(numeric(-180, 180), numeric(-90, 90))
 const names: Check = (value) => shape({ en: string, hi: string })(value) &&
   record(value) && (!Object.hasOwn(value, 'pa') || string(value.pa))
 const identity = { id, names }
+const place: Check = (value) => record(value) && shape(identity)(value) &&
+  (!Object.hasOwn(value, 'searchAliases') || list(string)(value.searchAliases))
 const labelled = { ...identity, sourceLabel: string }
 const lot = { variety: string, grade: string }
 const prices: Check = (value) => record(value) &&
@@ -83,7 +85,7 @@ export function catalogue(value: unknown, release: Manifest) {
   const result = shard<Catalogue>(value, release, {
     states: list(shape(labelled)),
     crops: list(shape({ ...labelled, stateIds: list(id) })),
-    districts: list(shape({ ...identity, stateId: id, anchor: nullable(coordinates), neighbourIds: list(id) })),
+    districts: list((value) => place(value) && shape({ stateId: id, anchor: nullable(coordinates), neighbourIds: list(id) })(value)),
     vehicles: list(shape({ ...identity, ratePerVehicleKm: nullable(numeric(0)), source: nullable(string), asOf: nullable(date) })),
     rulesPath: literal('rules.json'), boundaryPath: literal('boundaries.geojson', 'boundaries.json'),
   })
@@ -93,6 +95,7 @@ export function catalogue(value: unknown, release: Manifest) {
   requireValid(result.crops.every((crop) => crop.stateIds.every((id) => states.has(id))))
   requireValid(result.districts.every((item) => states.has(item.stateId) && item.neighbourIds.every((id) => districts.get(id) === item.stateId)))
   if (record(value) && Object.hasOwn(value, 'configRevision')) requireValid(value.configRevision === release.configRevision)
+  requireValid(result.districtComparisons === undefined || result.districtComparisons === true)
   if (result.geographyAttribution !== undefined) requireValid(result.geographyAttribution === null || shape({
     text: string, licence: string, url: httpsUrl,
   })(result.geographyAttribution))
@@ -124,11 +127,11 @@ export function boundaries(value: unknown, release: Manifest, catalog: Catalogue
 }
 
 export function markets(value: unknown, release: Manifest, stateId: string, catalog: Catalogue) {
-  const result = shard<MarketShard>(value, release, { markets: list(shape({
-    ...identity, sourceTuple: tuple(string, string, string), displayDistrictId: nullable(id), cropIds: list(id),
+  const result = shard<MarketShard>(value, release, { markets: list((value) => place(value) && shape({
+    sourceTuple: tuple(string, string, string), displayDistrictId: nullable(id), cropIds: list(id),
     channel: nullable(string), gate: nullable(coordinates), verifiedOn: nullable(date),
     feePct: nullable(numeric(0, 100)), feeSource: nullable(string), feeAsOf: nullable(date),
-  })) })
+  })(value)) })
   const state = catalog.states.find(({ id }) => id === stateId)
   requireValid(state && result.markets.every((market) => market.sourceTuple[0] === state.sourceLabel &&
     (market.displayDistrictId === null || catalog.districts.some(({ id, stateId: owner }) => id === market.displayDistrictId && owner === stateId)) &&

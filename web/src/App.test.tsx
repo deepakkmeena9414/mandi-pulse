@@ -81,7 +81,7 @@ function recogniseSpeech() {
 }
 
 beforeEach(async () => {
-  await Promise.all([import('./components/Onboarding'), import('./components/VoiceOverlay')])
+  await Promise.all([import('./components/Onboarding'), import('./components/VoiceOverlay'), import('./components/Receipt')])
   vi.clearAllMocks()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
@@ -115,6 +115,76 @@ afterEach(() => {
 })
 
 describe('review regressions', () => {
+  it.each([['hi', hi, 'गुरदासपुर'], ['en', en, 'Gurdaspur']] as const)(
+    'finds a district by either script in the %s picker', async (language, t, districtName) => {
+      await openApp({ language })
+      click(find<HTMLButtonElement>('button', t.next))
+      const search = find<HTMLInputElement>('input[type="search"]')
+      search.id = 'district-search'
+      for (const query of ['gUrDaS', 'गुरदास']) {
+        changeInput(search.id, query)
+        expect([...host.querySelectorAll('.district-choice')].map((entry) => entry.textContent)).toEqual([districtName])
+      }
+    },
+  )
+
+  it('finds the district by a configured previous Hindi market name', async () => {
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: {
+      ...release, catalogue: { ...release.catalogue, districts: release.catalogue.districts.map((district) =>
+        district.id === hoshiarpur.districtId ? { ...district, searchAliases: ['टांडा उड़मुड़'] } : district) },
+    } })
+    await openApp({ language: 'hi' })
+    click(find<HTMLButtonElement>('button', hi.next))
+    const search = find<HTMLInputElement>('input[type="search"]')
+    search.id = 'district-search'
+    changeInput(search.id, 'टांडा उड़मुड़')
+    expect([...host.querySelectorAll('.district-choice')].map((entry) => entry.textContent)).toEqual(['होशियारपुर'])
+  })
+
+  it.each([
+    ['en', 'Kalanaur', 'Tanda Urmur', 'This is a preview. No notifications are sent yet.'],
+    ['hi', 'कलानौर', 'टांडा उरमुड़', 'यह सिर्फ़ नमूना है। अभी कोई सूचना नहीं भेजी जाती।'],
+  ] as const)('shows the preview-only scope by the %s alert switch and saves the preference', async (language, market, baseline, help) => {
+    history.replaceState(null, '', '#/alerts')
+    await openApp({ ...hoshiarpur, language, lot: freshLot })
+    await act(async () => { await import('./components/Alerts') })
+    const preview = find('.alert-preview')
+    expect(preview.textContent).toContain(market)
+    expect(preview.textContent).toContain(baseline)
+    expect(preview.querySelector('.sep')).toBeTruthy()
+    expect(find('.alert-screen').textContent).not.toMatch(/Telegram|Coming soon/i)
+    const preference = find<HTMLButtonElement>('button[role="switch"]')
+    expect(preference.closest('.alert-switch')?.querySelector(`#${preference.getAttribute('aria-describedby')}`)?.textContent).toBe(help)
+    click(preference)
+    expect(preference.getAttribute('aria-checked')).toBe('false')
+    expect(loadSettings().alertWhenPays).toBe(false)
+  })
+
+  it('shows distinct options for varieties that repeat the grade after a middot', async () => {
+    const quoteShard = release.quotes[0]!
+    const [first, second] = quoteShard.quotes
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: {
+      ...release, quotes: [{ ...quoteShard, quotes: [
+        { ...first!, variety: 'Yellow ·FAQ', grade: 'FAQ' },
+        { ...second!, variety: 'Yellow', grade: 'FAQ' },
+      ] }],
+    } })
+    history.replaceState(null, '', '#/confirm-lot')
+    await openApp(hoshiarpur)
+    click(find<HTMLButtonElement>('.hero-lot-change'))
+    const picker = find<HTMLSelectElement>('.lot-picker select')
+    const choices = [...picker.options]
+    expect(choices.map(({ text }) => text).sort()).toEqual(['Radish · Yellow / FAQ', 'Radish · Yellow · FAQ / FAQ'])
+    for (const label of ['Radish · Yellow / FAQ', 'Radish · Yellow · FAQ / FAQ']) {
+      act(() => {
+        picker.value = choices.find(({ text }) => text === label)!.value
+        picker.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+    }
+    expect(loadSettings().lot).toMatchObject({ variety: 'Yellow ·FAQ', grade: 'FAQ' })
+    expect(find('.hero-lot b').querySelectorAll('.sep')).toHaveLength(3)
+  })
+
   it('opens a published selection on first visit and keeps a different saved selection', async () => {
     vi.mocked(loadBundle).mockResolvedValue({
       saved: false, release: { ...release, catalogue: { ...release.catalogue, defaults: { ...hoshiarpur, cropId: 'carrot' } } },
@@ -507,8 +577,11 @@ describe('the published 30 November release', () => {
     }
     const otherLots = find(`[aria-label="${t.otherLots}"]`)
     expect(otherLots.textContent).toContain(ujjain)
-    expect(otherLots.textContent).toContain('Yellow · FAQ')
-    expect(otherLots.textContent).toContain('Soyabeen · Non-FAQ')
+    const labels = [...otherLots.querySelectorAll('.market-name .meta')]
+    expect(labels.find((label) => label.textContent?.endsWith('Yellow FAQ'))?.querySelectorAll('.sep')).toHaveLength(2)
+    const crop = language === 'hi' ? 'सोयाबीन' : 'Soybean'
+    expect(labels.find((label) => label.textContent === `${crop} Non-FAQ`)?.querySelectorAll('.sep')).toHaveLength(1)
+    expect(otherLots.textContent).not.toContain('Soyabeen')
   })
 })
 

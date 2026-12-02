@@ -19,4 +19,3 @@
 .alert-preview { padding: 15px; border-radius: 20px 20px 20px 7px; background: var(--alert-bubble); }
 .alert-preview p { margin-block-start: 4px; }
 .alert-preview a { color: var(--gd); text-decoration: underline; display: inline-flex; min-height: 48px; align-items: center; }
-.alert-coming { border-radius: 14px; background: var(--g50); color: var(--gd); min-height: 52px; display: grid; place-items: center; padding: 8px; text-align: center; font-weight: 800; }

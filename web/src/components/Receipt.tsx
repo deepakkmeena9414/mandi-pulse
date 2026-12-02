@@ -1,3 +1,4 @@
+import './Receipt.css'
 import { Sep } from './Sep'
 import { useId, useState } from 'react'
 import { ChevronDown, ReceiptText } from 'lucide-react'
