@@ -115,6 +115,34 @@ afterEach(() => {
 })
 
 describe('review regressions', () => {
+  it.each([['hi', hi, 'गुरदासपुर'], ['en', en, 'Gurdaspur']] as const)(
+    'finds a district by either script in the %s picker', async (language, t, districtName) => {
+      await openApp({ language })
+      click(find<HTMLButtonElement>('button', t.next))
+      const search = find<HTMLInputElement>('input[type="search"]')
+      search.id = 'district-search'
+      for (const query of ['gUrDaS', 'गुरदास']) {
+        changeInput(search.id, query)
+        expect([...host.querySelectorAll('.district-choice')].map((entry) => entry.textContent)).toEqual([districtName])
+      }
+    },
+  )
+
+  it('shows a Hindi alert preview and persists the local preference without a delivery stub', async () => {
+    history.replaceState(null, '', '#/alerts')
+    await openApp({ ...hoshiarpur, language: 'hi', lot: freshLot })
+    await act(async () => { await import('./components/Alerts') })
+    const preview = find('.alert-preview')
+    expect(preview.textContent).toContain('कलानौर')
+    expect(preview.textContent).toContain('टांडा उरमुड़')
+    expect(preview.querySelector('.sep')).toBeTruthy()
+    expect(find('.alert-screen').textContent).not.toMatch(/Telegram|Coming soon/i)
+    const preference = find<HTMLButtonElement>('button[role="switch"]')
+    click(preference)
+    expect(preference.getAttribute('aria-checked')).toBe('false')
+    expect(loadSettings().alertWhenPays).toBe(false)
+  })
+
   it('opens a published selection on first visit and keeps a different saved selection', async () => {
     vi.mocked(loadBundle).mockResolvedValue({
       saved: false, release: { ...release, catalogue: { ...release.catalogue, defaults: { ...hoshiarpur, cropId: 'carrot' } } },
@@ -507,8 +535,11 @@ describe('the published 30 November release', () => {
     }
     const otherLots = find(`[aria-label="${t.otherLots}"]`)
     expect(otherLots.textContent).toContain(ujjain)
-    expect(otherLots.textContent).toContain('Yellow · FAQ')
-    expect(otherLots.textContent).toContain('Soyabeen · Non-FAQ')
+    const labels = [...otherLots.querySelectorAll('.market-name .meta')]
+    expect(labels.find((label) => label.textContent?.endsWith('Yellow FAQ'))?.querySelectorAll('.sep')).toHaveLength(2)
+    const crop = language === 'hi' ? 'सोयाबीन' : 'Soybean'
+    expect(labels.find((label) => label.textContent === `${crop} Non-FAQ`)?.querySelectorAll('.sep')).toHaveLength(1)
+    expect(otherLots.textContent).not.toContain('Soyabeen')
   })
 })
 

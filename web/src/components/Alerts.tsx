@@ -70,7 +70,5 @@ export function Alerts({ settings, format, t, change, preview, nearestSummary, c
       {preview && confirmed && <p className="meta"><SeparatedText text={t.governmentSource} /><Sep /><time dateTime={preview.date}>{format.shortDate(preview.date)}</time></p>}
       {canConfirm && !confirmed && <a className="button soft" href="#/confirm-lot">{t.alertConfirmLot}</a>}
     </div>
-    <p className="alert-coming"><span><SeparatedText text={t.alertSoon} /></span></p>
-    <p className="meta">{t.alertNotSent}</p>
   </section>
 }

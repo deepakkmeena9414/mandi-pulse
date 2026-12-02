@@ -1,7 +1,7 @@
 export const en = {
   directionsSearch: "Find mandi on Google Maps",
   singleDayChart: "One day of prices · The graph will show more as prices come in",
-  alertEligibility: "Confirm your lot first. An alert needs a gain of more than {minimum} per trip.",
+  alertEligibility: "Confirm your lot to preview gains above {minimum} per trip.",
   alertNoCurrentGain: "Today’s prices and costs don’t show enough to work out a trip gain.",
   nearestBest: "Your nearest mandi pays best",
   nearestMargin: "{gain} more per trip than {market}",
@@ -213,8 +213,6 @@ export const en = {
   alertOnlyHelp: "Save your alert preference on this device.",
   alertMinimum: "Minimum extra proceeds per trip",
   alertExample: "Message preview",
-  alertSoon: "Telegram alerts · Coming soon",
-  alertNotSent: "Telegram delivery is coming soon. Your settings stay on this device.",
   alertSetup: "Choose a crop and district to preview a price alert.",
   alertConfirmLot: "Confirm your lot",
   alertPreview: "{market} · {crop}: estimated {gain} more than {baseline} for {load}, after freight and fees.",

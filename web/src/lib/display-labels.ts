@@ -6,7 +6,7 @@ export function lotDisplayParts(crop: Catalogue['crops'][number], lot: Lot, lang
   const seen = new Set([crop.sourceLabel, ...Object.values(crop.names)].map((label) => label.trim().toLowerCase()))
   // The soybean variety uses a different source spelling from the commodity.
   if (crop.id === 'soybean') seen.add('soyabeen')
-  for (const label of [lot.variety, lot.grade]) {
+  for (const label of [lot.variety, lot.grade].flatMap((value) => value.split('·'))) {
     const key = label.trim().toLowerCase()
     if (!key || seen.has(key)) continue
     parts.push(key === 'grade a' ? gradeA : label.trim())

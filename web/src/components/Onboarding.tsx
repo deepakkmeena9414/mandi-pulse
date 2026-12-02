@@ -54,9 +54,9 @@ export function Onboarding({ release, settings, update, t, preferred, initialSte
   const preferredState = availableDistricts.find(({ id }) => id === preferred?.districtId)?.stateId
   const states = [...(release?.catalogue.states ?? [])].sort((a, b) =>
     Number(b.id === preferredState) - Number(a.id === preferredState))
+  const query = search.trim().normalize().toLocaleLowerCase()
   const matches = (values: string[]) => values.some((value) =>
-    value.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
-  )
+    value.normalize().toLocaleLowerCase().includes(query))
   const filteredCrops = crops.filter(({ names, sourceLabel }) => matches([...Object.values(names), sourceLabel]))
   const filteredDistricts = availableDistricts.filter(({ names }) => matches(Object.values(names)))
     .sort((a, b) => Number(b.id === preferred?.districtId) - Number(a.id === preferred?.districtId))

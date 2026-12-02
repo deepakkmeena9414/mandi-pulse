@@ -48,12 +48,27 @@ def _geography_registry(config: dict, root: Path) -> tuple[dict, dict]:
     return districts, markets
 
 
+def _with_hindi_name(entity: dict, names: dict | None) -> dict:
+    if names is None:
+        return entity.copy()
+    name = names[entity["id"]]["hi"]
+    if not re.search(r"[\u0900-\u097f]", name) or re.search(r"[a-z]", name, re.IGNORECASE):
+        raise ValueError(f"Invalid Hindi name for {entity['id']}")
+    return {**entity, "names": {**entity["names"], "hi": name}}
+
+
 class Coverage:
     def __init__(self, root: Path):
         config = read_json(root / "config/coverage.json")
         geography = read_json(root / config["geographySource"])
         geo_districts, geo_markets = _geography_registry(config, root)
-        self.revision = digest([config, geography, geo_districts, geo_markets])
+        names_path = root / "config/geo/names.json"
+        names = read_json(names_path) if names_path.exists() else None
+        self.place_names = names or {}
+        revision_inputs = [config, geography, geo_districts, geo_markets]
+        if names is not None:
+            revision_inputs.append(names)
+        self.revision = digest(revision_inputs)
         states = _entities(config["states"])
         state_labels = _index(config["states"], "sourceLabel")
         crops = _entities(config["crops"])
@@ -123,7 +138,7 @@ class Coverage:
             if district["stateId"] not in states:
                 raise ValueError("District references unknown state")
             if district["stateId"] in self.states:
-                self.districts[key] = district.copy()
+                self.districts[key] = _with_hindi_name(district, names)
         for district in self.districts.values():
             if "neighbourIds" in district:
                 district["neighbourIds"] = [key for key in district["neighbourIds"] if key in self.districts]
@@ -162,7 +177,7 @@ class Coverage:
             if state_id in self.states:
                 if source in self.markets:
                     raise ValueError("Duplicate market source tuple")
-                self.markets[source] = market
+                self.markets[source] = _with_hindi_name(market, names)
         self.market_crop_overrides: dict[str, tuple[set[str], set[str]]] = {}
         overrides = config.get("marketCropOverrides", {})
         if not isinstance(overrides, dict) or overrides.keys() - markets.keys():
@@ -221,7 +236,7 @@ class Coverage:
     def market(self, source: tuple[str, str, str], state_id: str) -> dict:
         if source in self.markets:
             return self.markets[source]
-        return {
+        market = {
             "id": f"{state_id}-source-{digest(source)[:24]}",
             "sourceTuple": source, "displayDistrictId": None,
             "names": {"en": source[2], "hi": source[2]},
@@ -229,6 +244,7 @@ class Coverage:
             "feePct": None, "feeSource": None, "feeAsOf": None,
             "reason": "market_identity_unreviewed",
         }
+        return _with_hindi_name(market, self.place_names if market["id"] in self.place_names else None)
 
     def next_attempt(self, attempted_at: datetime) -> str:
         local = attempted_at.astimezone(IST)

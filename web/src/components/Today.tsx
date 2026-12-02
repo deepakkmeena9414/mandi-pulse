@@ -331,10 +331,10 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           {entries.map((quote) => {
             const market = localMarketById.get(quote.marketId)!
             const otherLot = reason === 'otherLots'
-            const note = otherLot ? [quote.variety, quote.grade === 'Grade A' ? t.gradeA : quote.grade].join(' · ')
+            const note = otherLot ? displayLot(quote).join(' · ')
               : reason === 'outsideCropCoverage' ? t.cropCoverageReason : reason === 'distanceUnknown' ? t.enterDistance : t.unrankedCosts
             const content = <>
-              <div className="market-name"><strong>{market.names[language]}</strong><p className="meta">{note}</p></div>
+              <div className="market-name"><strong>{market.names[language]}</strong><p className="meta"><SeparatedText text={note} /></p></div>
               <div className="market-amount">
                 <strong className="amount">{format.rupees(quote.modal)}<small>{t.unitQ}</small></strong>
                 <span className="meta">{t.modal}</span>
@@ -386,7 +386,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   function detailSheet() {
     if (!detailId) return null
     if (!detailMarket || !detailQuote) return <DetailSheet key={detailId} title={t.noQuotes} onClose={() => window.location.replace(returnRoute)} t={t}>
-        <p>{detailMarket?.names[language]}{detailMarket && lotName && <Sep />}{lotName}</p>
+        <p>{detailMarket?.names[language]}{detailMarket && lotName && <Sep />}<SeparatedText text={lotName} /></p>
     </DetailSheet>
     const manual = detailOverride?.oneWayKm
     const example = exampleDistanceIds.has(detailId)
