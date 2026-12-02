@@ -357,6 +357,16 @@ class PublishTests(unittest.TestCase):
                       if row["id"] == market["id"])
         self.assertEqual({field: public[field] for field in override}, override)
 
+    def test_explicit_unknown_indore_fee_does_not_inherit_confirmed_state_zero(self):
+        config = read_json(ROOT / "config/coverage.json")
+        market = Coverage(ROOT).markets[self.INDORE]
+        override = dict.fromkeys(("feePct", "feeSource", "feeAsOf"))
+        config["markets"].append({field: market[field] for field in ("id", "sourceTuple", "names")} | override)
+        self.write_coverage(config)
+        with patch("pipeline.__main__.ROOT", self.root):
+            release = self.site / self.publish()["basePath"]
+        self.assertEqual({field: self.indore_market(release)[field] for field in override}, override)
+
     def indore_soybean_report(self, release):
         reports = read_json(release / publish.REPORT_SHARD)["reports"]
         return next(row for row in reports

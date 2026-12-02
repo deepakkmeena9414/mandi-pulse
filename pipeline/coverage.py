@@ -181,9 +181,10 @@ class Coverage:
             if state_id in self.states:
                 if source in self.markets:
                     raise ValueError("Duplicate market source tuple")
-                fee = _fee(market)
-                if fee == UNKNOWN_FEE and market.get("channel") in (None, "wholesale"):
+                if market.get("channel") in (None, "wholesale") and not any(field in market for field in FEE_FIELDS):
                     fee = state_fees[state_id]
+                else:
+                    fee = _fee(market)
                 market.update(fee)
                 self.markets[source] = market
         self.market_crop_overrides: dict[str, tuple[set[str], set[str]]] = {}

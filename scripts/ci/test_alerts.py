@@ -6,14 +6,21 @@ import socket
 import unittest
 from datetime import datetime, timedelta
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
 from scripts.ci import alerts
 
 SCHEDULE = ["07:15", "17:15"]
 REPO = "example/mandi-pulse"
-PAGES_MANIFEST = {"schemaVersion": 1, "arrivalDate": "2026-12-02", "fetchedAt": "2026-12-02T02:01:00Z"}
+TIMESTAMPS_ONLY = {"schemaVersion": 1, "arrivalDate": "2026-12-02", "fetchedAt": "2026-12-02T02:01:00Z"}
+RELEASE_ID = "a" * 64
+BASE_PATH = f"data/v1/r/{RELEASE_ID}/"
+PAGES_MANIFEST = {**TIMESTAMPS_ONLY, "releaseId": RELEASE_ID, "configRevision": "b" * 64,
+                  "sourceUpdatedAt": None, "basePath": BASE_PATH, "cataloguePath": BASE_PATH + "catalogue.json"}
+PAGES_CATALOGUE = {"schemaVersion": 1, "releaseId": RELEASE_ID, "configRevision": "b" * 64,
+                   "states": [], "crops": [], "districts": [], "vehicles": [],
+                   "rulesPath": "rules.json", "boundaryPath": "boundaries.geojson"}
 
 
 def setUpModule():
@@ -67,9 +74,19 @@ class FreshnessTests(unittest.TestCase):
 
     def test_future_invalid_schema_or_inconsistent_date_is_rejected(self):
         for metadata in ({"fetchedAt": "2026-12-02T06:00:00Z"}, {"arrivalDate": "2026-12-03"},
-                         {"schemaVersion": 2}, {"fetchedAt": "2026-12-02"}):
+                         {"schemaVersion": 2}, {"schemaVersion": True}, {"fetchedAt": "2026-12-02"},
+                         {"sourceUpdatedAt": "2026-12-02T02:00:00+00:00"}, {"configRevision": ""},
+                         {"releaseId": "../release", "basePath": "data/v1/r/../release/",
+                          "cataloguePath": "data/v1/r/../release/catalogue.json"},
+                         {"basePath": "data/v1/r/other/"}, {"cataloguePath": BASE_PATH + "../catalogue.json"}):
             with self.subTest(metadata=metadata), self.assertRaises(ValueError):
                 alerts.assess_freshness({**PAGES_MANIFEST, **metadata}, ist("2026-12-02T11:15:00"), SCHEDULE)
+
+    def test_manifest_requires_every_v1_field_even_nullable_source_timestamp(self):
+        for field in PAGES_MANIFEST:
+            manifest = {key: value for key, value in PAGES_MANIFEST.items() if key != field}
+            with self.subTest(field=field), self.assertRaises((ValueError, KeyError)):
+                alerts.assess_freshness(manifest, ist("2026-12-02T13:00:00"), SCHEDULE)
 
 
 class GitHubTests(unittest.TestCase):
@@ -121,29 +138,43 @@ class GitHubTests(unittest.TestCase):
 
     def test_watchdog_fetches_pages_without_auth_and_runner_status_falls_back(self):
         self.http.side_effect = [
-            response(PAGES_MANIFEST), http_error(403),
+            response(PAGES_MANIFEST), response(PAGES_CATALOGUE), http_error(403),
             response({"workflow_runs": [{"id": 25, "status": "queued", "conclusion": None}]}),
             response([issue("data-stale")]), response({}),
         ]
         with patch("scripts.ci.alerts.utc_now", return_value=ist("2026-12-02T22:00:00")):
             alerts.watchdog(self.github)
-        public, runner_api, public_run, *_ = self.requests()
+        public, catalogue, runner_api, public_run, *_ = self.requests()
         self.assertTrue(public.full_url.startswith(alerts.LATEST_URL + "?watchdog="))
         self.assertEqual(public.get_header("Cache-control"), "no-cache")
         self.assertIsNone(public.get_header("Authorization"))
+        self.assertEqual(catalogue.full_url, f"https://deepakkmeena9414.github.io/mandi-pulse/{BASE_PATH}catalogue.json")
+        self.assertIsNone(catalogue.get_header("Authorization"))
         self.assertIsNone(public_run.get_header("Authorization"))
         self.assertEqual(runner_api.get_header("Authorization"), "Bearer fixture-token")
         body = self.writes()[0][2]["body"]
         for fact in ("2026-12-02T17:15", "2026-12-02T07:31", "14.5 hours", "is queued", "Wake the Mac"):
             self.assertIn(fact, body)
 
-    def test_watchdog_recovers_only_after_a_fresh_manifest(self):
-        self.http.side_effect = [http_error(503), response(PAGES_MANIFEST), response([issue("data-stale")]),
-                                 response([]), response({}), response({})]
+    def test_watchdog_recovers_only_after_valid_manifest_and_catalogue(self):
+        active = issue("data-stale")
         with patch("scripts.ci.alerts.utc_now", return_value=ist("2026-12-02T13:00:00")):
-            with self.assertRaises(HTTPError):
-                alerts.watchdog(self.github)
-            self.assertEqual(self.writes(), [])
+            for pages, error in (
+                ([http_error(503)], HTTPError),
+                ([response(TIMESTAMPS_ONLY)], ValueError),
+                ([response(PAGES_MANIFEST), http_error(404)], HTTPError),
+                ([response(PAGES_MANIFEST), io.BytesIO(b"<html>Pages error</html>")], ValueError),
+                ([response(PAGES_MANIFEST), response({**PAGES_CATALOGUE, "releaseId": "other"})], ValueError),
+            ):
+                with self.subTest(error=error, pages=len(pages)):
+                    self.http.reset_mock()
+                    self.http.side_effect = [*pages, response([active])]
+                    with self.assertRaises(error):
+                        alerts.watchdog(self.github)
+                    self.assertEqual(len(self.requests()), len(pages))
+                    self.assertEqual(self.writes(), [])
+            self.http.side_effect = [response(PAGES_MANIFEST), response(PAGES_CATALOGUE),
+                                     response([active]), response([]), response({}), response({})]
             alerts.watchdog(self.github)
         self.assertIn("serving a fresh live capture", self.writes()[0][2]["body"])
         self.assertEqual(self.writes()[1][2]["state"], "closed")
@@ -152,7 +183,7 @@ class GitHubTests(unittest.TestCase):
         runs = {"workflow_runs": [self.run_record(12, "failure", attempt=2), self.run_record(11, "success")]}
         jobs = {"jobs": [{"steps": [{"name": alerts.LIVE_STEP, "conclusion": "success"},
                                    {"name": "Report the collection result", "conclusion": "failure"}]}]}
-        self.http.side_effect = [response(runs), response(jobs), response([issue("capture-failed")]), response({})]
+        self.http.side_effect = [response(runs), response(jobs), response([self.capture_issue(12, 2)]), response({})]
         alerts.capture_result(self.github, runs["workflow_runs"][0])
         self.assertTrue(self.requests()[1].full_url.split("?")[0].endswith("/12/attempts/2/jobs"))
         body = self.writes()[0][2]["body"]
@@ -166,24 +197,88 @@ class GitHubTests(unittest.TestCase):
         rerun = self.run_record(11, "success", attempt=2, updated="2026-12-02T12:30:00Z")
         replay_run = self.run_record(13, "success", updated="2026-12-02T12:45:00Z")
         runs = {"workflow_runs": [replay_run, failed, rerun]}
-        replay = {"jobs": [{"steps": [{"name": alerts.LIVE_STEP, "conclusion": "skipped"}]}]}
+        replay = self.archive_jobs()
         live = {"jobs": [{"steps": [{"name": alerts.LIVE_STEP, "conclusion": "success"}]}]}
         self.http.side_effect = [response(runs), response(replay), response(live),
-                                 response([issue("capture-failed")]), response([]), response({}), response({})]
+                                 response([self.capture_issue(12)]), response([]), response({}), response({})]
         alerts.capture_result(self.github, failed)
         self.assertIn("/runs/11/attempts/2", self.writes()[0][2]["body"])
         self.assertEqual(self.writes()[1][2]["state"], "closed")
 
+    def test_archive_success_preserves_failure_during_queued_or_running_rerun(self):
+        failed = self.run_record(12, "failure")
+        older_live = self.run_record(11, "success")
+        archive = self.run_record(13, "success")
+        for status in ("queued", "in_progress"):
+            with self.subTest(status=status):
+                rerun = self.run_record(12, None, attempt=2, status=status)
+                self.http.reset_mock()
+                self.http.side_effect = [
+                    response({"workflow_runs": [archive, rerun, older_live]}), response(failed),
+                    response(self.archive_jobs()), response({"jobs": []}),
+                    response([self.capture_issue(12)]), response({}),
+                ]
+                alerts.capture_result(self.github, archive)
+                listing, previous, _, failed_jobs, *_ = self.requests()
+                self.assertNotIn("status", parse_qs(urlsplit(listing.full_url).query))
+                self.assertTrue(previous.full_url.endswith("/runs/12/attempts/1"))
+                self.assertTrue(urlsplit(failed_jobs.full_url).path.endswith("/runs/12/attempts/1/jobs"))
+                self.assertEqual(len(self.writes()), 1)
+                self.assertIn("finished with `failure`", self.writes()[0][2]["body"])
+
+    def test_unavailable_previous_rerun_attempt_leaves_issue_unchanged(self):
+        archive = self.run_record(13, "success")
+        runs = [archive, self.run_record(12, None, attempt=2, status="queued"), self.run_record(11, "success")]
+        self.http.side_effect = [response({"workflow_runs": runs}), http_error(404)]
+        with self.assertRaises(HTTPError):
+            alerts.capture_result(self.github, archive)
+        self.assertEqual(self.writes(), [])
+
+    def test_delayed_live_success_cannot_close_newer_failure_missing_from_listing(self):
+        older_live = self.run_record(11, "success")
+        self.http.side_effect = [
+            response({"workflow_runs": [older_live]}),
+            response({"jobs": [{"steps": [{"name": alerts.LIVE_STEP, "conclusion": "success"}]}]}),
+            response([self.capture_issue(12)]), response(self.run_record(12, "failure")),
+        ]
+        alerts.capture_result(self.github, older_live)
+        self.assertTrue(self.requests()[-1].full_url.endswith("/runs/12/attempts/1"))
+        self.assertEqual(self.writes(), [])
+
+    def test_delayed_failure_cannot_replace_newer_failure_missing_from_listing(self):
+        older_failure = self.run_record(11, "failure")
+        self.http.side_effect = [
+            response({"workflow_runs": [older_failure]}), response({"jobs": []}),
+            response([self.capture_issue(12)]), response(self.run_record(12, "failure")),
+        ]
+        alerts.capture_result(self.github, older_failure)
+        self.assertEqual(self.writes(), [])
+
+    def test_success_without_capture_mode_metadata_leaves_issue_unchanged(self):
+        success = self.run_record(13, "success")
+        self.http.side_effect = [response({"workflow_runs": [success]}), response({"jobs": []})]
+        with self.assertRaises(ValueError):
+            alerts.capture_result(self.github, success)
+        self.assertEqual(self.writes(), [])
+
     def test_startup_failure_without_jobs_still_alerts(self):
         failed = self.run_record(15, "startup_failure")
         self.http.side_effect = [response({"workflow_runs": []}),
-                                 http_error(404), response([issue("capture-failed")]), response({})]
+                                 http_error(404), response([self.capture_issue(15)]), response({})]
         alerts.capture_result(self.github, failed)
         self.assertIn("Unavailable in job metadata", self.writes()[0][2]["body"])
 
+    def capture_issue(self, run_id, attempt=1):
+        return issue("capture-failed", f"[Capture run]({self.github.web}/actions/runs/{run_id}/attempts/{attempt})")
+
     @staticmethod
-    def run_record(number, conclusion, attempt=1, updated=None):
-        return {"id": number, "run_attempt": attempt, "conclusion": conclusion,
+    def archive_jobs():
+        return {"jobs": [{"steps": [{"name": alerts.LIVE_STEP, "conclusion": "skipped"},
+                                   {"name": alerts.ARCHIVE_STEP, "conclusion": "success"}]}]}
+
+    @staticmethod
+    def run_record(number, conclusion, attempt=1, updated=None, status="completed"):
+        return {"id": number, "run_attempt": attempt, "conclusion": conclusion, "status": status,
                 "updated_at": updated or f"2026-12-02T12:{number:02d}:00Z",
                 "head_repository": {"full_name": REPO}}
 

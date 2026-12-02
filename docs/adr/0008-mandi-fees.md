@@ -14,4 +14,4 @@ The trip comparison models the statutory market fee and any development levy ded
 
 ## Data contract
 
-State defaults in [coverage.json](../../config/coverage.json) flow into the existing `feePct`, `feeSource` and `feeAsOf` fields of registered wholesale market shards. An explicit market fee record takes precedence, and unreviewed source-only markets retain an unknown fee. Numeric fees require a dated source. A publish or archive recovery applies the new config to the public bundle. The app already gives farmer-entered overrides precedence.
+Registered wholesale markets inherit state defaults when all three fee fields are absent. Supplying any of `feePct`, `feeSource` or `feeAsOf` defines a market override. An explicit null percentage remains unknown and uses the app's labelled example. Unreviewed source-only markets retain an unknown fee. Numeric fees require a dated source. A publish or archive recovery applies the new config to the public bundle. The app already gives farmer-entered overrides precedence. [Coverage configuration](../../config/coverage.json)

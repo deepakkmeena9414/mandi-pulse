@@ -224,9 +224,6 @@
       "channel": null,
       "gate": null,
       "verifiedOn": null,
-      "feePct": null,
-      "feeSource": null,
-      "feeAsOf": null,
       "reason": "field_verification_pending"
     },
     {
@@ -245,9 +242,6 @@
       "channel": null,
       "gate": null,
       "verifiedOn": null,
-      "feePct": null,
-      "feeSource": null,
-      "feeAsOf": null,
       "reason": "field_verification_pending"
     },
     {
@@ -266,9 +260,6 @@
       "channel": null,
       "gate": null,
       "verifiedOn": null,
-      "feePct": null,
-      "feeSource": null,
-      "feeAsOf": null,
       "reason": "field_verification_pending"
     }
   ],

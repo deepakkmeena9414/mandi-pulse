@@ -3,13 +3,15 @@
 import argparse
 import json
 import os
+import re
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin
 from urllib.request import Request, urlopen
 
 from pipeline.codec import IST, ROOT, parse_iso_date, parse_timestamp, read_json, utc_now
@@ -18,6 +20,7 @@ LATEST_URL = "https://deepakkmeena9414.github.io/mandi-pulse/data/v1/latest.json
 CAPTURE_RUNS = "/actions/workflows/capture.yml/runs"
 FAILED = {"failure", "timed_out", "startup_failure"}
 LIVE_STEP = "Collect, screen, archive and publish"
+ARCHIVE_STEP = "Rebuild the public bundle from the archived receipt"
 GRACE = timedelta(hours=4)
 BOT = "github-actions[bot]"
 
@@ -58,8 +61,31 @@ class Freshness:
         )
 
 
+def _public_timestamp(value: str) -> datetime:
+    if not isinstance(value, str) or not value.endswith("Z"):
+        raise ValueError("Expected a public UTC timestamp")
+    return parse_timestamp(value)
+
+
 def assess_freshness(manifest: dict, checked_at: datetime, schedule: list[str]) -> Freshness:
     """Use the most recent slot whose grace period has elapsed."""
+    if not isinstance(manifest, dict) or type(manifest.get("schemaVersion")) is not int or manifest["schemaVersion"] != 1:
+        raise ValueError("Invalid public manifest schema")
+    for field in ("releaseId", "configRevision"):
+        value = manifest.get(field)
+        if not isinstance(value, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", value):
+            raise ValueError(f"Invalid public manifest {field}")
+    base = f"data/v1/r/{manifest['releaseId']}/"
+    if manifest.get("basePath") != base or manifest.get("cataloguePath") != base + "catalogue.json":
+        raise ValueError("Invalid public manifest paths")
+    if "sourceUpdatedAt" not in manifest:
+        raise ValueError("Missing public manifest sourceUpdatedAt")
+    if manifest["sourceUpdatedAt"] is not None:
+        _public_timestamp(manifest["sourceUpdatedAt"])
+    arrival = parse_iso_date(manifest["arrivalDate"])
+    fetched = _public_timestamp(manifest["fetchedAt"])
+    if fetched > checked_at or arrival > fetched.astimezone(IST).date():
+        raise ValueError("Invalid public manifest dates")
     cutoff = (checked_at - GRACE).astimezone(IST)
     slots = sorted(time.fromisoformat(slot) for slot in schedule)
     if not slots or any(slot.tzinfo is not None for slot in slots):
@@ -67,10 +93,6 @@ def assess_freshness(manifest: dict, checked_at: datetime, schedule: list[str]) 
     today = [datetime.combine(cutoff.date(), slot, IST) for slot in slots]
     previous = datetime.combine(cutoff.date() - timedelta(days=1), slots[-1], IST)
     expected = max(slot for slot in [previous, *today] if slot <= cutoff)
-    arrival = parse_iso_date(manifest["arrivalDate"])
-    fetched = parse_timestamp(manifest["fetchedAt"])
-    if manifest["schemaVersion"] != 1 or fetched > checked_at or arrival > fetched.astimezone(IST).date():
-        raise ValueError("Invalid public manifest")
     return Freshness(arrival, fetched, expected, checked_at - fetched, manifest.get("captureKind") == "seed")
 
 
@@ -102,11 +124,14 @@ class GitHub:
                 raise
             self.request("/labels", method="POST", payload={"name": label, "color": "b60205"})
 
-    def reconcile(self, label: str, title: str, *, incident: str | None, recovery: str = "") -> None:
+    def reconcile(self, label: str, title: str, *, incident: str | None, recovery: str = "",
+                  can_change: Callable[[dict], bool] | None = None) -> None:
         marker = f"<!-- mandi-pulse:{label} -->"
         issue = next((item for item in self.pages("/issues", state="open", labels=label)
                       if "pull_request" not in item and (item.get("user") or {}).get("login") == BOT
                       and (item.get("body") or "").startswith(marker)), None)
+        if issue is not None and can_change is not None and not can_change(issue):
+            return
         if incident is not None:
             body = f"{marker}\n\n{incident}"
             if issue is None:
@@ -150,6 +175,12 @@ def watchdog(github: GitHub) -> None:
     checked_at = utc_now()
     schedule = read_json(ROOT / "config/coverage.json")["scheduleIST"]
     freshness = assess_freshness(manifest, checked_at, schedule)
+    catalogue_url = urljoin(LATEST_URL, manifest["cataloguePath"].removeprefix("data/v1/"))
+    catalogue = request_json(catalogue_url)
+    if (not isinstance(catalogue, dict) or type(catalogue.get("schemaVersion")) is not int
+            or catalogue["schemaVersion"] != 1 or catalogue.get("releaseId") != manifest["releaseId"]
+            or catalogue.get("configRevision", manifest["configRevision"]) != manifest["configRevision"]):
+        raise ValueError("Invalid public catalogue identity")
     incident = None
     if freshness.stale:
         age_hours = freshness.age.total_seconds() / 3600
@@ -165,18 +196,46 @@ def watchdog(github: GitHub) -> None:
                      recovery=f"Pages is serving a fresh live capture.\n\n{freshness.facts()}")
 
 
-def capture_result(github: GitHub, event_run: dict) -> None:
-    # GitHub lists by creation time. Order by completion update so a rerun counts when it finishes.
-    recent = github.request(f"{CAPTURE_RUNS}?branch=main&status=completed&per_page=100")["workflow_runs"]
+def _capture_attempt(github: GitHub, run_id: int, attempt: int) -> dict:
+    run = github.request(f"/actions/runs/{run_id}/attempts/{attempt}")
+    if (run["id"] != run_id or run["run_attempt"] != attempt or run["status"] != "completed"
+            or not run["conclusion"] or (run.get("head_repository") or {}).get("full_name") != github.repo):
+        raise ValueError("Capture attempt outcome unavailable")
+    return run
+
+
+def _completed_captures(github: GitHub, event_run: dict) -> list[dict]:
+    # An active rerun replaces its previous result in the workflow list, even with status=completed.
+    recent = github.request(f"{CAPTURE_RUNS}?branch=main&per_page=100")["workflow_runs"]
     by_id = {run["id"]: run for run in recent}
     listed = by_id.get(event_run["id"])
-    if listed is None or listed["run_attempt"] < event_run["run_attempt"]:
+    if listed is None or listed["run_attempt"] <= event_run["run_attempt"]:
         by_id[event_run["id"]] = event_run
-    runs = sorted(by_id.values(), key=lambda run: (parse_timestamp(run["updated_at"]), run["id"]), reverse=True)
+    completed = []
+    for run in by_id.values():
+        if (run.get("head_repository") or {}).get("full_name") != github.repo:
+            continue
+        run_id, attempt = int(run["id"]), int(run["run_attempt"])
+        if run["status"] == "completed" and not run["conclusion"]:
+            raise ValueError("Capture attempt outcome unavailable")
+        while run["status"] != "completed" or run["conclusion"] not in FAILED | {"success"}:
+            attempt -= 1
+            if attempt < 1:
+                break
+            if run_id == event_run["id"] and attempt == event_run["run_attempt"]:
+                run = event_run
+            else:
+                run = _capture_attempt(github, run_id, attempt)
+        else:
+            completed.append(run)
+    # GitHub lists by creation time. Order by completion update so a rerun counts when it finishes.
+    return sorted(completed, key=lambda run: (parse_timestamp(run["updated_at"]), run["id"]), reverse=True)
+
+
+def capture_result(github: GitHub, event_run: dict) -> None:
+    runs = _completed_captures(github, event_run)
     for run in runs:
         conclusion = run["conclusion"]
-        if conclusion not in FAILED | {"success"} or (run.get("head_repository") or {}).get("full_name") != github.repo:
-            continue
         run_id, attempt = int(run["id"]), int(run["run_attempt"])
         link = f"{github.web}/actions/runs/{run_id}/attempts/{attempt}"
         jobs_path = f"/actions/runs/{run_id}/attempts/{attempt}/jobs"
@@ -187,11 +246,33 @@ def capture_result(github: GitHub, event_run: dict) -> None:
                 raise
             jobs = []
         steps = [step for job in jobs for step in job.get("steps", [])]
+
+        def can_change_issue(issue: dict) -> bool:
+            # Delayed events can outlive the workflow list's window. Check the failure named on the issue.
+            issue_link = re.escape(github.web) + r"/actions/runs/(\d+)/attempts/(\d+)"
+            match = re.search(r"(?m)^\[Capture run\]\(" + issue_link + r"\)", issue["body"])
+            if not match:
+                return False
+            failure_id, failure_attempt = map(int, match.groups())
+            if (failure_id, failure_attempt) == (run_id, attempt):
+                return conclusion in FAILED
+            failure = next((item for item in runs if (item["id"], item["run_attempt"]) ==
+                            (failure_id, failure_attempt)), None)
+            if failure is None:
+                failure = _capture_attempt(github, failure_id, failure_attempt)
+            return (failure["conclusion"] in FAILED
+                    and parse_timestamp(failure["updated_at"]) < parse_timestamp(run["updated_at"]))
+
         if conclusion == "success":
-            if not any(step["name"] == LIVE_STEP and step["conclusion"] == "success" for step in steps):
-                continue  # An archive-only recovery did not collect a new capture.
+            successful_steps = {step["name"] for step in steps if step["conclusion"] == "success"}
+            if LIVE_STEP not in successful_steps:
+                if ARCHIVE_STEP in successful_steps:
+                    continue
+                raise ValueError("Successful capture mode unavailable")
+
             github.reconcile("capture-failed", "Mandi capture failed", incident=None,
-                             recovery=f"A live capture succeeded. [Capture run]({link}).")
+                             recovery=f"A live capture succeeded. [Capture run]({link}).",
+                             can_change=can_change_issue)
         else:
             failing = sorted({step["name"] for step in steps if step["conclusion"] in FAILED})
             detail = ", ".join(failing) or "Unavailable in job metadata. Check the run for setup or timeout errors."
@@ -201,7 +282,7 @@ def capture_result(github: GitHub, event_run: dict) -> None:
                 f"[Capture run]({link}) finished with `{conclusion}`.\n\n"
                 f"- Failing step(s): {detail}\n\n"
                 "Open the run to inspect the failed step, resolve the cause, and dispatch a new capture.\n"
-            ))
+            ), can_change=can_change_issue)
         return
 
 
