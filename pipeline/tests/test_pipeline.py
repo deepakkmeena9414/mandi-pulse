@@ -476,6 +476,103 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(len(read_json(release / "quotes/mp/soybean.json")["quotes"]), 1)
         self.assertEqual(read_json(release / "quotes/mp/wheat.json")["quotes"], [])
 
+    def test_carry_forward_restores_exact_observations_and_expires_after_seven_days(self):
+        self.publish_indore(DAY, "Soyabean", "Maize")
+        # Simulate a fresh runner with only the published bundle and the next capture.
+        self.archive = self.root / "restored-without-raw"
+        second = self.publish_indore(DAY + timedelta(days=1), "Soyabean")
+        fresh = read_json(second / "quotes/mp/soybean.json")["quotes"]
+        self.assertEqual(len(fresh), 1)
+        self.assertNotIn("carriedForward", fresh[0])
+        third = self.publish_indore(DAY + timedelta(days=7), "Wheat")
+        old_soybean, = read_json(third / "quotes/mp/soybean.json")["quotes"]
+        old_maize, = read_json(third / "quotes/mp/maize.json")["quotes"]
+        self.assertEqual(old_soybean, {**fresh[0], "carriedForward": True, "arrivalDate": "2026-11-30",
+                                       "fetchedAt": "2026-11-30T12:00:00Z"})
+        self.assertEqual(old_maize["arrivalDate"], str(DAY))
+        self.assertIs(old_maize["carriedForward"], True)
+        history = read_json(third / f"history/mp/soybean/{fresh[0]['marketId']}.json")["series"][0]["days"]
+        self.assertEqual(history[-1]["modal"], None)
+        self.assertEqual(history[-7]["modal"], 1000)
+        self.assertNotIn(str(DAY), read_json(third / "health.json")["missingDates"])
+
+        expired = self.publish_indore(DAY + timedelta(days=8), "Wheat")
+        self.assertEqual(read_json(expired / "quotes/mp/maize.json")["quotes"], [])
+        local = read_json(expired / "comparison/mp-ujjain/quotes/maize.json")
+        self.assertEqual(local["lastQuoteDate"], str(DAY))
+        self.assertNotIn("maize", local["availableCropIds"])
+        self.assertIn("soybean", local["availableCropIds"])
+
+        self.archive = self.root / "restored-after-history-window"
+        older = self.publish_indore(DAY + timedelta(days=31), "Wheat")
+        self.assertEqual(read_json(older / "comparison/mp-ujjain/quotes/maize.json")["lastQuoteDate"], str(DAY))
+
+    def test_fresh_prices_win_only_for_their_exact_market_crop_variety_and_grade(self):
+        capture = read_json(fixture("punjab-markets"))
+        tanda, kalanaur = capture["records"][2:]
+        capture["records"] += [{**tanda, "grade": "Grade B"}, {**tanda, "variety": "Other"},
+                               {**tanda, "commodity": "Carrot"}]
+        capture["metadata"]["total"] = len(capture["records"])
+        path = self.root / "lots.json"
+        path.write_bytes(encode(capture))
+        run(DAY, path, self.archive, self.site)
+        tomorrow = DAY + timedelta(days=1)
+        updated = {**tanda, "arrival_date": tomorrow.strftime("%d/%m/%Y"), "modal_price": 1300}
+        path.write_bytes(encode({"metadata": {"fetched_at": f"{tomorrow}T02:00:00Z", "total": 1},
+                                 "records": [updated]}))
+        release = self.site / run(tomorrow, path, self.archive, self.site)["basePath"]
+        quotes = read_json(release / "quotes/pb/radish.json")["quotes"]
+        actual = {(q["marketId"], q["variety"], q["grade"]): (q["modal"], q.get("carriedForward")) for q in quotes}
+        self.assertEqual(actual, {
+            ("pb-tanda-urmur", "Raddish", "Grade A"): (1300, None),
+            ("pb-tanda-urmur", "Raddish", "Grade B"): (1200, True),
+            ("pb-tanda-urmur", "Other", "Grade A"): (1200, True),
+            ("pb-kalanaur", "Raddish", "Grade A"): (kalanaur["modal_price"], True),
+        })
+        carrot, = read_json(release / "quotes/pb/carrot.json")["quotes"]
+        self.assertIs(carrot["carriedForward"], True)
+        health = read_json(release / "health.json")
+        radish_health = next(row for row in health["coverage"] if row["cropId"] == "radish" and row["stateId"] == "pb")
+        self.assertEqual(radish_health["markets"], 1)
+
+    def test_thinner_same_day_attempt_keeps_the_richer_pointer_and_records_attempt(self):
+        first = self.publish_indore(DAY, "Soyabean", "Maize", fetched_hour=1)
+        second = self.publish_indore(DAY, "Maize", fetched_hour=2)
+        self.assertEqual(second, first)
+        health = read_json(self.stable / "health.json")
+        self.assertEqual((health["status"], health["reason"], health["receivedRows"]),
+                         ("ok", "same_day_thinner_capture", 1))
+        self.assertEqual(health["quality"]["raw"], 2)
+        self.assertEqual(health["lastComplete"]["fetchedAt"], f"{DAY}T01:00:00Z")
+        self.assertEqual(len(read_json(first / "quotes/mp/soybean.json")["quotes"]), 1)
+        self.archive = self.root / "restored-without-raw"
+        self.assertEqual(self.publish_indore(DAY, "Maize", fetched_hour=3), first)
+        self.assertEqual(read_json(self.stable / "health.json")["attemptedAt"], f"{DAY}T03:00:00Z")
+        recovered = self.publish_indore(DAY, "Soyabean", "Maize", "Wheat", fetched_hour=4)
+        self.assertNotEqual(recovered, first)
+        self.assertIsNone(read_json(self.stable / "health.json")["reason"])
+
+    def test_restored_thin_capture_can_recover_an_earlier_fuller_same_day_receipt(self):
+        thin = self.publish_indore(DAY, "Maize", fetched_hour=2)
+        self.archive = self.root / "restored-without-raw"
+        fuller = self.publish_indore(DAY, "Soyabean", "Maize", fetched_hour=1)
+        self.assertNotEqual(fuller, thin)
+        health = read_json(self.stable / "health.json")
+        self.assertEqual((health["receivedRows"], health["quality"]["raw"]), (1, 2))
+        self.assertEqual(health["reason"], "same_day_thinner_capture")
+        self.assertEqual(health["lastComplete"]["fetchedAt"], f"{DAY}T01:00:00Z")
+        self.assertEqual(len(read_json(fuller / "quotes/mp/soybean.json")["quotes"]), 1)
+
+    def test_defaults_select_a_rankable_local_crop_when_the_configured_crop_is_empty(self):
+        release = self.publish_indore(DAY, "Maize")
+        defaults = read_json(release / "catalogue.json")["defaults"]
+        self.assertEqual((defaults["districtId"], defaults["cropId"], defaults["rankableMandis"]),
+                         ("mp-ujjain", "maize", 1))
+        empty = read_json(release / "comparison/mp-ujjain/quotes/soybean.json")
+        self.assertEqual(empty["quotes"], [])
+        self.assertEqual(empty["availableCropIds"], ["maize"])
+        self.assertIsNone(empty["lastQuoteDate"])
+
     def test_monday_golden_recovers_ujjain_soybean_comparison(self):
         snapshots = ROOT / "data/snapshots"
         monday = date(2026, 11, 30)
@@ -485,13 +582,15 @@ class PublishTests(unittest.TestCase):
         fixture_site = ROOT / "web/fixtures/published-2026-11-30"
         before = fixture_site / read_json(fixture_site / "data/v1/latest.json")["basePath"]
 
-        def ujjain_soybean(release):
+        def ujjain_soybean(release, include_carry=False):
             markets = {m["id"]: m for m in read_json(release / "markets/mp.json")["markets"]}
             distances = {r["marketId"]: r["oneWayKm"]
                          for r in read_json(release / "routes/mp-ujjain.json")["routes"]}
             candidates = {}
             covered = set()
             for quote in read_json(release / "quotes/mp/soybean.json")["quotes"]:
+                if quote.get("carriedForward") and not include_carry:
+                    continue
                 market_id = quote["marketId"]
                 market = markets[market_id]
                 distance = distances.get(market_id)
@@ -507,6 +606,7 @@ class PublishTests(unittest.TestCase):
         after_candidates, after_covered = ujjain_soybean(after)
         self.assertEqual(after_candidates, before_candidates)
         self.assertEqual((len(before_covered), len(after_covered)), (6, 13))
+        self.assertEqual(len(ujjain_soybean(after, include_carry=True)[1]), 14)
         self.assertTrue({"Indore APMC", "Badnawar APMC", "Manawar APMC", "Gandhwani APMC"}
                         <= after_covered - before_covered)
 

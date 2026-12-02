@@ -74,6 +74,28 @@ describe('public health', () => {
     }
   })
 
+  it('distinguishes a retained complete capture and lists carried mandis on the active day', async () => {
+    vi.mocked(loadHealth).mockResolvedValue({
+      manifest, report: { ...complete, reason: 'same_day_thinner_capture', carriedForwardQuotes: 1, receivedRows: 3 },
+      retrievedAt: retrieval, saved: false,
+    })
+    vi.mocked(readCoverage).mockResolvedValue({
+      marketShard: release.markets.pb!,
+      quoteShard: { ...release.quotes[0]!, quotes: [release.quotes[0]!.quotes[0]!, {
+        ...release.quotes[0]!.quotes[1]!, carriedForward: true, arrivalDate: '2026-11-28', fetchedAt: '2026-11-28T11:00:00Z',
+      }] },
+    })
+    await open()
+    expect(host.querySelector('.health-summary')?.textContent).toContain(en.retainedCapture)
+    expect(host.querySelector('.health-summary')?.textContent).toContain(`${en.carriedQuotes} 1`)
+    const check = [...host.querySelectorAll('button')].find((button) => button.textContent === en.checkMandis)!
+    await act(async () => check.click())
+    const results = host.querySelector('[aria-live]')?.textContent
+    expect(results).toContain(`${en.staleMandis} 1Kalanaur`)
+    expect(results).toContain(`${en.missingMandis} 4`)
+    expect(results).not.toContain('Tanda Urmur')
+  })
+
   it('leads with the last capture and next run, with technical details collapsed', async () => {
     vi.mocked(loadHealth).mockResolvedValue({
       manifest: { ...manifest, captureSha256: '93b48280c17730ce99a32961dde486f7ef55dc29825a1c8b0748935c26408edf' },

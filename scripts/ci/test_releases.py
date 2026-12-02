@@ -3,7 +3,7 @@ import shutil
 import subprocess
 import unittest
 from contextlib import ExitStack
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -198,6 +198,27 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, "HTTP disabled in release tests"):
                 run(DAY, None, self.root / "archive", self.root / "site")
             transport.assert_not_called()
+
+    def test_carry_forward_survives_bundle_restore_without_prior_raw_files(self):
+        prior = self.publish_bundle(401, fetched_at="2026-11-29T16:00:00Z")
+        runner = self.root / "fresh-runner"
+        site, archive = runner / "site", runner / "archive"
+        Releases().get_bundle(site, "")
+        observations = read_json(site / prior["basePath"] / "quote-observations.json")
+        self.assertEqual(observations["releaseId"], prior["releaseId"])
+        self.assertFalse(archive.exists())
+
+        day = DAY + timedelta(days=1)
+        fixture = read_json(FIXTURES / "punjab-markets.json")
+        fixture["records"] = [{**fixture["records"][0], "arrival_date": day.strftime("%d/%m/%Y")}]
+        fixture["metadata"] = {"fetched_at": f"{day}T02:00:00Z", "total": 1}
+        replay = runner / "replay.json"
+        write_json(replay, fixture)
+        release = run(day, replay, archive, site)
+        rows = read_json(site / release["basePath"] / "quotes/pb/radish.json")["quotes"]
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(q["carriedForward"] and q["arrivalDate"] == str(DAY)
+                            and q["fetchedAt"] == prior["fetchedAt"] for q in rows))
 
     def test_history_and_failed_attempt_survive_fresh_runners(self):
         first = self.root / "first"

@@ -74,9 +74,28 @@ describe('published v1 bundle', () => {
 
   it.each([undefined, { districtId: 'elsewhere', cropId: 'radish' }, { districtId: 'hoshiarpur' }])(
     'falls back gracefully when catalogue defaults are unavailable or unsupported (%j)', (defaults) => {
-      expect(firstOpenSelection({ ...catalogue, defaults })).toEqual(legacyDefaultSelection)
+      expect(firstOpenSelection({ ...catalogue, defaults })).toEqual(selection)
     },
   )
+  it('retains the legacy default when the catalogue still supports it', () => {
+    expect(firstOpenSelection({ ...catalogue, districts: [{
+      ...catalogue.districts[0]!, id: legacyDefaultSelection.districtId,
+    }] })).toEqual(legacyDefaultSelection)
+  })
+
+  it('accepts a carried price exactly seven days old and preserves it in the offline bundle', async () => {
+    const carried = { ...quotes[0]!.quotes[0], carriedForward: true, arrivalDate: '2026-11-22', fetchedAt: '2026-11-22T04:00:00Z' }
+    files.set(quotePath, { ...quotes[0], quotes: [carried] })
+    await expect(loadBundle(selection)).resolves.toMatchObject({ release: { quotes: [{ quotes: [carried] }] } })
+    offline = true
+    await expect(loadBundle(selection)).resolves.toMatchObject({ saved: true, release: { quotes: [{ quotes: [carried] }] } })
+  })
+
+  it.each(['2026-11-21', '2026-11-29', '2026-11-30', undefined])('rejects carried price date %s', async (arrivalDate) => {
+    const carried = { ...quotes[0]!.quotes[0], carriedForward: true, arrivalDate, fetchedAt: '2026-11-22T04:00:00Z' }
+    files.set(quotePath, { ...quotes[0], quotes: [carried] })
+    await expect(loadBundle(selection)).rejects.toBeInstanceOf(InvalidBundle)
+  })
   it('loads a coherent selected bundle from the app base and revalidates the pointer', async () => {
     const { release, saved } = await loadBundle(selection)
     expect(release.quotes).toEqual([quotes[0]])

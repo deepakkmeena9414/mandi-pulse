@@ -53,6 +53,7 @@ export function Health({ currentDate, offline, language, format, t, onCatalogue 
   const reasons = reasonLabels(t)
   const overdue = report && Date.now() > Date.parse(report.nextAttemptAt) + 3_600_000
   const statusLabels = { ok: t.attemptOk, failed: t.attemptFailed, partial: t.attemptPartial, empty: t.attemptEmpty }
+  const retained = report?.reason === 'same_day_thinner_capture'
   const fresh = last?.arrivalDate === currentDate
   const marketCount = snapshot && snapshot !== 'error' && snapshot.manifest?.captureSha256
     ? captureMarkets[snapshot.manifest.captureSha256] : undefined
@@ -75,6 +76,8 @@ export function Health({ currentDate, offline, language, format, t, onCatalogue 
         {last && <p>{t.healthLast}<Sep />{summaryTime(last.fetchedAt)}</p>}
         <p>{t.healthNext}<Sep />{summaryTime(report.nextAttemptAt)}</p>
         {marketCount !== undefined && <p>{fill(t.healthMarketCount, { count: format.number(marketCount) })}</p>}
+        {!!report.carriedForwardQuotes && <p>{t.carriedQuotes}<Sep />{format.number(report.carriedForwardQuotes)}</p>}
+        {retained && <p className="notice">{t.retainedCapture}</p>}
         {report.status !== 'ok' && <p className="notice">{statusLabels[report.status]}</p>}
         {overdue && <p className="notice">{t.healthOverdue}</p>}
       </section>
@@ -93,7 +96,7 @@ export function Health({ currentDate, offline, language, format, t, onCatalogue 
               <div><dt>{t.receivedRows}</dt><dd>{count(report.receivedRows)}</dd></div>
               <div><dt>{t.expectedRows}</dt><dd>{count(report.expectedRows)}</dd></div>
             </dl>
-            {report.reason && <p className="meta">{t.attemptReason}<Sep /><code lang="en">{report.reason}</code></p>}
+            {report.reason && !retained && <p className="meta">{t.attemptReason}<Sep /><code lang="en">{report.reason}</code></p>}
           </section>
           <section className="state-panel">
             <h2>{t.lastGood}</h2>
@@ -169,7 +172,7 @@ function ReleaseId({ id, t }: { id: string; t: Messages }) {
 }
 
 function MarketCoverage({ manifest, catalogue, currentDate, language, t, format, offline }: Props & { manifest: Manifest; catalogue: Catalogue }) {
-  const [marketStatus, setMarketStatus] = useState<{ reported: Names[]; missing: Names[]; coveredCount: number } | 'loading' | 'error' | null>(null)
+  const [marketStatus, setMarketStatus] = useState<{ older: Names[]; missing: Names[]; coveredCount: number } | 'loading' | 'error' | null>(null)
   const defaultSelection = firstOpenSelection(catalogue)
   const defaultState = catalogue.districts.find(({ id }) => id === defaultSelection.districtId)?.stateId
   const [stateId, setStateId] = useState(defaultState ?? catalogue.states[0]?.id ?? '')
@@ -189,10 +192,12 @@ function MarketCoverage({ manifest, catalogue, currentDate, language, t, format,
         return { marketShard, quoteShard }
       })
       const quoted = new Set(quoteShard.quotes.map(({ marketId }) => marketId))
+      const current = new Set(quoteShard.quotes.filter(({ arrivalDate }) => (arrivalDate ?? manifest.arrivalDate) >= currentDate)
+        .map(({ marketId }) => marketId))
       const covered = marketShard.markets.filter((market) => market.channel === 'wholesale' && market.cropIds.includes(selectedCrop))
-      const reported = marketShard.markets.filter(({ id }) => quoted.has(id)).map(({ names }) => names)
+      const older = marketShard.markets.filter(({ id }) => quoted.has(id) && !current.has(id)).map(({ names }) => names)
       const missing = covered.filter(({ id }) => !quoted.has(id)).map(({ names }) => names)
-      setMarketStatus({ reported, missing, coveredCount: covered.length })
+      setMarketStatus({ older, missing, coveredCount: covered.length })
     } catch {
       setMarketStatus('error')
     }
@@ -215,8 +220,8 @@ function MarketCoverage({ manifest, catalogue, currentDate, language, t, format,
     <button className="button" disabled={marketStatus === 'loading' || !selectedCrop} onClick={() => void check()}>{t.checkMandis}</button>
     <div aria-live="polite">
       {marketStatus === 'loading' ? <p>{t.loading}</p> : marketStatus === 'error' ? <p>{offline ? t.errorOfflineBody : t.error}</p> : marketStatus && <>
-        <h3>{t.staleMandis}<Sep />{format.number(manifest.arrivalDate < currentDate ? marketStatus.reported.length : 0)}</h3>
-        <p className="meta">{manifest.arrivalDate < currentDate ? nameList(marketStatus.reported) : t.none}</p>
+        <h3>{t.staleMandis}<Sep />{format.number(marketStatus.older.length)}</h3>
+        <p className="meta">{nameList(marketStatus.older)}</p>
         <h3>{t.missingMandis}{marketStatus.coveredCount > 0 && <><Sep />{format.number(marketStatus.missing.length)}</>}</h3>
         <p className="meta">{marketStatus.coveredCount > 0 ? nameList(marketStatus.missing) : t.noVerifiedMandis}</p>
       </>}

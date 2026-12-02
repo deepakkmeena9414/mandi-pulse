@@ -11,6 +11,7 @@ The token column follows the ledger order **input / cached input / output / reas
 | Test | | | | | | |
 | Review · 29 Nov, 23:10 IST | Codex fix pass for the Automate deployment review | gpt-6.2-sol | high | The release and Pages workflows share data, and retry ordering affects clients with cached manifests. | [Automate fix evidence](evidence/sessions/20261129-231017-fix-automate-deploy.md) | see ledger |
 | Review · 30 Nov, 22:40 IST | Codex CLI fix pass for PR #12 | gpt-6.2-sol | medium | Three scoped regressions with documented offline reproductions. | [Review findings](evidence/sessions/20261130-223625-review-crop-coverage.md) · [Fix and verification](evidence/sessions/20261130-224010-fix-review-coverage.md) | see ledger |
+| Build and Review · 2 Dec, 16:53 IST | Codex implementation, public archive replay, offline tests and Chromium verification | GPT-6 family | unavailable | Verify daily quote provenance, runner restoration, freshness labels and the new visitor’s comparison. | [Carry-forward evidence and screenshots](web/evidence/carry-forward/README.md) | unavailable |
 | Document | | | | | | |
 | Ship | | | | | | |
 | Automate | | | | | | |
