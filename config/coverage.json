@@ -3,6 +3,9 @@
     {
       "id": "mp",
       "sourceLabel": "Madhya Pradesh",
+      "feePct": 0,
+      "feeSource": "Fee payable by buyer per Madhya Pradesh Krishi Upaj Mandi Adhiniyam, 1972, section 19(2).",
+      "feeAsOf": "2023-10-06",
       "names": {
         "en": "Madhya Pradesh",
         "hi": "मध्य प्रदेश"
@@ -11,6 +14,9 @@
     {
       "id": "up",
       "sourceLabel": "Uttar Pradesh",
+      "feePct": 0,
+      "feeSource": "Fee and development cess payable by buyer per Uttar Pradesh Krishi Utpadan Mandi Adhiniyam, 1964, section 17(iii)(b).",
+      "feeAsOf": "2020-11-27",
       "names": {
         "en": "Uttar Pradesh",
         "hi": "उत्तर प्रदेश"
@@ -19,6 +25,9 @@
     {
       "id": "pb",
       "sourceLabel": "Punjab",
+      "feePct": null,
+      "feeSource": "Producer additional fee rate unverified. See Punjab Agricultural Produce Markets (General) Rules, 1962, rule 29(2-A).",
+      "feeAsOf": null,
       "names": {
         "en": "Punjab",
         "hi": "पंजाब"
