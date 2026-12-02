@@ -19,6 +19,8 @@ LIMIT = 1000
 MAX_PAGES = 32
 MAX_REQUESTS = 80
 MAX_BODY_BYTES = 8 * 1024 * 1024
+MAX_PAGE_ATTEMPTS = 4
+MAX_RETRY_DELAY_SECONDS = 120
 
 
 @dataclass(frozen=True)
@@ -125,7 +127,7 @@ class LivePages:
         request = Request(f"{RESOURCE}?{query}", headers={
             "User-Agent": "MandiPulse/1.0", "Accept": "application/json",
         })
-        for attempt in range(4):
+        for attempt in range(MAX_PAGE_ATTEMPTS):
             if self.requests >= MAX_REQUESTS:
                 raise CaptureError("request_budget_exceeded")
             time.sleep(max(0, self.next_request - time.monotonic()))
@@ -136,9 +138,12 @@ class LivePages:
                 with self.opener.open(request, timeout=25) as response:
                     if response.status != 200:
                         raise CaptureError("unexpected_http_status")
+                    expected_bytes = getattr(response, "length", None)
                     data = response.read(MAX_BODY_BYTES + 1)
                 if len(data) > MAX_BODY_BYTES:
                     raise CaptureError("oversized_response")
+                if expected_bytes is not None and len(data) < expected_bytes:
+                    raise HTTPException("Response ended before Content-Length")
                 body = decode(data)
                 if self.key.encode("ascii") in encode(body):
                     raise CaptureError("credential_in_response")
@@ -147,15 +152,19 @@ class LivePages:
                 status = error.code
                 retry_after = error.headers.get("Retry-After") if error.headers else None
                 error.close()
-                if status != 429 and not 500 <= status < 600:
+                if status not in (408, 429) and not 500 <= status < 600:
                     raise CaptureError("http_client_error") from None
             except (OSError, HTTPException):
                 pass
             except (ValueError, RecursionError):
                 raise CaptureError("invalid_json_response") from None
-            detail = "rate_limited" if status == 429 else "http_server_error" if status else "network_error"
+            detail = "network_error"
+            if status == 429:
+                detail = "rate_limited"
+            elif status is not None and status >= 500:
+                detail = "http_server_error"
             delay = _retry_delay(retry_after, status, attempt)
-            if attempt == 3 or delay > 120:
+            if attempt == MAX_PAGE_ATTEMPTS - 1 or delay > MAX_RETRY_DELAY_SECONDS:
                 raise CaptureError(detail) from None
             self.next_request = max(self.next_request, time.monotonic() + delay)
         raise AssertionError("Retry loop must return or raise")

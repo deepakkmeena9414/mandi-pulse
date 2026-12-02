@@ -8,6 +8,9 @@ from pathlib import Path
 from .codec import IST, digest, parse_iso_date, read_json, timestamp
 from .geography import MARKET_REVIEW_LIMIT_KM, district_neighbours, haversine_km
 
+FEE_FIELDS = ("feePct", "feeSource", "feeAsOf")
+UNKNOWN_FEE = dict.fromkeys(FEE_FIELDS)
+
 
 def _index(entries, field):
     indexed = {entry[field]: entry for entry in entries}
@@ -39,6 +42,21 @@ def _validate_point(point):
         raise ValueError("Invalid geography coordinates")
 
 
+def _fee(entry: dict) -> dict:
+    fee = {field: entry.get(field) for field in FEE_FIELDS}
+    percentage, source, as_of = (fee[field] for field in FEE_FIELDS)
+    if source is not None and not (isinstance(source, str) and source.strip()):
+        raise ValueError("Invalid fee source")
+    if as_of is not None:
+        parse_iso_date(as_of)
+    if percentage is not None and (
+        type(percentage) not in (int, float, Decimal) or not 0 <= percentage <= 100
+        or source is None or as_of is None
+    ):
+        raise ValueError("A published fee requires a valid percentage, source and date")
+    return fee
+
+
 def _geography_registry(config: dict, root: Path) -> tuple[dict, dict]:
     sources = config.get("geographyRegistry")
     if sources is None:
@@ -55,6 +73,7 @@ class Coverage:
         geo_districts, geo_markets = _geography_registry(config, root)
         self.revision = digest([config, geography, geo_districts, geo_markets])
         states = _entities(config["states"])
+        state_fees = {key: _fee(entry) for key, entry in states.items()}
         state_labels = _index(config["states"], "sourceLabel")
         crops = _entities(config["crops"])
         _index(config["crops"], "sourceLabel")
@@ -96,7 +115,6 @@ class Coverage:
             if not valid or row["confidence"] == "needs_review" and method != "district_fallback":
                 raise ValueError("Inconsistent market geography")
             markets[key] = {
-                "feePct": None, "feeSource": None, "feeAsOf": None,
                 "reason": "field_verification_pending", **markets.get(key, {}), **row,
             }
         self.geo_attribution = ({
@@ -104,7 +122,8 @@ class Coverage:
             "licence": "ODbL 1.0",
         } if geo_districts else None)
         _entities(config["vehicles"])
-        self.states = {key: state for key, state in states.items() if state.get("enabled", True)}
+        self.states = {key: {field: value for field, value in state.items() if field not in FEE_FIELDS}
+                       for key, state in states.items() if state.get("enabled", True)}
         self.states_by_label = _index(self.states.values(), "sourceLabel")
         self.crops = {}
         for key, crop in crops.items():
@@ -162,6 +181,11 @@ class Coverage:
             if state_id in self.states:
                 if source in self.markets:
                     raise ValueError("Duplicate market source tuple")
+                if market.get("channel") in (None, "wholesale") and not any(field in market for field in FEE_FIELDS):
+                    fee = state_fees[state_id]
+                else:
+                    fee = _fee(market)
+                market.update(fee)
                 self.markets[source] = market
         self.market_crop_overrides: dict[str, tuple[set[str], set[str]]] = {}
         overrides = config.get("marketCropOverrides", {})
@@ -226,7 +250,7 @@ class Coverage:
             "sourceTuple": source, "displayDistrictId": None,
             "names": {"en": source[2], "hi": source[2]},
             "channel": None, "gate": None, "verifiedOn": None,
-            "feePct": None, "feeSource": None, "feeAsOf": None,
+            **UNKNOWN_FEE,
             "reason": "market_identity_unreviewed",
         }
 

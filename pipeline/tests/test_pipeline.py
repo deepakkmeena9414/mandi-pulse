@@ -136,6 +136,45 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(capture.request_count, 3)
 
     @patch("pipeline.collect.time.sleep")
+    @patch("pipeline.collect.time.monotonic", return_value=0)
+    def test_408_and_truncated_body_retry_with_backoff(self, _monotonic, sleep):
+        pages = collect.LivePages("synthetic-key", DAY)
+        complete = encode(self.page())
+        truncated = io.BytesIO(complete[:20])
+        truncated.status = 200
+        truncated.length = len(complete)
+        response = io.BytesIO(complete)
+        response.status = 200
+        timeout = HTTPError("https://example.invalid", 408, "Request timed out", None, None)
+        with patch.object(pages.opener, "open", side_effect=[timeout, truncated, response]) as request:
+            capture = collect_pages(DAY, pages, now=lambda: FETCHED)
+        self.assertEqual(capture.request_count, 3)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [0, 2, 4])
+        self.assertEqual(len({call.args[0].full_url for call in request.call_args_list}), 1)
+
+    @patch("pipeline.collect.time.sleep")
+    @patch("pipeline.collect.time.monotonic", return_value=0)
+    def test_retry_bounds(self, _monotonic, sleep):
+        for code, retry_after, attempts, reason, delays in (
+            (503, None, 4, "http_server_error", [0, 2, 4, 8]),
+            (429, "121", 1, "rate_limited", [0]),
+            (403, None, 1, "http_client_error", [0]),
+        ):
+            with self.subTest(code=code):
+                pages = collect.LivePages("synthetic-key", DAY)
+                sleep.reset_mock()
+                headers = Message()
+                if retry_after is not None:
+                    headers["Retry-After"] = retry_after
+                errors = [HTTPError("https://example.invalid", code, "fixture", headers, None)
+                          for _ in range(attempts)]
+                with patch.object(pages.opener, "open", side_effect=errors) as request:
+                    with self.assertRaisesRegex(CaptureError, f"^{reason}$"):
+                        collect_pages(DAY, pages)
+                self.assertEqual(request.call_count, attempts)
+                self.assertEqual([call.args[0] for call in sleep.call_args_list], delays)
+
+    @patch("pipeline.collect.time.sleep")
     def test_credential_echo_is_rejected_without_exposing_key(self, _sleep):
         key = "synthetic-private-key"
         pages = collect.LivePages(key, DAY)
@@ -291,6 +330,42 @@ class PublishTests(unittest.TestCase):
     def indore_market(self, release):
         return next(row for row in read_json(release / "markets/mp.json")["markets"]
                     if tuple(row["sourceTuple"]) == self.INDORE)
+
+    def test_published_market_fees_distinguish_buyer_payable_from_unknown(self):
+        release = self.site / self.publish()["basePath"]
+        for state, percentage, as_of in (("mp", 0, "2023-10-06"), ("up", 0, "2020-11-27"), ("pb", None, None)):
+            with self.subTest(state=state):
+                markets = read_json(release / f"markets/{state}.json")["markets"]
+                covered = [market for market in markets if market["channel"] == "wholesale"]
+                self.assertTrue(covered)
+                for market in covered:
+                    self.assertEqual((market["feePct"], market["feeAsOf"]), (percentage, as_of))
+                    self.assertIn("producer additional fee" if percentage is None else "payable by buyer",
+                                  market["feeSource"].lower())
+        unknown = Coverage(ROOT).market(("Madhya Pradesh", "Indore", "Unreviewed synthetic market"), "mp")
+        self.assertIsNone(unknown["feePct"])
+
+    def test_market_fee_override_takes_precedence_over_state(self):
+        config = read_json(ROOT / "config/coverage.json")
+        market = config["markets"][0]
+        override = {"feePct": Decimal("0.5"), "feeSource": "Synthetic fixture", "feeAsOf": "2026-11-29"}
+        market.update(override)
+        self.write_coverage(config)
+        with patch("pipeline.__main__.ROOT", self.root):
+            release = self.site / self.publish()["basePath"]
+        public = next(row for row in read_json(release / "markets/pb.json")["markets"]
+                      if row["id"] == market["id"])
+        self.assertEqual({field: public[field] for field in override}, override)
+
+    def test_explicit_unknown_indore_fee_does_not_inherit_confirmed_state_zero(self):
+        config = read_json(ROOT / "config/coverage.json")
+        market = Coverage(ROOT).markets[self.INDORE]
+        override = dict.fromkeys(("feePct", "feeSource", "feeAsOf"))
+        config["markets"].append({field: market[field] for field in ("id", "sourceTuple", "names")} | override)
+        self.write_coverage(config)
+        with patch("pipeline.__main__.ROOT", self.root):
+            release = self.site / self.publish()["basePath"]
+        self.assertEqual({field: self.indore_market(release)[field] for field in override}, override)
 
     def indore_soybean_report(self, release):
         reports = read_json(release / publish.REPORT_SHARD)["reports"]
