@@ -1,0 +1,24 @@
+.onboarding { max-width: 35rem; margin-inline: auto; }
+.step-header { display: grid; gap: 8px; }
+.step-track { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.step-track span { height: 4px; background: var(--divider); border-radius: 999px; }
+.step-track span[data-complete="true"] { background: var(--ink); }
+.tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tile {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  min-height: 112px;
+  padding: 16px 8px;
+  font-weight: 600;
+  transition: background-color 220ms ease, box-shadow 220ms ease;
+}
+.tile[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); border-color: var(--ink); }
+.search-row { display: flex; gap: 8px; align-items: start; }
+.search-box { position: relative; flex: 1; min-width: 0; }
+.search-box svg { position: absolute; left: 12px; top: 15px; color: var(--secondary); pointer-events: none; }
+.search-box input { padding-inline-start: 40px; }
+.search-box input::-webkit-search-cancel-button { display: none; }
+.location-panel { display: grid; gap: 8px; }
+.district-choice { justify-content: start; font-size: 1rem; }

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { release } from '../../fixtures/nov-29'
-import { districtMarkets, lotOptions, resolveDistrict, todayInIst } from './market-data'
+import { districtMarkets, lotOptions, todayInIst } from './market-data'
+import { resolveDistrict } from './resolve-district'
 
 describe('bundled v1 data', () => {
   it('uses the Kolkata calendar boundary independently of the local time zone', () => {

@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { CalendarDays, Check, Clock3, Info, Leaf, MapPin, Scale, Store, Truck } from 'lucide-react'
 import type { Catalogue, District, ReleaseBundle, Market, Quote, Route } from '../lib/contracts'
@@ -18,10 +18,10 @@ import { CountUp } from './CountUp'
 import { Sep, SeparatedText } from './Sep'
 import { DetailSheet } from './DetailSheet'
 import { LazyPanel, PanelBoundary } from './LazyPanel'
-import { Receipt } from './Receipt'
 import type { AlertPreview } from './Alerts'
 import type { MapMarket } from './MarketMap'
 
+const Receipt = lazy(() => import('./Receipt').then(({ Receipt }) => ({ default: Receipt })))
 const TripEditor = lazy(() => import('./TripEditor').then(({ TripEditor }) => ({ default: TripEditor })))
 const MandiDetail = lazy(() => import('./MandiDetail').then(({ MandiDetail }) => ({ default: MandiDetail })))
 
@@ -95,10 +95,14 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const selectedKey = lot ? lotKey(lot) : ''
   const cropName = crop.names[language]
   const displayLot = (selection: typeof options[number]) => lotDisplayParts(crop, selection, language, t.gradeA)
-  const [, ...lotQualifiers] = lot ? displayLot(lot) : [cropName]
-  const lotName = [cropName, ...lotQualifiers].join(' · ')
-  const lotLabel = <>{cropName}{lotQualifiers.map((label) =>
-    <Fragment key={label}><Sep /><span className="lot-qualifier">{label}</span></Fragment>)}</>
+  const [, variety, grade] = lot ? displayLot(lot) : [cropName, '', '']
+  const lotName = [cropName, variety, grade].filter(Boolean).join(' · ')
+  const lotLabel = <>{cropName}{variety && <><Sep /><span className="lot-qualifier"><SeparatedText text={variety} /></span></>}
+    {grade && <><Sep /><span className="lot-qualifier"><SeparatedText text={grade} /></span></>}</>
+  const pickerLotLabel = (selection: typeof options[number]) => {
+    const [name, variety, grade] = displayLot(selection)
+    return [name, [variety, grade].filter(Boolean).join(' / ')].filter(Boolean).join(' · ').replace(/\s*·\s*/g, ' · ')
+  }
   const lotConfirmed = savedLot?.confirmed === true
   const illustrative = release.manifest.releaseId === pilotExample.fixtureReleaseId
     && pilotDistrict && Boolean(lot && sameLot(lot, pilotExample.lot))
@@ -275,8 +279,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             const selection = options.find((option) => lotKey(option) === target.value)
             if (selection) saveLot({ ...selection, cropId: crop.id, districtId: district.id, confirmed: false })
           }}>
-            {!matching.length && <option value={selectedKey} disabled>{displayLot(lot).join(' · ')}</option>}
-            {options.map((option) => <option key={lotKey(option)} value={lotKey(option)}>{displayLot(option).join(' · ')}</option>)}
+            {!matching.length && <option value={selectedKey} disabled>{pickerLotLabel(lot)}</option>}
+            {options.map((option) => <option key={lotKey(option)} value={lotKey(option)}>{pickerLotLabel(option)}</option>)}
           </select>
         </label>}
       </div>
@@ -331,7 +335,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           {entries.map((quote) => {
             const market = localMarketById.get(quote.marketId)!
             const otherLot = reason === 'otherLots'
-            const note = otherLot ? displayLot(quote).join(' · ')
+            const note = otherLot ? displayLot(quote).filter(Boolean).join(' · ')
               : reason === 'outsideCropCoverage' ? t.cropCoverageReason : reason === 'distanceUnknown' ? t.enterDistance : t.unrankedCosts
             const content = <>
               <div className="market-name"><strong>{market.names[language]}</strong><p className="meta"><SeparatedText text={note} /></p></div>
@@ -487,10 +491,10 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             </a>
           </div>
         </section>
-        {leading && leadingMarket && leadingQuote && <Receipt estimate={leading} market={leadingMarket.names[language]} modal={leadingQuote.modal}
+        {leading && leadingMarket && leadingQuote && <Suspense fallback={null}><Receipt estimate={leading} market={leadingMarket.names[language]} modal={leadingQuote.modal}
           baseline={baseline?.names[language]} baselineEstimate={baselineEstimate} winner={Boolean(best)} vehicle={vehicle?.names[language]}
           exampleFee={leadingMarket.feePct === null && overrides[leadingMarket.id]?.feePct === undefined}
-          threshold={threshold} {...{ load, format, t }} />}
+          threshold={threshold} {...{ load, format, t }} /></Suspense>}
         {markets.length > 0 && <section className="trip-row">
           <span className="trip-icon"><Truck size={24} aria-hidden="true" /></span>
           <div><h2>{vehicle && <>{vehicle.names[language]}<Sep /></>}{load}</h2>

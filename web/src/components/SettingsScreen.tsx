@@ -1,3 +1,4 @@
+import './SettingsScreen.css'
 import { useEffect, useRef } from 'react'
 import type { Settings } from '../lib/settings'
 import type { Messages } from '../i18n/en'

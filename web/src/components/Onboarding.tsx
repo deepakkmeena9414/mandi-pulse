@@ -1,8 +1,9 @@
+import './Onboarding.css'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { LocateFixed, MapPin, Search } from 'lucide-react'
 import type { ReleaseBundle } from '../lib/contracts'
 import type { Settings } from '../lib/settings'
-import { resolveDistrict } from '../lib/market-data'
+import { resolveDistrict } from '../lib/resolve-district'
 import { SeparatedText } from './Sep'
 import { LanguageGrid } from './LanguageGrid'
 import { PanelBoundary } from './LazyPanel'
@@ -58,7 +59,7 @@ export function Onboarding({ release, settings, update, t, preferred, initialSte
   const matches = (values: string[]) => values.some((value) =>
     value.normalize().toLocaleLowerCase().includes(query))
   const filteredCrops = crops.filter(({ names, sourceLabel }) => matches([...Object.values(names), sourceLabel]))
-  const filteredDistricts = availableDistricts.filter(({ names }) => matches(Object.values(names)))
+  const filteredDistricts = availableDistricts.filter(({ names, searchAliases = [] }) => matches([...Object.values(names), ...searchAliases]))
     .sort((a, b) => Number(b.id === preferred?.districtId) - Number(a.id === preferred?.districtId))
 
   function selectDistrict(districtId: string) {

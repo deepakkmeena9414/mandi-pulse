@@ -173,7 +173,7 @@ function LocalizedApp() {
         if (!active) return
         showBundle(selection, key, result)
         if (result.saved && offline) return
-        void loadHealth().then(({ report }) => {
+        void loadHealth(result.saved ? undefined : result.release.manifest).then(({ report }) => {
           if (active) setAttemptFailed(report.status !== 'ok')
         }, () => { if (active) setAttemptFailed(false) })
       },

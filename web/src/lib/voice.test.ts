@@ -14,3 +14,13 @@ it('matches a configured Indian-language crop and optional market by whole words
   expect(matchTranscript('Buckwheat and carrots', crops, markets).crop).toBeUndefined()
   expect(matchTranscript('Wheat or radish', crops, markets).crop).toBeUndefined()
 })
+
+it('resolves the previous Hindi market name to the market with the new display name', () => {
+  const markets = release.markets.pb!.markets.map((market) => market.id === 'pb-tanda-urmur'
+    ? { ...market, names: { ...market.names, hi: 'उड़मुड़ टांडा' }, searchAliases: ['टांडा उड़मुड़'] } : market)
+  for (const name of ['टांडा उड़मुड़', 'उड़मुड़ टांडा']) {
+    expect(matchTranscript(`मूली ${name} में`, release.catalogue.crops, markets)).toMatchObject({
+      crop: { id: 'radish' }, market: { id: 'pb-tanda-urmur', names: { hi: 'उड़मुड़ टांडा' } },
+    })
+  }
+})

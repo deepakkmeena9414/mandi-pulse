@@ -212,7 +212,7 @@ export const hi: Messages = {
   alertsTab: "अलर्ट",
   alertTitle: "भाव अलर्ट",
   alertOnly: "जब फ़ायदा हो, तभी बताएँ",
-  alertOnlyHelp: "अलर्ट की पसंद इस फ़ोन पर सेव करें।",
+  alertOnlyHelp: "यह सिर्फ़ नमूना है। अभी कोई सूचना नहीं भेजी जाती।",
   alertMinimum: "एक फेरे में कम से कम कितना ज़्यादा",
   alertExample: "संदेश ऐसा दिखेगा",
   alertSetup: "अलर्ट का नमूना देखने के लिए फ़सल और ज़िला चुनें।",

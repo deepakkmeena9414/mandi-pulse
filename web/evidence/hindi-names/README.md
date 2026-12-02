@@ -24,3 +24,23 @@ The 430 × 932 Chromium 159.0.8154.6 captures use fresh mobile browser contexts 
 | Stage | Work | Model | Effort and tokens | Rationale |
 |---|---|---|---|---|
 | Build | Registry, publisher integration, PWA updates and verification | Codex, GPT-6 | Exact model variant, reasoning effort and token usage unavailable | Verify cache provenance and both saved releases, then exercise the mobile comparison and alert flows in both themes. |
+
+## Review fix verification · 2 December 2026
+
+The publisher now writes optional v1 district comparison shards under `comparison/{districtId}/`. Each shard carries market data for the selected district and its reviewed neighbours, or the exact quotes for one crop in that area. The catalogue advertises the shards with `districtComparisons`. The app can still open earlier v1 bundles and Data can still load state coverage. Hindi search aliases come from `config/geo/name-aliases.json` and are rebuilt into the name registry.
+
+Cold first-route measurements used Chromium 159.0.8154.6 at 430 × 932 with a new mobile profile for each language and HTTP cache disabled. The local server paired the production build with byte-for-byte copies of the live data responses, then repeated the test with a clean 29–30 November offline publisher replay. These totals sum foreground response bodies through network idle and font readiness. Text was served with gzip level 6 and WOFF2 used its encoded file size. Service-worker precaching was disabled for these runs.
+
+| Default Ujjain soybean route | Release ID | English bytes | Hindi bytes |
+|---|---|---:|---:|
+| Live 2 December, no matching quotes | `441d529e87bc98acb67161b8c9ecf271887a2f9d3fd52ed38146f3b7e82ea18b` | 140,796 | 149,803 |
+| Rebuilt 30 November, quotes and receipt rendered | `1e7c4483883b5264d52ecf23fd5add8ba527c399ad1f8123bbe9753a6471fb9f` | 134,220 | 143,227 |
+
+The rebuilt route downloaded 1,431 bytes of local market data and 739 bytes of local quotes. [Live release pointer](https://deepakkmeena9414.github.io/mandi-pulse/data/v1/latest.json)
+
+All 172 web tests, ESLint, TypeScript, the production build, 57 pipeline tests and seven CI tests passed. At 320 px, browser checks in both themes and languages exercised the switch description, keyboard toggle, 48 px target and offline reload of Today, its receipt and Alerts.
+
+| Stage | Work | Model | Effort and tokens | Rationale |
+|---|---|---|---|---|
+| Review | Five findings for PR #14 | gpt-6.2-sol | High. Token usage unavailable. | Review farmer-facing alerts, name compatibility and exact lot labels. |
+| Review fix | Regression fixes, district comparison shards and cold-route measurements | Codex, GPT-6 | Exact model variant, reasoning effort and token usage unavailable. | Verify old and new release formats, local and offline comparison behaviour, and the live transfer budget. |

@@ -1,3 +1,4 @@
+import './HistoryChart.css'
 import { useId } from 'react'
 import type { HistoryDay } from '../lib/contracts'
 import type { Formatters } from '../lib/format'

@@ -1,3 +1,4 @@
+import './TripEditor.css'
 import { Sep, SeparatedText } from './Sep'
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'

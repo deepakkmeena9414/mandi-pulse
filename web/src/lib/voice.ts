@@ -19,7 +19,7 @@ export function matchTranscript(text: string, crops: Catalogue['crops'], markets
     return { choice: ranked[0]?.length === ranked[1]?.length ? undefined : ranked[0]?.choice, ambiguous: ranked.length > 1 && ranked[0]?.length === ranked[1]?.length }
   }
   const crop = matches(crops, ({ names, sourceLabel }) => [...Object.values(names), sourceLabel])
-  const market = matches(markets, ({ names, sourceTuple }) => [...Object.values(names), sourceTuple[2]])
+  const market = matches(markets, ({ names, sourceTuple, searchAliases = [] }) => [...Object.values(names), sourceTuple[2], ...searchAliases])
   return crop.ambiguous ? {} : { crop: crop.choice, market: market.choice }
 }
 

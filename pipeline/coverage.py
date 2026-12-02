@@ -51,10 +51,12 @@ def _geography_registry(config: dict, root: Path) -> tuple[dict, dict]:
 def _with_hindi_name(entity: dict, names: dict | None) -> dict:
     if names is None:
         return entity.copy()
-    name = names[entity["id"]]["hi"]
+    entry = names[entity["id"]]
+    name = entry["hi"]
     if not re.search(r"[\u0900-\u097f]", name) or re.search(r"[a-z]", name, re.IGNORECASE):
         raise ValueError(f"Invalid Hindi name for {entity['id']}")
-    return {**entity, "names": {**entity["names"], "hi": name}}
+    return {**entity, "names": {**entity["names"], "hi": name},
+            **({"searchAliases": entry["searchAliases"]} if entry.get("searchAliases") else {})}
 
 
 class Coverage:

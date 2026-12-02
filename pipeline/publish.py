@@ -45,6 +45,8 @@ def _public_market(market: dict, crop_ids: list[str]) -> dict:
     fields = ("id", "sourceTuple", "displayDistrictId", "names", "channel", "gate",
               "verifiedOn", "feePct", "feeSource", "feeAsOf", "reason")
     result = {**{field: market[field] for field in fields}, "cropIds": crop_ids}
+    if market.get("searchAliases"):
+        result["searchAliases"] = market["searchAliases"]
     if "method" in market:
         result.update({
             "locationMethod": market["method"], "locationConfidence": market["confidence"],
@@ -54,10 +56,12 @@ def _public_market(market: dict, crop_ids: list[str]) -> dict:
     return result
 
 
-def _public_district(district: dict) -> dict:
+def _public_district(district: dict, market_aliases: list[str]) -> dict:
     fields = ("id", "stateId", "sourceLabel", "names", "anchor", "neighbourIds")
+    aliases = list(dict.fromkeys([*district.get("searchAliases", []), *market_aliases]))
     return {
         **{field: district[field] for field in fields},
+        **({"searchAliases": aliases} if aliases else {}),
         "anchorSource": district.get("source") if district["anchor"] is not None else None,
         "anchorAsOf": district.get("fetchedOn") if district["anchor"] is not None else None,
         "anchorReason": district.get("anchorReason"),
@@ -101,14 +105,22 @@ def _shards(active: dict[date, Receipt], receipts: dict[date, list[Receipt]],
         state_id = config.states_by_label[source[0]]["id"]
         market = config.market(source, state_id)
         markets[state_id][market["id"]] = market
+    markets_by_district = defaultdict(list)
+    for market in config.markets.values():
+        markets_by_district[market["displayDistrictId"]].append(market)
     shards = {
         "catalogue.json": {
             "states": sorted(config.states.values(), key=lambda row: row["id"]),
             "crops": sorted(config.crops.values(), key=lambda row: row["id"]),
-            "districts": [_public_district(config.districts[key]) for key in sorted(config.districts)],
+            "districts": [
+                _public_district(district, [
+                    alias for market in markets_by_district[key] for alias in market.get("searchAliases", [])
+                ])
+                for key, district in sorted(config.districts.items())
+            ],
             "vehicles": config.vehicles, "boundaryPath": "boundaries.geojson", "rulesPath": "rules.json",
             "defaults": config.defaults, "geographyAttribution": config.geo_attribution,
-            "configRevision": config.revision,
+            "configRevision": config.revision, "districtComparisons": True,
         },
         "rules.json": config.rules,
         "boundaries.geojson": {"type": "FeatureCollection", "features": []},
@@ -124,9 +136,6 @@ def _shards(active: dict[date, Receipt], receipts: dict[date, list[Receipt]],
                 for market_id, market in state_markets
             ],
         }
-    markets_by_district = defaultdict(list)
-    for market in config.markets.values():
-        markets_by_district[market["displayDistrictId"]].append(market)
     for district_id, district in config.districts.items():
         route_markets = [market for local in (district_id, *district["neighbourIds"])
                          for market in markets_by_district[local]]
@@ -138,6 +147,13 @@ def _shards(active: dict[date, Receipt], receipts: dict[date, list[Receipt]],
                 for market in sorted(route_markets, key=lambda m: m["id"])
             ],
         }
+        state_id = district["stateId"]
+        local_ids = {market["id"] for market in route_markets}
+        shards[f"comparison/{district_id}/markets.json"] = {
+            "districtId": district_id,
+            "markets": [market for market in shards[f"markets/{state_id}.json"]["markets"]
+                        if market["id"] in local_ids],
+        }
 
     coverage = []
     for state_id, crop_id in sorted(config.pairs):
@@ -148,6 +164,15 @@ def _shards(active: dict[date, Receipt], receipts: dict[date, list[Receipt]],
             "quotes": sorted(rows, key=lambda q: (q["marketId"], q["variety"], q["grade"])),
         }
         coverage.append(_coverage_row((state_id, crop_id), quotes, config))
+    for district_id, district in config.districts.items():
+        local_ids = {market["id"] for market in shards[f"comparison/{district_id}/markets.json"]["markets"]}
+        for state_id, crop_id in sorted(config.pairs):
+            if state_id == district["stateId"]:
+                shard = shards[f"quotes/{state_id}/{crop_id}.json"]
+                shards[f"comparison/{district_id}/quotes/{crop_id}.json"] = {
+                    **shard, "districtId": district_id,
+                    "quotes": [quote for quote in shard["quotes"] if quote["marketId"] in local_ids],
+                }
     days = _history_days(day)
     for (state_id, crop_id, market_id), series in history.items():
         shards[f"history/{state_id}/{crop_id}/{market_id}.json"] = {

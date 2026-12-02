@@ -51,7 +51,8 @@ def snapshot_markets(root, coverage, states, registered):
             if not all(isinstance(label, str) and label.strip() for label in source) or source in seen:
                 continue
             state = states.get(source[0])
-            if state not in crops.get(row.get("commodity"), ()):
+            commodity = row.get("commodity")
+            if not isinstance(commodity, str) or not commodity.strip() or state not in crops.get(commodity, ()):
                 continue
             try:
                 day = parse_arrival(row.get("arrival_date"))
@@ -70,6 +71,7 @@ def build(root=ROOT):
     cache = {entry["query"]: entry for path in sorted((root / "data/geo/cache").glob("*.json"))
              if (entry := read(path))}
     overrides = read(geo / "name-overrides.json")
+    aliases = read(geo / "name-aliases.json")
     with (geo / "name-transliterations.tsv").open(encoding="utf-8", newline="") as file:
         spellings = {(row["stateId"], row["english"]): row["hindi"]
                      for row in csv.DictReader(file, delimiter="\t")}
@@ -102,6 +104,13 @@ def build(root=ROOT):
                 "transliterated" if needs_review else "osm_name_hi"), "needsReview": needs_review}
     if overrides:
         raise ValueError(f"Unknown name overrides: {', '.join(overrides)}")
+    for key, entries in aliases.items():
+        if key not in names or not isinstance(entries, list) or not all(
+            isinstance(entry, str) and entry.strip() and DEVANAGARI_NAME.fullmatch(entry)
+            for entry in entries
+        ):
+            raise ValueError(f"Invalid Hindi search aliases for {key}")
+        names[key]["searchAliases"] = list(dict.fromkeys(unicodedata.normalize("NFC", entry) for entry in entries))
     return names
 
 

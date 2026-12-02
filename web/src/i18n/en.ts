@@ -210,7 +210,7 @@ export const en = {
   alertsTab: "Alerts",
   alertTitle: "Price alerts",
   alertOnly: "Notify only when it pays",
-  alertOnlyHelp: "Save your alert preference on this device.",
+  alertOnlyHelp: "This is a preview. No notifications are sent yet.",
   alertMinimum: "Minimum extra proceeds per trip",
   alertExample: "Message preview",
   alertSetup: "Choose a crop and district to preview a price alert.",

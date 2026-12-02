@@ -2,17 +2,14 @@ import { fill } from '../i18n/fill'
 import type { Catalogue, Language, Lot } from './contracts'
 
 export function lotDisplayParts(crop: Catalogue['crops'][number], lot: Lot, language: Language, gradeA: string) {
-  const parts = [crop.names[language]]
-  const seen = new Set([crop.sourceLabel, ...Object.values(crop.names)].map((label) => label.trim().toLowerCase()))
-  // The soybean variety uses a different source spelling from the commodity.
-  if (crop.id === 'soybean') seen.add('soyabeen')
-  for (const label of [lot.variety, lot.grade].flatMap((value) => value.split('·'))) {
-    const key = label.trim().toLowerCase()
-    if (!key || seen.has(key)) continue
-    parts.push(key === 'grade a' ? gradeA : label.trim())
-    seen.add(key)
-  }
-  return parts
+  const variety = lot.variety.trim()
+  const repeatsCrop = [crop.sourceLabel, ...Object.values(crop.names)]
+    .some((name) => name.toLowerCase() === variety.toLowerCase())
+  // Some soybean lots repeat a misspelling of the crop before a qualifier.
+  const qualifier = repeatsCrop ? '' : crop.id === 'soybean'
+    ? variety.replace(/^soyabeen(?:\s*·\s*|$)/i, '') : variety
+  const grade = lot.grade.trim()
+  return [crop.names[language], qualifier, grade.toLowerCase() === 'grade a' ? gradeA : grade] as const
 }
 
 export function districtCentreLabel(name: string, template: string) {
