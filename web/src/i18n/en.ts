@@ -6,6 +6,7 @@ export const en = {
   nearestBest: "Your nearest mandi pays best",
   nearestMargin: "{gain} more per trip than {market}",
   nearestTie: "Same estimated proceeds as {market}",
+  datedEstimate: 'Dated estimate',
   otherLots: "Other varieties or grades",
   outsideCropCoverage: "Outside trip coverage for this crop",
   cropCoverageReason: "No trip comparison for this crop",

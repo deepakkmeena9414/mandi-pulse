@@ -215,10 +215,82 @@ class ReleaseTests(unittest.TestCase):
         replay = runner / "replay.json"
         write_json(replay, fixture)
         release = run(day, replay, archive, site)
-        rows = read_json(site / release["basePath"] / "quotes/pb/radish.json")["quotes"]
+        shard = read_json(site / release["basePath"] / "quotes/pb/radish.json")
+        self.assertEqual(shard["quotes"], [])
+        rows = shard["carriedQuotes"]
         self.assertEqual(len(rows), 2)
         self.assertTrue(all(q["carriedForward"] and q["arrivalDate"] == str(DAY)
                             and q["fetchedAt"] == prior["fetchedAt"] for q in rows))
+
+    def test_bundle_only_historical_maize_repair_preserves_active_wheat_capture(self):
+        def replay(day, commodity, *extra_rows):
+            records = [{
+                "state": "Madhya Pradesh", "district": "Indore", "market": "Indore APMC",
+                "commodity": commodity, "variety": commodity, "grade": "FAQ", "min_price": 900,
+                "modal_price": 1000, "max_price": 1100, "arrival_date": day.strftime("%d/%m/%Y"),
+            }]
+            records.extend({**records[0], **row} for row in extra_rows)
+            path = self.root / f"{day}.json"
+            write_json(path, {
+                "records": records,
+                "metadata": {"fetched_at": f"{day}T12:00:00Z", "total": len(records),
+                             "source_updated_at": f"{day}T11:00:00Z"},
+            })
+            return path
+
+        latest_day = DAY + timedelta(days=1)
+        site, archive, prior = (self.root / name for name in ("site", "archive", "prior"))
+        wheat = replay(latest_day, "Wheat", {"modal_price": 50, "min_price": 40, "variety": "Other"})
+        active = run(latest_day, wheat, archive, site)
+        original = read_json(site / active["basePath"] / "health.json")
+        self.assertIn(str(DAY), original["missingDates"])
+        self.assertEqual((original["quality"]["raw"], original["quality"]["screened"]), (2, 1))
+        shutil.copytree(site, prior)
+        storage = Releases()
+        storage.save(archive, site, prior, "bundle-2026-11-501-1.zip")
+
+        restored, empty_archive = (self.root / name for name in ("restored", "empty-archive"))
+        storage.get_bundle(restored, "")
+        self.assertFalse(empty_archive.exists())
+        maize = replay(DAY, "Maize")
+        repaired = run(DAY, maize, empty_archive, restored)
+        self.assertNotEqual(repaired["releaseId"], active["releaseId"])
+        self.assertEqual(read_json(restored / VERSION / "latest.json"), repaired)
+        for key in ("arrivalDate", "fetchedAt", "sourceUpdatedAt", "captureSha256"):
+            self.assertEqual(repaired[key], active[key])
+        base = restored / repaired["basePath"]
+        for health in (read_json(base / "health.json"), read_json(restored / VERSION / "health.json")):
+            self.assertNotIn(str(DAY), health["missingDates"])
+            for key in ("quality", "coverage", "targetDate", "receivedRows", "attemptedAt"):
+                self.assertEqual(health[key], original[key])
+            self.assertEqual(health["qualityReleaseId"], repaired["releaseId"])
+        shard = read_json(base / "quotes/mp/maize.json")
+        self.assertEqual(shard["quotes"], [])
+        carried, = shard["carriedQuotes"]
+        self.assertEqual((carried["arrivalDate"], carried["modal"]), (str(DAY), 1000))
+        history = read_json(base / f"history/mp/maize/{carried['marketId']}.json")["series"][0]["days"]
+        self.assertEqual([(row["date"], row["modal"]) for row in history[-2:]],
+                         [(str(DAY), 1000), (str(latest_day), None)])
+        self.assertEqual(run(DAY, maize, empty_archive, restored), repaired)
+
+        # A later thin receipt on the restored runner must not block a subsequent historical correction.
+        thin = read_json(wheat)
+        thin["records"] = thin["records"][1:]
+        thin["metadata"].update(total=1, fetched_at=f"{latest_day}T15:00:00Z")
+        write_json(wheat, thin)
+        self.assertEqual(run(latest_day, wheat, empty_archive, restored), repaired)
+        correction = read_json(maize)
+        correction["metadata"]["fetched_at"] = f"{DAY}T15:00:00Z"
+        correction["records"][0]["modal_price"] = 1050
+        write_json(maize, correction)
+        corrected = run(DAY, maize, empty_archive, restored)
+        self.assertNotEqual(corrected["releaseId"], repaired["releaseId"])
+        self.assertEqual(corrected["captureSha256"], active["captureSha256"])
+        base = restored / corrected["basePath"]
+        self.assertEqual(read_json(base / "quotes/mp/maize.json")["carriedQuotes"][0]["modal"], 1050)
+        health = read_json(restored / VERSION / "health.json")
+        self.assertEqual(health["quality"], original["quality"])
+        self.assertEqual((health["reason"], health["receivedRows"]), ("same_day_thinner_capture", 1))
 
     def test_history_and_failed_attempt_survive_fresh_runners(self):
         first = self.root / "first"

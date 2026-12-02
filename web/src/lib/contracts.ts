@@ -102,6 +102,12 @@ export interface Quote extends Lot {
   flags: readonly string[]
 }
 
+interface CarriedQuote extends Quote {
+  arrivalDate: string
+  carriedForward: true
+  fetchedAt: string
+}
+
 export interface QuoteShard extends ReleaseShard {
   stateId: string
   cropId: string
@@ -109,6 +115,7 @@ export interface QuoteShard extends ReleaseShard {
   availableCropIds?: readonly string[]
   lastQuoteDate?: string | null
   quotes: readonly Quote[]
+  carriedQuotes?: readonly CarriedQuote[]
 }
 
 export interface Boundaries extends ReleaseShard {

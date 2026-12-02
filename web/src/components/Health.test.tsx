@@ -10,6 +10,7 @@ import type { HealthReport } from '../lib/contracts'
 import { loadBundle, loadCatalogue, loadHealth, readCoverage } from '../lib/published'
 import { Health } from './Health'
 import { formatters } from '../lib/format'
+import { todayInIst } from '../lib/market-data'
 
 vi.mock('../lib/published', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/published')>(),
@@ -81,7 +82,7 @@ describe('public health', () => {
     })
     vi.mocked(readCoverage).mockResolvedValue({
       marketShard: release.markets.pb!,
-      quoteShard: { ...release.quotes[0]!, quotes: [release.quotes[0]!.quotes[0]!, {
+      quoteShard: { ...release.quotes[0]!, quotes: [release.quotes[0]!.quotes[0]!], carriedQuotes: [{
         ...release.quotes[0]!.quotes[1]!, carriedForward: true, arrivalDate: '2026-11-28', fetchedAt: '2026-11-28T11:00:00Z',
       }] },
     })
@@ -94,6 +95,31 @@ describe('public health', () => {
     expect(results).toContain(`${en.staleMandis} 1Kalanaur`)
     expect(results).toContain(`${en.missingMandis} 4`)
     expect(results).not.toContain('Tanda Urmur')
+  })
+
+  it('recomputes the checked stale mandis after IST midnight without fetching again', async () => {
+    const shard = release.quotes[0]!
+    const [tanda, kalanaur] = shard.quotes
+    const carry = { carriedForward: true, arrivalDate: '2026-11-28', fetchedAt: '2026-11-28T11:00:00Z' } as const
+    vi.mocked(readCoverage).mockResolvedValue({
+      marketShard: release.markets.pb!,
+      quoteShard: { ...shard, quotes: [tanda!], carriedQuotes: [
+        { ...tanda!, grade: 'Grade B', ...carry }, { ...kalanaur!, ...carry },
+      ] },
+    })
+    await open(todayInIst(new Date('2026-11-29T18:29:00Z')))
+    const check = [...host.querySelectorAll('button')].find((button) => button.textContent === en.checkMandis)!
+    await act(async () => check.click())
+    const results = host.querySelector('[aria-live]')!
+    expect(results.textContent).toContain(`${en.staleMandis} 1Kalanaur`)
+    expect(results.textContent).not.toContain('Tanda Urmur')
+
+    await open(todayInIst(new Date('2026-11-29T18:31:00Z')))
+    expect(results.textContent).toContain(`${en.staleMandis} 2Tanda Urmur`)
+    expect(results.textContent).toContain('Kalanaur')
+    expect(results.textContent).toContain(`${en.missingMandis} 4`)
+    expect(readCoverage).toHaveBeenCalledTimes(1)
+    expect(loadHealth).toHaveBeenCalledTimes(1)
   })
 
   it('leads with the last capture and next run, with technical details collapsed', async () => {

@@ -829,7 +829,9 @@ describe('dated quote comparisons', () => {
   it.each([['en', en], ['hi', hi]] as const)('uses the actual date in the %s hero, ranking, and detail', async (language, t) => {
     await import('./components/MandiDetail')
     vi.mocked(loadBundle).mockResolvedValue({
-      saved: false, release: { ...currentRelease, quotes: [{ ...radish, quotes: radish.quotes.map((q) => ({ ...q, ...carry })) }] },
+      saved: false, release: { ...currentRelease, quotes: [{
+        ...radish, quotes: [], carriedQuotes: radish.quotes.map((q) => ({ ...q, ...carry })),
+      }] },
     })
     await openApp({ ...hoshiarpur, language, lot: freshLot })
     expect(find('h1').textContent).toBe(t.savedHeadline)
@@ -852,8 +854,10 @@ describe('dated quote comparisons', () => {
 
   it('shows today’s lot label with a current quote while a carried winner stays dated', async () => {
     vi.mocked(loadBundle).mockResolvedValue({
-      saved: false, release: { ...currentRelease, quotes: [{ ...radish, quotes: radish.quotes.map((q) =>
-        q.marketId === 'pb-kalanaur' ? { ...q, ...carry } : q) }] },
+      saved: false, release: { ...currentRelease, quotes: [{
+        ...radish, quotes: radish.quotes.filter((q) => q.marketId !== 'pb-kalanaur'),
+        carriedQuotes: [{ ...radish.quotes.find((q) => q.marketId === 'pb-kalanaur')!, ...carry }],
+      }] },
     })
     await openApp({ ...hoshiarpur, lot: freshLot })
     expect(find('h1').textContent).toBe(en.todayHeadline)
@@ -870,16 +874,47 @@ describe('dated quote comparisons', () => {
     expect(host.textContent).toContain(en.alertNoCurrentGain)
   })
 
-  it('ranks a current nearest quote without a current winner claim against carried quotes', async () => {
+  it.each([
+    ['en', en, 'light', 'Tanda Urmur', 'Kalanaur'],
+    ['hi', hi, 'dark', 'टांडा उरमुड़', 'कलानौर'],
+  ] as const)('dates the carried runner-up beside the %s hero margin', async (language, t, theme, nearest, runnerUp) => {
+    const [tanda, kalanaur] = radish.quotes
     vi.mocked(loadBundle).mockResolvedValue({
-      saved: false, release: { ...currentRelease, quotes: [{ ...radish, quotes: radish.quotes.map((q) =>
-        q.marketId === 'pb-tanda-urmur' ? q : { ...q, ...carry, min: 1000, modal: 1100, max: 1200 }) }] },
+      saved: false, release: { ...currentRelease, quotes: [{
+        ...radish, quotes: [tanda!], carriedQuotes: [{ ...kalanaur!, ...carry, min: 1000, modal: 1100, max: 1200 }],
+      }] },
     })
-    await openApp({ ...hoshiarpur, lot: freshLot })
-    expect(find('h1').textContent).toBe(en.todayHeadline)
-    expect(find('.hero h2').textContent).toBe('Tanda Urmur')
+    await openApp({ ...hoshiarpur, lot: freshLot, language, theme })
+    expect(find('h1').textContent).toBe(t.todayHeadline)
+    expect(find('.hero-source').textContent).toContain(t.freshQuotes)
+    expect(find('.hero h2').textContent).toBe(nearest)
     expect(find('.hero').getAttribute('data-winner')).toBe('false')
-    expect(find('.rank-list .market-row:nth-child(2)').textContent).toContain(en.stale)
+    const date = find('time[datetime="2026-11-30"]')
+    const margin = date.closest('.nearest-answer p')
+    expect(margin?.textContent).toContain(runnerUp)
+    expect(margin?.textContent).toContain(t.datedEstimate)
+    expect(date.textContent).toBe(formatters(language).shortDate(carry.arrivalDate))
+    expect(find('.rank-list .market-row:nth-child(2)').textContent).toContain(t.stale)
+  })
+
+  it('defaults to two farmer-routed Grade B mandis over one published Grade A route', async () => {
+    const [tanda, kalanaur, dasuya] = radish.quotes
+    const routeShard = release.routes.hoshiarpur!
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false, release: {
+        ...currentRelease, manifest: { ...currentRelease.manifest, releaseId: 'synthetic-distances' },
+        quotes: [{ ...radish, quotes: [tanda!, { ...kalanaur!, grade: 'Grade B' }, { ...dasuya!, grade: 'Grade B' }] }],
+        routes: { hoshiarpur: { ...routeShard, routes: routeShard.routes.map((route) =>
+          route.marketId === tanda!.marketId ? route : { ...route, oneWayKm: null, method: 'unknown' }) } },
+      },
+    })
+    await openApp({ ...hoshiarpur, lot: null, trip: {
+      ...loadSettings().trip,
+      overridesByDistrict: { hoshiarpur: { 'pb-kalanaur': { oneWayKm: 0 }, 'pb-dasuya': { oneWayKm: 25 } } },
+    } })
+    expect(find('.hero-lot b').textContent).toContain('Grade B')
+    expect([...host.querySelectorAll('ol.rank-list .market-name h3')].map((node) => node.textContent))
+      .toEqual(['Kalanaur', 'Dasuya'])
   })
 
   it('shows the last observed date and opens a nearby crop in one tap', async () => {

@@ -161,6 +161,7 @@ def _shards(day: date, observations: dict[date, Observations], older_dates: dict
     for state_id, crop_id in sorted(config.pairs):
         pair = state_id, crop_id
         rows = []
+        carried_rows = []
         for (market_id, _, _), quote in sorted(latest[pair].items()):
             quote_day = quote.arrival_date
             previous_date = latest_market_dates[pair].get(market_id, date.min)
@@ -171,10 +172,13 @@ def _shards(day: date, observations: dict[date, Observations], older_dates: dict
             if quote_day < day:
                 row.update(arrivalDate=quote_day.isoformat(), carriedForward=True,
                            fetchedAt=observations[quote_day].fetched_at)
-                carried += 1
-            rows.append(row)
+                carried_rows.append(row)
+            else:
+                rows.append(row)
+        carried += len(carried_rows)
         shards[f"quotes/{state_id}/{crop_id}.json"] = {
             "stateId": state_id, "cropId": crop_id, "arrivalDate": arrival, "quotes": rows,
+            **({"carriedQuotes": carried_rows} if carried_rows else {}),
         }
         coverage.append(_coverage_row(pair, current[pair], config))
     _district_availability(shards, config, latest_market_dates)
@@ -208,17 +212,19 @@ def _district_availability(shards: dict, config: Coverage, latest_market_dates: 
                 continue
             shard = shards[f"quotes/{state_id}/{crop_id}.json"]
             rows = [quote for quote in shard["quotes"] if quote["marketId"] in local_ids]
+            carried_rows = [quote for quote in shard.get("carriedQuotes", []) if quote["marketId"] in local_ids]
+            local_quotes = rows + carried_rows
             eligible = {market["id"] for market in markets if market["channel"] == "wholesale"
                         and crop_id in market["cropIds"]}
             rankable = eligible & routed_ids
             groups = defaultdict(int)
-            for quote in rows:
+            for quote in local_quotes:
                 if quote["marketId"] in rankable:
                     groups[quote["variety"], quote["grade"]] += 1
             count = max(groups.values(), default=0)
             if count:
                 counts[district_id, crop_id] = count
-            quoted = {quote["marketId"] for quote in rows if quote["marketId"] in eligible}
+            quoted = {quote["marketId"] for quote in local_quotes if quote["marketId"] in eligible}
             if quoted:
                 available.append(crop_id)
                 quoted_counts[district_id, crop_id] = len(quoted)
@@ -226,7 +232,9 @@ def _district_availability(shards: dict, config: Coverage, latest_market_dates: 
             last = max((dates[market["id"]] for market in markets
                         if market["channel"] == "wholesale" and market["id"] in dates), default=None)
             shards[f"{comparison}/quotes/{crop_id}.json"] = {
-                **shard, "districtId": district_id, "quotes": rows,
+                "stateId": state_id, "cropId": crop_id, "arrivalDate": shard["arrivalDate"],
+                "districtId": district_id, "quotes": rows,
+                **({"carriedQuotes": carried_rows} if carried_rows else {}),
                 "availableCropIds": available, "lastQuoteDate": last.isoformat() if last else None,
             }
     defaults = config.defaults.copy()
@@ -328,17 +336,21 @@ def _install_release(directory: Path, release_id: str, shards: dict) -> None:
 def publish(archive: Archive, site: Path, config: Coverage, attempted_at: datetime,
             receipt: Receipt) -> dict:
     receipts = archive.receipts(CROP_REPORT_WINDOW_DAYS)
-    day = max(receipts)
+    archived_day = max(receipts)
     stable = site / "data/v1"
     latest_path = stable / "latest.json"
     prior_manifest = _read_optional(latest_path)
     prior_health = _resolve_health(site, prior_manifest)
-    observations, older_dates = load_observations(site, prior_manifest, day, CROP_REPORT_WINDOW_DAYS)
+    prior_day = parse_iso_date(prior_manifest["arrivalDate"]) if prior_manifest else archived_day
+    day = max(archived_day, prior_day)
+    observations, older_dates = load_observations(site, prior_manifest, day, CROP_REPORT_WINDOW_DAYS, config)
     reports = _load_crop_reports(site, prior_manifest, day)
     active_day_quality = {}
     active = {}
     retained_days = set()
     for capture_day, captures in receipts.items():
+        if (day - capture_day).days >= CROP_REPORT_WINDOW_DAYS:
+            continue
         candidates = {}
         for capture in captures:
             revision = capture.screened(config)
@@ -372,29 +384,38 @@ def publish(archive: Archive, site: Path, config: Coverage, attempted_at: dateti
         attempted_at, receipt.day, "ok", "same_day_thinner_capture" if retained else None,
         attempt["total"], attempt["total"], attempt["sourceUpdatedAt"], config,
     )
-    if prior_manifest and (day.isoformat() < prior_manifest["arrivalDate"] or day in retained_days):
-        # An incomplete restore cannot roll back the current release or its quality counters.
+    if prior_manifest and (day not in observations or (receipt.day == day and day in retained_days)):
+        # Keep the pointer for a retained current-day attempt or a legacy restore without active observations.
         assert prior_health is not None
         health = _preserve_newer_attempt({**prior_health, **attempt_health}, prior_health)
         write_json(stable / "health.json", health)
         return prior_manifest
 
-    current = active[day]
     shards, coverage, carried = _shards(day, observations, older_dates, config, reports)
-    metadata = current.metadata
     days = _history_days(day)
-    provenance = {
-        "arrivalDate": metadata["arrivalDate"], "fetchedAt": metadata["fetchedAt"],
-        "sourceUpdatedAt": metadata["sourceUpdatedAt"], "configRevision": config.revision,
-        "captureSha256": metadata["recordsSha256"],
-    }
-    if "captureKind" in metadata:
-        provenance["captureKind"] = metadata["captureKind"]
-    quality = active_day_quality[digest(current.metadata)]
+    current = None if day in retained_days else active.get(day)
+    if current is None:
+        # Rebuild history beneath the restored active capture and its original quality counters.
+        assert prior_manifest is not None
+        previous_complete = read_json(site / prior_manifest["basePath"] / "health.json")
+        provenance = {field: prior_manifest[field] for field in (
+            "arrivalDate", "fetchedAt", "sourceUpdatedAt", "captureSha256", "captureKind",
+        ) if field in prior_manifest}
+        quality = previous_complete["quality"]
+    else:
+        metadata = current.metadata
+        provenance = {
+            "arrivalDate": metadata["arrivalDate"], "fetchedAt": metadata["fetchedAt"],
+            "sourceUpdatedAt": metadata["sourceUpdatedAt"], "captureSha256": metadata["recordsSha256"],
+            **({"captureKind": metadata["captureKind"]} if "captureKind" in metadata else {}),
+        }
+        quality = active_day_quality[digest(metadata)]
+    provenance["configRevision"] = config.revision
     missing_dates = sorted(set(days) - {d.isoformat() for d in observations})
+    total = observations[day].total
     complete_health = {
-        **_attempt_health(current.fetched_at, day, "ok", None, metadata["total"], metadata["total"],
-                          metadata["sourceUpdatedAt"], config),
+        **_attempt_health(parse_timestamp(provenance["fetchedAt"]), day, "ok", None, total, total,
+                          provenance["sourceUpdatedAt"], config),
         "quality": quality, "coverage": coverage, "missingDates": missing_dates,
     }
     # Hash the payload before adding its release ID so every reference can be verified consistently.

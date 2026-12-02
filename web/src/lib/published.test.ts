@@ -85,15 +85,24 @@ describe('published v1 bundle', () => {
 
   it('accepts a carried price exactly seven days old and preserves it in the offline bundle', async () => {
     const carried = { ...quotes[0]!.quotes[0], carriedForward: true, arrivalDate: '2026-11-22', fetchedAt: '2026-11-22T04:00:00Z' }
-    files.set(quotePath, { ...quotes[0], quotes: [carried] })
-    await expect(loadBundle(selection)).resolves.toMatchObject({ release: { quotes: [{ quotes: [carried] }] } })
+    const shard = { ...quotes[0], quotes: [quotes[0]!.quotes[1]], carriedQuotes: [carried] }
+    files.set(quotePath, shard)
+    await expect(loadBundle(selection)).resolves.toMatchObject({ release: { quotes: [shard] } })
     offline = true
-    await expect(loadBundle(selection)).resolves.toMatchObject({ saved: true, release: { quotes: [{ quotes: [carried] }] } })
+    await expect(loadBundle(selection)).resolves.toMatchObject({ saved: true, release: { quotes: [shard] } })
   })
 
   it.each(['2026-11-21', '2026-11-29', '2026-11-30', undefined])('rejects carried price date %s', async (arrivalDate) => {
     const carried = { ...quotes[0]!.quotes[0], carriedForward: true, arrivalDate, fetchedAt: '2026-11-22T04:00:00Z' }
+    files.set(quotePath, { ...quotes[0], quotes: [], carriedQuotes: [carried] })
+    await expect(loadBundle(selection)).rejects.toBeInstanceOf(InvalidBundle)
+  })
+
+  it('rejects a dated row in the legacy array and a lot duplicated across arrays', async () => {
+    const carried = { ...quotes[0]!.quotes[0], carriedForward: true, arrivalDate: '2026-11-22', fetchedAt: '2026-11-22T04:00:00Z' }
     files.set(quotePath, { ...quotes[0], quotes: [carried] })
+    await expect(loadBundle(selection)).rejects.toBeInstanceOf(InvalidBundle)
+    files.set(quotePath, { ...quotes[0], carriedQuotes: [carried] })
     await expect(loadBundle(selection)).rejects.toBeInstanceOf(InvalidBundle)
   })
   it('loads a coherent selected bundle from the app base and revalidates the pointer', async () => {

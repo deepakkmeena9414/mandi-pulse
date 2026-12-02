@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .archive import Receipt
 from .codec import digest, parse_iso_date, parse_timestamp, read_json
+from .coverage import Coverage
 from .screen import MarketCrop, Quote
 
 OBSERVATIONS_SHARD = "quote-observations.json"
@@ -53,7 +54,7 @@ def select_daily_capture(captures: list[Receipt], observations: dict[str, Observ
 
 
 def load_observations(
-    site: Path, manifest: dict | None, through: date, days: int,
+    site: Path, manifest: dict | None, through: date, days: int, config: Coverage,
 ) -> tuple[dict[date, Observations], dict[MarketCrop, date]]:
     if manifest is None:
         return {}, {}
@@ -68,21 +69,23 @@ def load_observations(
     original_day = parse_iso_date(manifest["arrivalDate"])
     earliest = through - timedelta(days=days - 1)
     older_dates = {(tuple(source), commodity): parse_iso_date(day)
-                   for source, commodity, day in previous.get("olderLastQuotes", [])}
+                   for source, commodity, day in previous.get("olderLastQuotes", [])
+                   if config.pair(source[0], commodity) is not None}
     result = {}
     for day_text, item in previous["days"].items():
         day = parse_iso_date(day_text)
         if day > original_day:
             raise ValueError("Quote observation is newer than its manifest")
+        covered = [row for row in item["quotes"] if config.pair(row[0][0], row[1]) is not None]
         if day < earliest:
-            for source, commodity, _, _, _ in item["quotes"]:
+            for source, commodity, _, _, _ in covered:
                 key = tuple(source), commodity
                 older_dates[key] = max(older_dates.get(key, date.min), day)
         else:
             parse_timestamp(item["fetchedAt"])
             result[day] = Observations(item["fetchedAt"], item["total"], [
                 Quote(tuple(source), commodity, variety, grade, day, tuple(prices))
-                for source, commodity, variety, grade, prices in item["quotes"]
+                for source, commodity, variety, grade, prices in covered
             ], item.get("captureKind") == "seed")
     return result, older_dates
 

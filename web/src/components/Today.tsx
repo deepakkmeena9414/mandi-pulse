@@ -5,7 +5,7 @@ import type { Catalogue, District, ReleaseBundle, Market, Quote, Route } from '.
 import { districtCentreLabel, lotDisplayParts } from '../lib/display-labels'
 import { distanceLabel } from '../lib/distance-label'
 import type { Formatters } from '../lib/format'
-import { districtMarkets, lotKey, lotOptions, sameLot } from '../lib/market-data'
+import { allQuotes, districtMarkets, lotKey, lotOptions, sameLot } from '../lib/market-data'
 import type { Settings, TripSettings } from '../lib/settings'
 import { compareTrips } from '../lib/trip'
 import type { TripEstimate } from '../lib/trip'
@@ -87,14 +87,16 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const localMarkets = stateMarkets.filter((market) => market.displayDistrictId !== null && localDistricts.has(market.displayDistrictId))
   const localIds = new Set(localMarkets.map(({ id }) => id))
   const shard = release.quotes.find(({ stateId, cropId }) => stateId === district.stateId && cropId === crop.id)
-  const quotes = shard?.quotes.filter(({ marketId }) => localIds.has(marketId)) ?? []
+  const quotes = allQuotes(shard).filter(({ marketId }) => localIds.has(marketId))
   const options = lotOptions(quotes)
   const savedLot = settings.lot?.cropId === crop.id && settings.lot.districtId === district.id ? settings.lot : null
   const pilotDistrict = district.id === pilotExample.districtId && crop.id === pilotExample.cropId
   const publishedRoutes = release.routes[district.id]?.routes ?? []
+  const overrides = trip.overridesByDistrict[district.id] ?? {}
+  const oneWayKm = (id: string, routes = publishedRoutes) =>
+    overrides[id]?.oneWayKm ?? routes.find(({ marketId }) => marketId === id)?.oneWayKm ?? null
   const coveredIds = new Set(covered.map(({ id }) => id))
-  const routedIds = new Set(publishedRoutes.filter(({ oneWayKm }) => oneWayKm !== null).map(({ marketId }) => marketId))
-  const rankableLots = lotOptions(quotes.filter(({ marketId }) => coveredIds.has(marketId) && routedIds.has(marketId)))
+  const rankableLots = lotOptions(quotes.filter(({ marketId }) => coveredIds.has(marketId) && oneWayKm(marketId) !== null))
   const pilotFixture = release.manifest.releaseId === pilotExample.fixtureReleaseId && pilotDistrict
   const lot = savedLot ?? (pilotFixture ? options.find((option) => sameLot(option, pilotExample.lot)) : undefined)
     ?? rankableLots[0] ?? options[0]
@@ -120,7 +122,6 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const rate = vehicle ? trip.rates[vehicle.id] ?? vehicle.ratePerVehicleKm ?? exampleFreightRate(vehicle.id) : null
   const exampleRate = vehicle && trip.rates[vehicle.id] === undefined && rate !== null
     && (vehicle.ratePerVehicleKm === null || vehicle.source === 'illustrative')
-  const overrides = trip.overridesByDistrict[district.id] ?? {}
   const exampleDefaults = exampleRoutes.filter(({ marketId }) => !publishedRoutes.some((route) => route.marketId === marketId))
   const routes = [...publishedRoutes, ...exampleDefaults]
   const exampleDistanceIds = new Set(exampleDefaults.map(({ marketId }) => marketId))
@@ -136,7 +137,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const lookup = new Map(matching.map((quote) => [quote.marketId, quote]))
   const candidates = markets.map((market) => ({
     mandiId: market.id,
-    oneWayKm: overrides[market.id]?.oneWayKm ?? routes.find(({ marketId }) => marketId === market.id)?.oneWayKm ?? null,
+    oneWayKm: oneWayKm(market.id, routes),
     feePct: overrides[market.id]?.feePct ?? market.feePct ?? exampleFeePct,
     modalPerQuintal: lookup.get(market.id)?.modal ?? null,
   }))
@@ -478,7 +479,9 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
                 {verified && <>{answerSubtitle && <Sep />}{fill(t.fieldChecked, { date: format.shortDate(verified.validatedOn) })}</>}</p>}
               {baselineLeads ? <div className="nearest-answer">
                 <p><strong className="amount">{format.rupees(answer.netPerQuintal)}{t.unitQ}</strong><Sep />{t.net}</p>
-                <p>{nearestMargin || t.comparisonUnavailable}</p>
+                <p>{nearestMargin || t.comparisonUnavailable}
+                  {nearestMargin && comparisonQuote?.carriedForward && <><Sep />{t.datedEstimate}<Sep />{carriedLabel(comparisonQuote)}</>}
+                </p>
                 {answerUsesExampleCosts && <small>{t.withExampleCosts}</small>}
               </div> : <div className="answer-gain amount">
                 <CountUp value={answer.gainPerTrip} format={format} />

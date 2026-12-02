@@ -485,8 +485,8 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(len(fresh), 1)
         self.assertNotIn("carriedForward", fresh[0])
         third = self.publish_indore(DAY + timedelta(days=7), "Wheat")
-        old_soybean, = read_json(third / "quotes/mp/soybean.json")["quotes"]
-        old_maize, = read_json(third / "quotes/mp/maize.json")["quotes"]
+        old_soybean, = read_json(third / "quotes/mp/soybean.json")["carriedQuotes"]
+        old_maize, = read_json(third / "quotes/mp/maize.json")["carriedQuotes"]
         self.assertEqual(old_soybean, {**fresh[0], "carriedForward": True, "arrivalDate": "2026-11-30",
                                        "fetchedAt": "2026-11-30T12:00:00Z"})
         self.assertEqual(old_maize["arrivalDate"], str(DAY))
@@ -497,7 +497,9 @@ class PublishTests(unittest.TestCase):
         self.assertNotIn(str(DAY), read_json(third / "health.json")["missingDates"])
 
         expired = self.publish_indore(DAY + timedelta(days=8), "Wheat")
-        self.assertEqual(read_json(expired / "quotes/mp/maize.json")["quotes"], [])
+        expired_maize = read_json(expired / "quotes/mp/maize.json")
+        self.assertEqual(expired_maize["quotes"], [])
+        self.assertFalse(expired_maize.get("carriedQuotes"))
         local = read_json(expired / "comparison/mp-ujjain/quotes/maize.json")
         self.assertEqual(local["lastQuoteDate"], str(DAY))
         self.assertNotIn("maize", local["availableCropIds"])
@@ -521,7 +523,8 @@ class PublishTests(unittest.TestCase):
         path.write_bytes(encode({"metadata": {"fetched_at": f"{tomorrow}T02:00:00Z", "total": 1},
                                  "records": [updated]}))
         release = self.site / run(tomorrow, path, self.archive, self.site)["basePath"]
-        quotes = read_json(release / "quotes/pb/radish.json")["quotes"]
+        shard = read_json(release / "quotes/pb/radish.json")
+        quotes = [*shard["quotes"], *shard["carriedQuotes"]]
         actual = {(q["marketId"], q["variety"], q["grade"]): (q["modal"], q.get("carriedForward")) for q in quotes}
         self.assertEqual(actual, {
             ("pb-tanda-urmur", "Raddish", "Grade A"): (1300, None),
@@ -529,11 +532,38 @@ class PublishTests(unittest.TestCase):
             ("pb-tanda-urmur", "Other", "Grade A"): (1200, True),
             ("pb-kalanaur", "Raddish", "Grade A"): (kalanaur["modal_price"], True),
         })
-        carrot, = read_json(release / "quotes/pb/carrot.json")["quotes"]
+        carrot, = read_json(release / "quotes/pb/carrot.json")["carriedQuotes"]
         self.assertIs(carrot["carriedForward"], True)
         health = read_json(release / "health.json")
         radish_health = next(row for row in health["coverage"] if row["cropId"] == "radish" and row["stateId"] == "pb")
         self.assertEqual(radish_health["markets"], 1)
+
+    def test_legacy_v1_quote_shape_only_exposes_current_hoshiarpur_prices(self):
+        older = date(2026, 11, 30)
+        self.publish_dated_punjab(older)
+        current = date(2026, 12, 2)
+        tanda = read_json(fixture("punjab-markets"))["records"][2]
+        replay = self.root / "december-2.json"
+        replay.write_bytes(encode({
+            "metadata": {"fetched_at": f"{current}T02:00:00Z", "total": 1},
+            "records": [{**tanda, "arrival_date": "02/12/2026"}],
+        }))
+        manifest = run(current, replay, self.archive, self.site)
+        release = self.site / manifest["basePath"]
+        for path in ("quotes/pb/radish.json", "comparison/pb-hoshiarpur/quotes/radish.json"):
+            with self.subTest(path=path):
+                shard = read_json(release / path)
+                # The previous shell reads these v1 fields and labels every legacy row with the manifest date.
+                self.assertEqual((shard["schemaVersion"], shard["releaseId"], shard["arrivalDate"]),
+                                 (1, manifest["releaseId"], str(current)))
+                quote, = shard["quotes"]
+                self.assertEqual(quote, {
+                    "marketId": "pb-tanda-urmur", "variety": tanda["variety"], "grade": tanda["grade"],
+                    "min": tanda["min_price"], "modal": tanda["modal_price"], "max": tanda["max_price"], "flags": [],
+                })
+                carried, = shard["carriedQuotes"]
+                self.assertEqual((carried["marketId"], carried["arrivalDate"], carried["carriedForward"]),
+                                 ("pb-kalanaur", str(older), True))
 
     def test_thinner_same_day_attempt_keeps_the_richer_pointer_and_records_attempt(self):
         first = self.publish_indore(DAY, "Soyabean", "Maize", fetched_hour=1)
@@ -551,6 +581,33 @@ class PublishTests(unittest.TestCase):
         recovered = self.publish_indore(DAY, "Soyabean", "Maize", "Wheat", fetched_hour=4)
         self.assertNotEqual(recovered, first)
         self.assertIsNone(read_json(self.stable / "health.json")["reason"])
+
+    def test_retired_radish_is_removed_from_restored_observations_and_older_last_quotes(self):
+        original = self.archive
+        self.publish()
+        self.archive = self.root / "bundle-only"
+        recent_day = DAY + timedelta(days=30)
+        recent = self.site / self.publish_dated_punjab(recent_day)["basePath"]
+        observations = read_json(recent / "quote-observations.json")
+        self.assertTrue(any(row[1] == "Raddish" for row in observations["olderLastQuotes"]))
+        self.assertTrue(any(row[1] == "Raddish" for row in observations["days"][str(recent_day)]["quotes"]))
+
+        config = read_json(ROOT / "config/coverage.json")
+        next(crop for crop in config["crops"] if crop["id"] == "radish")["enabled"] = False
+        self.write_coverage(config)
+        self.archive = self.root / "bundle-only-retirement"
+        with patch("pipeline.__main__.ROOT", self.root):
+            release = self.publish_indore(recent_day + timedelta(days=1), "Wheat")
+        self.assertNotIn("radish", {row["id"] for row in read_json(release / "catalogue.json")["crops"]})
+        self.assertFalse((release / "quotes/pb/radish.json").exists())
+        published = read_json(release / "quote-observations.json")
+        self.assertTrue(published["olderLastQuotes"])
+        self.assertTrue(published["days"][str(recent_day)]["quotes"])
+        self.assertTrue(all(row[1] != "Raddish" for row in published["olderLastQuotes"]))
+        self.assertTrue(all(row[1] != "Raddish" for day in published["days"].values() for row in day["quotes"]))
+        for path in (next(original.rglob("*.json.gz")), next((self.root / "bundle-only").rglob("*.json.gz"))):
+            rows = decode(gzip.decompress(path.read_bytes()))
+            self.assertIn("Raddish", {row["commodity"] for row in rows})
 
     def test_restored_thin_capture_can_recover_an_earlier_fuller_same_day_receipt(self):
         thin = self.publish_indore(DAY, "Maize", fetched_hour=2)
@@ -588,9 +645,9 @@ class PublishTests(unittest.TestCase):
                          for r in read_json(release / "routes/mp-ujjain.json")["routes"]}
             candidates = {}
             covered = set()
-            for quote in read_json(release / "quotes/mp/soybean.json")["quotes"]:
-                if quote.get("carriedForward") and not include_carry:
-                    continue
+            shard = read_json(release / "quotes/mp/soybean.json")
+            quotes = [*shard["quotes"], *(shard.get("carriedQuotes", []) if include_carry else [])]
+            for quote in quotes:
                 market_id = quote["marketId"]
                 market = markets[market_id]
                 distance = distances.get(market_id)

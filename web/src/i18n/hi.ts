@@ -8,6 +8,7 @@ export const hi: Messages = {
   nearestBest: "पास की मंडी ही सबसे अच्छी",
   nearestMargin: "{market} से {gain}/फेरा ज़्यादा",
   nearestTie: "{market} के बराबर अनुमानित रकम",
+  datedEstimate: 'पुराने भाव पर अनुमान',
   otherLots: "दूसरी किस्म या ग्रेड के भाव",
   outsideCropCoverage: "इस फसल की फेरा तुलना में शामिल नहीं",
   cropCoverageReason: "इस फसल के लिए फेरे की तुलना उपलब्ध नहीं",
