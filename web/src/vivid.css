@@ -136,6 +136,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .gain-caption { max-width: 9ch; text-align: end; font-size: .94rem; font-weight: 700; line-height: 1.18; padding-block-end: 2px; }
 .gain-caption small { display: block; margin-block-start: 4px; margin-inline-start: 0; color: inherit; font-weight: 600; }
 .row-example-costs { display: block; font-size: .8rem; font-weight: 600; }
+.market-name .row-quote-date { font-size: .875rem; }
 .gain-caption:has(small) { max-width: 16ch; }
 .nearest-answer { margin-block-start: 8px; font-weight: 650; }
 .nearest-answer strong { font-size: 1.3rem; }

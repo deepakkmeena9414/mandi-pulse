@@ -48,7 +48,7 @@ export interface Catalogue extends ReleaseShard {
   vehicles: readonly Vehicle[]
   boundaryPath: string
   rulesPath: string
-  defaults?: { districtId?: string; cropId?: string }
+  defaults?: { districtId?: string; cropId?: string; rankableMandis?: number }
   geographyAttribution?: GeographyAttribution | null
   districtComparisons?: true
 }
@@ -93,17 +93,29 @@ export interface Lot {
 
 export interface Quote extends Lot {
   marketId: string
+  arrivalDate?: string
+  carriedForward?: true
+  fetchedAt?: string
   min: number
   modal: number
   max: number
   flags: readonly string[]
 }
 
+interface CarriedQuote extends Quote {
+  arrivalDate: string
+  carriedForward: true
+  fetchedAt: string
+}
+
 export interface QuoteShard extends ReleaseShard {
   stateId: string
   cropId: string
   arrivalDate: string
+  availableCropIds?: readonly string[]
+  lastQuoteDate?: string | null
   quotes: readonly Quote[]
+  carriedQuotes?: readonly CarriedQuote[]
 }
 
 export interface Boundaries extends ReleaseShard {
@@ -175,6 +187,7 @@ export interface Attempt {
 export interface HealthReport extends Attempt {
   schemaVersion: 1
   lastComplete: Capture | null
+  carriedForwardQuotes?: number
   quality: { raw: number; screened: number; excluded: number; reasons: Record<string, number> } | null
   coverage: readonly {
     stateId: string; cropId: string; markets: number; groups: number; matchedQuotes: number; positiveLocalPairs: number

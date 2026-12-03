@@ -9,7 +9,7 @@ import type { Formatters } from '../lib/format'
 import { fill } from '../i18n/fill'
 import { bearingDistance, projectMarket, referenceRings } from '../lib/schematic'
 
-export interface MapMarket { market: Market; price: number; winner: boolean; net: boolean; oneWayKm?: number }
+export interface MapMarket { market: Market; price: number; winner: boolean; net: boolean; oneWayKm?: number; carryDate?: string }
 
 const width = 360
 const height = 450
@@ -57,7 +57,7 @@ function mapPins(markets: MapMarket[], districts: readonly District[], origin: C
 
 export function MarketMap({ district, districts, markets, language, format, t, cropName, freshness, arrivalDate, attribution }: {
   district: District; districts: readonly District[]; markets: MapMarket[]; language: Language; format: Formatters
-  t: Messages; cropName: string; freshness: string; arrivalDate: string; attribution?: GeographyAttribution | null
+  t: Messages; cropName: string; freshness: string; arrivalDate?: string; attribution?: GeographyAttribution | null
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
@@ -72,7 +72,7 @@ export function MarketMap({ district, districts, markets, language, format, t, c
     <div className="context-chips">
       <span className="chip"><Leaf size={17} aria-hidden="true" /><span><SeparatedText text={cropName} /></span></span>
       <span className="chip">{priceMode}</span>
-      <a className="chip" href="#/health"><span>{freshness}<Sep /><time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time></span></a>
+      <a className="chip" href="#/health"><span>{freshness}{arrivalDate && <><Sep /><time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time></>}</span></a>
     </div>
     {pins.length > 0 ? <figure className="schematic-map">
       <div className="map-canvas">
@@ -91,12 +91,13 @@ export function MarketMap({ district, districts, markets, language, format, t, c
           <circle className="map-origin-ring" cx={centre} cy={height / 2} r="16" />
           <circle className="map-origin" cx={centre} cy={height / 2} r="8" />
         </svg>
-        {pins.map(({ market, price, winner, net, labelX, labelY, number }, index) =>
+        {pins.map(({ market, price, winner, net, labelX, labelY, number, carryDate }, index) =>
           <a key={market.id} className="map-pin" data-winner={winner} data-numbered={dense} href={`#/mandi/${market.id}?from=map`}
             style={{ '--pin-x': `${labelX / width * 100}%`, '--pin-y': `${labelY / height * 100}%`, '--delay': `${index * 120}ms` } as CSSProperties}
-            aria-label={`${dense ? `${format.number(number)}. ` : ''}${market.names[language]} ${format.rupees(price)}, ${net ? t.net : t.modal}${t.unitQ}`}>
+            aria-label={`${dense ? `${format.number(number)}. ` : ''}${market.names[language]} ${format.rupees(price)}, ${net ? t.net : t.modal}${t.unitQ}${carryDate ? `, ${t.stale} ${format.shortDate(carryDate)}` : ''}`}>
             {dense ? <span aria-hidden="true">{format.number(number)}</span>
-              : <><span>{winner && <span aria-hidden="true">★ </span>}{market.names[language]}</span> <strong>{format.rupees(price)}</strong></>}
+              : <><span>{winner && <span aria-hidden="true">★ </span>}{market.names[language]}</span> <strong>{format.rupees(price)}</strong>
+                {carryDate && <span>{t.stale}<Sep /><time dateTime={carryDate}>{format.shortDate(carryDate)}</time></span>}</>}
           </a>,
         )}
       </div>

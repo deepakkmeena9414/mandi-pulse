@@ -1,4 +1,4 @@
-import { trailingDates } from './calendar'
+import { shiftDate, trailingDates } from './calendar'
 import type {
   Boundaries, Catalogue, HealthReport, HistoryShard, Manifest, MarketShard, QuoteShard, RouteShard, Rules,
 } from './contracts'
@@ -153,12 +153,20 @@ export function routes(value: unknown, release: Manifest, districtId: string, ma
 }
 
 export function quotes(value: unknown, release: Manifest, stateId: string, cropId: string, marketIds: ReadonlySet<string>) {
+  const oldestCarryDate = shiftDate(release.arrivalDate, -7)
+  const quoteFields = shape({ ...lot, marketId: (value) => id(value) && marketIds.has(value), flags: list(string) })
   const result = shard<QuoteShard>(value, release, {
     stateId: literal(stateId), cropId: literal(cropId), arrivalDate: literal(release.arrivalDate),
-    quotes: list((value) => shape({ ...lot, marketId: id, flags: list(string) })(value) && prices(value)),
+    quotes: list((value) => record(value) && quoteFields(value) && prices(value) &&
+      value.carriedForward === undefined && value.arrivalDate === undefined && value.fetchedAt === undefined),
   })
-  requireValid(result.quotes.every(({ marketId }) => marketIds.has(marketId)))
-  unique(result.quotes, ({ marketId, variety, grade }) => JSON.stringify([marketId, variety, grade]))
+  requireValid(result.carriedQuotes === undefined || list((value) => record(value) && quoteFields(value) && prices(value) &&
+    value.carriedForward === true && date(value.arrivalDate) && value.arrivalDate >= oldestCarryDate &&
+    value.arrivalDate < release.arrivalDate && timestamp(value.fetchedAt))(result.carriedQuotes))
+  requireValid(result.availableCropIds === undefined || list(id)(result.availableCropIds))
+  requireValid(result.lastQuoteDate == null || (date(result.lastQuoteDate) && result.lastQuoteDate <= release.arrivalDate))
+  unique([...result.quotes, ...(result.carriedQuotes ?? [])],
+    ({ marketId, variety, grade }) => JSON.stringify([marketId, variety, grade]))
   return result
 }
 
@@ -184,6 +192,7 @@ export function health(value: unknown) {
     coverage: list(shape({ stateId: id, cropId: id, markets: count, groups: count, matchedQuotes: count, positiveLocalPairs: count })),
     missingDates: list(date),
   })
+  requireValid(result.carriedForwardQuotes === undefined || count(result.carriedForwardQuotes))
   if (result.lastComplete) {
     requireValid(record(value) && (!Object.hasOwn(value, 'releaseId') || value.releaseId === result.lastComplete.releaseId) &&
       value.qualityReleaseId === result.lastComplete.releaseId && value.coverageReleaseId === result.lastComplete.releaseId &&

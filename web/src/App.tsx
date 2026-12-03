@@ -322,6 +322,11 @@ function LocalizedApp() {
     setAreaDraft({ cropId, districtId: null })
   }
 
+  function selectCrop(cropId: string) {
+    setAreaDraft({ cropId, districtId })
+    window.location.hash = '#/'
+  }
+
   function dismissInstall() {
     installDismissed.current = true
     setInstall(null)
@@ -393,7 +398,7 @@ function LocalizedApp() {
               {switchingArea && <button className="button" onClick={cancelArea}>{t.backToSaved}</button>}
             </div>
           </section> : release && district && crop ? <Today key={`${district.id}/${crop.id}`} {...{
-            release, district, crop, settings, saveTrip, saveLot, changeArea, currentDate, now, format, t, detailId, view, changeAlert,
+            release, district, crop, settings, saveTrip, saveLot, changeArea, selectCrop, currentDate, now, format, t, detailId, view, changeAlert,
             focusLot: route === '#/confirm-lot',
           }} />
           : !selectedData && districtId ? <div className="loading-state stack" aria-busy="true" role="status">

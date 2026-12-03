@@ -62,13 +62,15 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
     })}`
   const distinctDays = new Set(days.filter(({ modal }) => modal !== null).map(({ date }) => date)).size
   const visibleCount = new Set(visibleDays.filter(({ modal }) => modal !== null).map(({ date }) => date)).size
+  const quoteDate = quote.arrivalDate ?? release.manifest.arrivalDate
+  const fresh = quoteDate === currentDate && !quote.carriedForward
   return <DetailSheet title={fill(t.mandiTitle, { market: market.names[language] })} onClose={() => window.location.replace(returnRoute)} t={t}
     subtitle={<>{language === 'en' && <>{market.sourceTuple[2]}<Sep /></>}
       {marketDistrict?.names[language] ?? (language === 'en' ? market.sourceTuple[1] : t.unknown)}, {marketState?.names[language] ?? market.sourceTuple[0]}</>}>
       <div className="detail-badges">
-        <a className="chip" href="#/health" data-stale={release.manifest.arrivalDate !== currentDate}>
-          {release.manifest.arrivalDate === currentDate ? t.reportedToday : t.quoteDate}<Sep />
-          <time dateTime={release.manifest.arrivalDate}>{format.shortDate(release.manifest.arrivalDate)}</time></a>
+        <a className="chip" href="#/health" data-stale={!fresh}>
+          {quote.carriedForward ? t.stale : fresh ? t.reportedToday : t.quoteDate}<Sep />
+          <time dateTime={quoteDate}>{format.shortDate(quoteDate)}</time></a>
         <span className="chip"><span><SeparatedText text={lotName} /></span></span>
       </div>
       <section className="detail-prices">
@@ -140,7 +142,7 @@ export function MandiDetail({ release, district, cropId, market, quote, estimate
           {exampleCosts && <p className="meta row-example-costs">{t.withExampleCosts}</p>}
           <p className="meta">{feeSource !== t.exampleFee && <>{t.feeSource}<Sep /></>}{feeSource}</p>
         </> : <p>{t.unverifiedCosts}</p>}
-        <p className="meta">{t.capture}<Sep />{format.timestamp(release.manifest.fetchedAt)} IST</p>
+        <p className="meta">{t.capture}<Sep />{format.timestamp(quote.fetchedAt ?? release.manifest.fetchedAt)} IST</p>
       </section>
       <div className="detail-actions actions">
         <a className="button primary" href={directions} target="_blank" rel="noreferrer">

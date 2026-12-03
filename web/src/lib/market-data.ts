@@ -1,4 +1,4 @@
-import type { District, ReleaseBundle, Lot } from './contracts'
+import type { District, ReleaseBundle, Lot, QuoteShard } from './contracts'
 
 const istDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -15,6 +15,10 @@ export function sameLot(first: Lot, second: Lot) {
 
 export function lotKey(lot: Lot) {
   return JSON.stringify([lot.variety, lot.grade])
+}
+
+export function allQuotes(shard: QuoteShard | undefined) {
+  return [...(shard?.quotes ?? []), ...(shard?.carriedQuotes ?? [])]
 }
 
 export function districtMarkets(release: ReleaseBundle, district: District, cropId: string) {

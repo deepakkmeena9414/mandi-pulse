@@ -26,6 +26,12 @@ export function firstOpenSelection(catalogue: Catalogue) {
     const selection = { districtId, cropId }
     if (supportedSelection(catalogue, selection)) return selection
   }
+  if (!supportedSelection(catalogue, legacyDefaultSelection)) {
+    for (const district of catalogue.districts) {
+      const crop = catalogue.crops.find(({ stateIds }) => stateIds.includes(district.stateId))
+      if (crop) return { districtId: district.id, cropId: crop.id }
+    }
+  }
   return legacyDefaultSelection
 }
 

@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
-import { CalendarDays, Check, Clock3, Info, Leaf, MapPin, Scale, Store, Truck } from 'lucide-react'
+import { Check, Clock3, Info, Leaf, MapPin, Scale, Store, Truck } from 'lucide-react'
 import type { Catalogue, District, ReleaseBundle, Market, Quote, Route } from '../lib/contracts'
 import { districtCentreLabel, lotDisplayParts } from '../lib/display-labels'
 import { distanceLabel } from '../lib/distance-label'
 import type { Formatters } from '../lib/format'
-import { districtMarkets, lotKey, lotOptions, sameLot } from '../lib/market-data'
+import { allQuotes, districtMarkets, lotKey, lotOptions, sameLot } from '../lib/market-data'
 import type { Settings, TripSettings } from '../lib/settings'
 import { compareTrips } from '../lib/trip'
 import type { TripEstimate } from '../lib/trip'
@@ -37,6 +37,7 @@ interface Props {
   saveTrip: (trip: TripSettings) => void
   saveLot: (lot: Settings['lot']) => void
   changeArea: () => void
+  selectCrop: (cropId: string) => void
   detailId?: string
   view: 'today' | 'map' | 'alerts'
   changeAlert: (trip: TripSettings, alertWhenPays: boolean) => void
@@ -47,7 +48,7 @@ interface Props {
   t: Messages
 }
 
-export function Today({ release, district, crop, settings, saveTrip, saveLot, changeArea, currentDate, now, format, t, detailId, view, changeAlert, focusLot }: Props) {
+export function Today({ release, district, crop, settings, saveTrip, saveLot, changeArea, selectCrop, currentDate, now, format, t, detailId, view, changeAlert, focusLot }: Props) {
   const { language } = settings
   const [draft, setDraft] = useState<TripSettings | null>(null)
   const [changingLot, setChangingLot] = useState(false)
@@ -78,7 +79,6 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
 
   const { arrivalDate, fetchedAt } = release.manifest
   const trip = draft ?? settings.trip
-  const fresh = arrivalDate === currentDate
   const catalogueVehicles = release.catalogue.vehicles
   const districtName = district.names[language]
   const covered = districtMarkets(release, district, crop.id)
@@ -86,12 +86,20 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const localDistricts = new Set([district.id, ...district.neighbourIds])
   const localMarkets = stateMarkets.filter((market) => market.displayDistrictId !== null && localDistricts.has(market.displayDistrictId))
   const localIds = new Set(localMarkets.map(({ id }) => id))
-  const quotes = release.quotes.find(({ stateId, cropId }) => stateId === district.stateId && cropId === crop.id)
-    ?.quotes.filter(({ marketId }) => localIds.has(marketId)) ?? []
+  const shard = release.quotes.find(({ stateId, cropId }) => stateId === district.stateId && cropId === crop.id)
+  const quotes = allQuotes(shard).filter(({ marketId }) => localIds.has(marketId))
   const options = lotOptions(quotes)
   const savedLot = settings.lot?.cropId === crop.id && settings.lot.districtId === district.id ? settings.lot : null
   const pilotDistrict = district.id === pilotExample.districtId && crop.id === pilotExample.cropId
-  const lot = savedLot ?? (pilotDistrict ? options.find((option) => sameLot(option, pilotExample.lot)) : undefined) ?? options[0]
+  const publishedRoutes = release.routes[district.id]?.routes ?? []
+  const overrides = trip.overridesByDistrict[district.id] ?? {}
+  const oneWayKm = (id: string, routes = publishedRoutes) =>
+    overrides[id]?.oneWayKm ?? routes.find(({ marketId }) => marketId === id)?.oneWayKm ?? null
+  const coveredIds = new Set(covered.map(({ id }) => id))
+  const rankableLots = lotOptions(quotes.filter(({ marketId }) => coveredIds.has(marketId) && oneWayKm(marketId) !== null))
+  const pilotFixture = release.manifest.releaseId === pilotExample.fixtureReleaseId && pilotDistrict
+  const lot = savedLot ?? (pilotFixture ? options.find((option) => sameLot(option, pilotExample.lot)) : undefined)
+    ?? rankableLots[0] ?? options[0]
   const selectedKey = lot ? lotKey(lot) : ''
   const cropName = crop.names[language]
   const displayLot = (selection: typeof options[number]) => lotDisplayParts(crop, selection, language, t.gradeA)
@@ -104,8 +112,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     return [name, [variety, grade].filter(Boolean).join(' / ')].filter(Boolean).join(' · ').replace(/\s*·\s*/g, ' · ')
   }
   const lotConfirmed = savedLot?.confirmed === true
-  const illustrative = release.manifest.releaseId === pilotExample.fixtureReleaseId
-    && pilotDistrict && Boolean(lot && sameLot(lot, pilotExample.lot))
+  const illustrative = pilotFixture && Boolean(lot && sameLot(lot, pilotExample.lot))
   const exampleRoutes: Route[] = illustrative ? Object.entries(pilotExample.routes).map(([marketId, oneWayKm]) =>
     ({ marketId, oneWayKm, method: 'estimated' as const, asOf: null })) : []
   const markets = illustrative ? localMarkets.filter(({ id }) => Object.hasOwn(pilotExample.routes, id)) : covered
@@ -115,16 +122,22 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const rate = vehicle ? trip.rates[vehicle.id] ?? vehicle.ratePerVehicleKm ?? exampleFreightRate(vehicle.id) : null
   const exampleRate = vehicle && trip.rates[vehicle.id] === undefined && rate !== null
     && (vehicle.ratePerVehicleKm === null || vehicle.source === 'illustrative')
-  const overrides = trip.overridesByDistrict[district.id] ?? {}
-  const publishedRoutes = release.routes[district.id]?.routes ?? []
   const exampleDefaults = exampleRoutes.filter(({ marketId }) => !publishedRoutes.some((route) => route.marketId === marketId))
   const routes = [...publishedRoutes, ...exampleDefaults]
   const exampleDistanceIds = new Set(exampleDefaults.map(({ marketId }) => marketId))
   const matching = lot ? quotes.filter((quote) => sameLot(lot, quote)) : []
+  const dateOf = (quote: Quote) => quote.arrivalDate ?? arrivalDate
+  const latestQuoteDate = matching.reduce<string | undefined>((latest, quote) => {
+    const date = dateOf(quote)
+    return latest === undefined || date > latest ? date : latest
+  }, undefined)
+  const fresh = arrivalDate === currentDate && latestQuoteDate === currentDate
+  const alternativeCrops = release.catalogue.crops.filter(({ id, stateIds }) =>
+    id !== crop.id && stateIds.includes(district.stateId) && shard?.availableCropIds?.includes(id))
   const lookup = new Map(matching.map((quote) => [quote.marketId, quote]))
   const candidates = markets.map((market) => ({
     mandiId: market.id,
-    oneWayKm: overrides[market.id]?.oneWayKm ?? routes.find(({ marketId }) => marketId === market.id)?.oneWayKm ?? null,
+    oneWayKm: oneWayKm(market.id, routes),
     feePct: overrides[market.id]?.feePct ?? market.feePct ?? exampleFeePct,
     modalPerQuintal: lookup.get(market.id)?.modal ?? null,
   }))
@@ -143,10 +156,15 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   }, [view, sparksNear, release.manifest.releaseId, result.ranked.length])
   const assumed = !lotConfirmed
   const leading = result.ranked[0]
+  const leadingQuote = leading ? lookup.get(leading.mandiId) : undefined
+  const baselineQuote = result.baselineId ? lookup.get(result.baselineId) : undefined
   const answer = result.ranked.length >= 2 && leading?.gainPerTrip != null
     ? { ...leading, gainPerTrip: leading.gainPerTrip } : null
   const baselineLeads = answer !== null && answer.mandiId === result.baselineId
   const runnerUp = result.ranked[1]
+  const comparisonQuote = baselineLeads && runnerUp ? lookup.get(runnerUp.mandiId) : baselineQuote
+  const currentComparison = fresh && Boolean(leadingQuote && comparisonQuote)
+    && !leadingQuote?.carriedForward && !comparisonQuote?.carriedForward
   const runnerUpMarket = markets.find(({ id }) => id === runnerUp?.mandiId)
   const runnerUpName = runnerUpMarket?.names[language]
   const runnerUpGain = runnerUp?.gainPerTrip
@@ -169,7 +187,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   }
   const answerUsesExampleCosts = answerMarket && (usesExampleCosts(answerMarket)
     || (nearestBest && runnerUpMarket && usesExampleCosts(runnerUpMarket)))
-  const best = result.best
+  const best = currentComparison ? result.best : null
   const verified = best && !baselineLeads && lot && !answerUsesExampleCosts ? release.rules.validatedRoutes.find((entry) =>
     entry.districtId === district.id && entry.baselineId === baseline?.id && entry.marketId === best.mandiId
     && entry.cropId === crop.id && sameLot(entry, lot) && entry.validatedOn <= currentDate && entry.validThrough >= currentDate
@@ -183,9 +201,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const baselineOverride = baseline ? overrides[baseline.id]?.oneWayKm : undefined
   const baselineDistance = baselineOverride ?? baselineRoute?.oneWayKm
   const baselineMethod = distanceLabel(baselineRoute, baselineOverride, Boolean(baseline && exampleDistanceIds.has(baseline.id)), t)
-  const freshness = fresh ? t.freshQuotes : arrivalDate < currentDate ? t.stale : t.future
-  const stale = arrivalDate < currentDate
-  const staleTag = arrivalDate === shiftDate(currentDate, -1) ? t.yesterdayPrice : t.stale
+  const freshness = fresh ? t.freshQuotes : !latestQuoteDate ? t.noQuotes : latestQuoteDate < currentDate ? t.stale : t.future
   const status = result.baselineStatus === 'missing-quote' ? t.missingBaselineQuote
     : result.baselineStatus === 'missing-costs' ? t.missingBaselineCosts
     : result.baselineStatus === 'unknown-distance' ? t.unknownBaseline
@@ -214,14 +230,9 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     requestAnimationFrame(() => edit.current?.focus())
   }
 
-  function dateChip() {
-    const Icon = fresh ? CalendarDays : Clock3
-    return (
-      <a className="chip date-link" href="#/health" data-stale={!fresh}>
-        <Icon size={15} aria-hidden="true" />
-        <span>{freshness}<Sep /><time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time></span>
-      </a>
-    )
+  function carriedLabel(quote: Quote | undefined) {
+    if (!quote?.carriedForward || !quote.arrivalDate) return null
+    return <>{t.stale}<Sep /><time dateTime={quote.arrivalDate}>{format.shortDate(quote.arrivalDate)}</time></>
   }
 
   function row(market: Market, quote: Quote, estimate: TripEstimate, rank?: number) {
@@ -238,6 +249,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           <div className="market-name">
             <h3>{name}</h3>
             <p className="meta">{distance == null ? method : <>{format.number(distance)} {t.km}<Sep /><SeparatedText text={method} /></>}</p>
+            {quote.carriedForward && <p className="meta row-quote-date">{carriedLabel(quote)}</p>}
           </div>
           {sparksNear && <PanelBoundary fallback={null}><Suspense fallback={null}><Sparkline
             key={`${release.manifest.releaseId}/${market.id}/${selectedKey}`} manifest={release.manifest}
@@ -338,7 +350,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             const note = otherLot ? displayLot(quote).filter(Boolean).join(' · ')
               : reason === 'outsideCropCoverage' ? t.cropCoverageReason : reason === 'distanceUnknown' ? t.enterDistance : t.unrankedCosts
             const content = <>
-              <div className="market-name"><strong>{market.names[language]}</strong><p className="meta"><SeparatedText text={note} /></p></div>
+              <div className="market-name"><strong>{market.names[language]}</strong><p className="meta"><SeparatedText text={note} /></p>
+                {quote.carriedForward && <p className="meta row-quote-date">{carriedLabel(quote)}</p>}</div>
               <div className="market-amount">
                 <strong className="amount">{format.rupees(quote.modal)}<small>{t.unitQ}</small></strong>
                 <span className="meta">{t.modal}</span>
@@ -353,11 +366,9 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       </section>
     })}
   </section>
-  const comparisonDate = <div className="context-strip">{dateChip()}</div>
-
   if (view === 'alerts') {
-    const quotedGain = fresh ? answer?.gainPerTrip ?? null : null
-    const nearestSummary = fresh && nearestMargin && leadingMarket
+    const quotedGain = currentComparison ? answer?.gainPerTrip ?? null : null
+    const nearestSummary = currentComparison && nearestMargin && leadingMarket
       ? `${t.nearestBest}. ${leadingMarket.names[language]} · ${nearestMargin}.` : undefined
     const alertPreview: AlertPreview | undefined = quotedGain !== null && quotedGain > 0 && leadingMarket && baseline
       ? { market: leadingMarket.names[language], crop: lotName, gain: quotedGain, baseline: baseline.names[language], load, date: arrivalDate,
@@ -371,17 +382,17 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   if (view === 'map') {
     const prices: MapMarket[] = result.ranked.slice(0, 12).flatMap((estimate) => {
       const market = markets.find(({ id }) => id === estimate.mandiId)
-      return market ? [{ market, price: estimate.netPerQuintal, winner: estimate.mandiId === best?.mandiId, net: true, oneWayKm: estimate.oneWayKm }] : []
+      return market ? [{ market, price: estimate.netPerQuintal, winner: estimate.mandiId === best?.mandiId, net: true,
+        oneWayKm: estimate.oneWayKm, carryDate: lookup.get(market.id)?.arrivalDate }] : []
     })
     for (const quote of unranked.slice(0, 12 - prices.length)) {
       const market = localMarkets.find(({ id }) => id === quote.marketId)
-      if (market) prices.push({ market, price: quote.modal, winner: false, net: false })
+      if (market) prices.push({ market, price: quote.modal, winner: false, net: false, carryDate: quote.arrivalDate })
     }
     return <article className="map-page stack">
       <LazyPanel t={t} back={backToComparison}><MarketMap district={district} districts={release.catalogue.districts}
         attribution={release.catalogue.geographyAttribution}
-        markets={prices} cropName={lotName} {...{ language, format, t, freshness, arrivalDate }} /></LazyPanel>
-      {!matching.length && <p className="notice">{t.noQuotes}</p>}
+        markets={prices} cropName={lotName} arrivalDate={latestQuoteDate} {...{ language, format, t, freshness }} /></LazyPanel>
       {ranking}
       {detailSheet()}
     </article>
@@ -412,12 +423,16 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const answerSubtitle = answerDistrictName === answerName ? undefined : answerDistrictName
   const routeEnd = !farmerDistance && answerRoute?.destinationMethod === 'district_fallback' && answerDistrict
     ? districtCentreLabel(answerDistrict.names[language], t.districtCentre) : answerName
-  const leadingQuote = leading ? lookup.get(leading.mandiId) : undefined
   const highestQuote = answer ? undefined : matching.reduce<Quote | undefined>(
     (highest, quote) => !highest || quote.modal > highest.modal ? quote : highest, undefined,
   )
   const highestQuotedMarket = localMarkets.find(({ id }) => id === highestQuote?.marketId)
-  const captureTime = format.shortTimestamp(fetchedAt)
+  const heroQuote = answer ? leadingQuote : highestQuote
+  const heroDate = heroQuote ? dateOf(heroQuote) : arrivalDate
+  const stale = Boolean(heroQuote?.carriedForward) || heroDate < currentDate
+  const staleTag = !heroQuote?.carriedForward && heroDate === shiftDate(currentDate, -1) ? t.yesterdayPrice : t.stale
+  const heroCapture = heroQuote?.fetchedAt ?? fetchedAt
+  const captureTime = format.shortTimestamp(heroCapture)
   const loneQuote = matching.length === 1 ? matching[0] : undefined
   const threshold = best && !baselineLeads
     ? `${result.exceedsMinimumGain ? t.aboveMinimum : t.belowMinimum} ${format.rupees(trip.minimumGainPerTrip, 0)}${t.unitTrip}`
@@ -427,7 +442,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     <article className="today stack">
       <header className="today-header">
         <div className="today-greeting"><p>{t.namaste}<Sep /><time dateTime={currentDate}>{format.weekdayDate(currentDate)}</time></p>
-          <h1 ref={title} tabIndex={-1}>{fresh ? nearestBest ? t.nearestBest : t.todayHeadline : t.savedHeadline}</h1></div>
+          <h1 ref={title} tabIndex={-1}>{fresh ? nearestBest && currentComparison ? t.nearestBest : t.todayHeadline : t.savedHeadline}</h1></div>
         <div className="context-chips">
           <button className="chip" aria-label={`${districtName}, ${t.changeArea}`} onClick={changeArea}><MapPin size={17} aria-hidden="true" />{districtName}</button>
           <button className="chip" onClick={lot ? () => { setChangingLot(true); changeLotButton.current?.focus() } : changeArea}><Leaf size={17} aria-hidden="true" /><span>{lotLabel}</span></button>
@@ -435,10 +450,16 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             <Scale size={17} aria-hidden="true" />{load}</button> : <span className="chip"><Scale size={17} aria-hidden="true" />{load}</span>}
         </div>
       </header>
-      {matching.length === 0 && comparisonDate}
       {matching.length === 0 ? <>
         <section className="state-panel">
-          <Store size={28} aria-hidden="true" /><h2>{t.noQuotes}</h2><p>{t.noQuotesBody}</p>
+          <Store size={28} aria-hidden="true" /><h2>{t.noQuotes}</h2>
+          {shard?.lastQuoteDate && <p>{fill(t.lastCropQuote, { crop: cropName })}<Sep />
+            <time dateTime={shard.lastQuoteDate}>{format.shortDate(shard.lastQuoteDate)}</time></p>}
+          {alternativeCrops.length > 0 ? <>
+            <p>{t.nearbyCropQuotes}</p>
+            <div className="context-chips">{alternativeCrops.map(({ id, names }) =>
+              <button className="chip" type="button" key={id} onClick={() => selectCrop(id)}>{names[language]}</button>)}</div>
+          </> : <button className="button soft" onClick={changeArea}>{t.changeArea}</button>}
         </section>
         {lotRow}
         {ranking}
@@ -448,7 +469,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             <path pathLength="1" d="M0 54H92L104 54L114 18L126 72L138 36L146 54H232L244 54L254 24L264 70L274 46L282 54H354" />
           </svg>}
           <p className="hero-tag" tabIndex={stale ? 0 : undefined} aria-describedby={stale ? staleAdviceId : undefined}>{best && <i aria-hidden="true" />}{stale
-            ? <span>{staleTag}<Sep /><time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time></span>
+            ? <span>{staleTag}<Sep /><time dateTime={heroDate}>{format.shortDate(heroDate)}</time></span>
             : best && !answerUsesExampleCosts ? verified && !missesArrivalWindow ? t.sellToday : t.best : answer ? t.estimateTag : t.comparison}</p>
           {stale && <span className="sr-only" id={staleAdviceId}>{t.checkPrices}</span>}
           {answerName && answer ? <>
@@ -458,7 +479,9 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
                 {verified && <>{answerSubtitle && <Sep />}{fill(t.fieldChecked, { date: format.shortDate(verified.validatedOn) })}</>}</p>}
               {baselineLeads ? <div className="nearest-answer">
                 <p><strong className="amount">{format.rupees(answer.netPerQuintal)}{t.unitQ}</strong><Sep />{t.net}</p>
-                <p>{nearestMargin || t.comparisonUnavailable}</p>
+                <p>{nearestMargin || t.comparisonUnavailable}
+                  {nearestMargin && comparisonQuote?.carriedForward && <><Sep />{t.datedEstimate}<Sep />{carriedLabel(comparisonQuote)}</>}
+                </p>
                 {answerUsesExampleCosts && <small>{t.withExampleCosts}</small>}
               </div> : <div className="answer-gain amount">
                 <CountUp value={answer.gainPerTrip} format={format} />
@@ -485,8 +508,9 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           <div className="hero-source">
             <a className="hero-source-link date-link" href="#/health">
               <Clock3 size={15} aria-hidden="true" />
-              <span>{t.sourceShort}<Sep /><time dateTime={arrivalDate}>{format.shortDate(arrivalDate)}</time>
-                {baseline && <><Sep /><span className="baseline">{baselineLeads ? t.baseline : fill(t.versusMarket, { market: baseline.names[language] })}</span></>}
+              <span>{freshness}{latestQuoteDate && <><Sep /><time dateTime={latestQuoteDate}>{format.shortDate(latestQuoteDate)}</time></>}
+                {baseline && <><Sep /><span className="baseline">{baselineLeads ? t.baseline : fill(t.versusMarket, { market: baseline.names[language] })}
+                  {!baselineLeads && baselineQuote?.carriedForward && <><Sep />{carriedLabel(baselineQuote)}</>}</span></>}
               </span>
             </a>
           </div>
@@ -494,6 +518,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
         {leading && leadingMarket && leadingQuote && <Suspense fallback={null}><Receipt estimate={leading} market={leadingMarket.names[language]} modal={leadingQuote.modal}
           baseline={baseline?.names[language]} baselineEstimate={baselineEstimate} winner={Boolean(best)} vehicle={vehicle?.names[language]}
           exampleFee={leadingMarket.feePct === null && overrides[leadingMarket.id]?.feePct === undefined}
+          priceDate={carriedLabel(leadingQuote)} baselineDate={carriedLabel(baselineQuote)}
           threshold={threshold} {...{ load, format, t }} /></Suspense>}
         {markets.length > 0 && <section className="trip-row">
           <span className="trip-icon"><Truck size={24} aria-hidden="true" /></span>
@@ -506,14 +531,14 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       </>}
       <footer className="data-note">
         <button className="source-info meta" onClick={() => setShowInfo(true)} aria-haspopup="dialog">
-          <span>{t.sourceShort}<Sep /><time dateTime={fetchedAt}>{captureTime}</time></span>
+          <span>{t.sourceShort}<Sep /><time dateTime={heroCapture}>{captureTime}</time></span>
           <span><Info size={15} aria-hidden="true" />{t.howCalculated}</span>
         </button>
       </footer>
       {showInfo && <DetailSheet title={t.howCalculated} onClose={() => setShowInfo(false)} t={t}>
         <div className="calculation-info stack compact">
-          <p><SeparatedText text={t.governmentSource} /><Sep /><time dateTime={arrivalDate}>{format.date(arrivalDate)}</time></p>
-          <p>{t.capture}<Sep /><time dateTime={fetchedAt}>{format.timestamp(fetchedAt)} IST</time></p>
+          <p><SeparatedText text={t.governmentSource} />{heroQuote && <><Sep /><time dateTime={heroDate}>{format.date(heroDate)}</time></>}</p>
+          <p>{t.capture}<Sep /><time dateTime={heroCapture}>{format.timestamp(heroCapture)} IST</time></p>
           {stale && <p>{t.checkPrices}</p>}
           <p>{illustrative ? t.exampleBaseline : t.baseline}<Sep />{baseline?.names[language] ?? t.unknown}
             {baselineDistance != null && <><Sep />{format.number(baselineDistance)} {t.km}<Sep /><SeparatedText text={baselineMethod} /></>}</p>

@@ -1,0 +1,3 @@
+Reading additional input from stdin...
+2026-12-02T11:10:25.133719Z ERROR codex_core::tools::router: error=apply_patch verification failed: Failed to find expected lines in ~/Desktop/mandi-pulse/web/src/i18n/en.ts:
+  healthFresh: "Prices are current",

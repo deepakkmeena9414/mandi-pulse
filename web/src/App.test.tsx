@@ -818,6 +818,125 @@ describe('Today trust states', () => {
   })
 })
 
+describe('dated quote comparisons', () => {
+  const arrivalDate = '2026-12-02'
+  const currentRelease = { ...release, manifest: { ...release.manifest, arrivalDate, fetchedAt: '2026-12-02T03:39:44Z' } }
+  const radish = { ...release.quotes[0]!, arrivalDate }
+  const carry = { carriedForward: true, arrivalDate: '2026-11-30', fetchedAt: '2026-11-30T16:40:14Z' } as const
+
+  beforeEach(() => vi.setSystemTime(new Date('2026-12-02T04:00:00Z')))
+
+  it.each([['en', en], ['hi', hi]] as const)('uses the actual date in the %s hero, ranking, and detail', async (language, t) => {
+    await import('./components/MandiDetail')
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false, release: { ...currentRelease, quotes: [{
+        ...radish, quotes: [], carriedQuotes: radish.quotes.map((q) => ({ ...q, ...carry })),
+      }] },
+    })
+    await openApp({ ...hoshiarpur, language, lot: freshLot })
+    expect(find('h1').textContent).toBe(t.savedHeadline)
+    expect(find('.hero').getAttribute('data-stale')).toBe('true')
+    expect(find('.hero').getAttribute('data-winner')).toBe('false')
+    expect(find('.hero-tag').textContent).toContain(t.stale)
+    expect(find('.hero-tag time').getAttribute('datetime')).toBe(carry.arrivalDate)
+    expect(find('.hero-source').textContent).not.toContain(t.freshQuotes)
+    expect(find('.source-info time').getAttribute('datetime')).toBe(carry.fetchedAt)
+    expect(find('.rank-list .market-row').textContent).toContain(t.stale)
+    expect(find('.rank-list time').getAttribute('datetime')).toBe(carry.arrivalDate)
+    await act(async () => {
+      history.replaceState(null, '', '#/mandi/pb-kalanaur')
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    expect(find('.detail-badges').textContent).toContain(t.stale)
+    expect(find('.detail-badges time').getAttribute('datetime')).toBe(carry.arrivalDate)
+    expect(find('.detail-breakdown').textContent).toContain(formatters(language).timestamp(carry.fetchedAt))
+  })
+
+  it('shows today’s lot label with a current quote while a carried winner stays dated', async () => {
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false, release: { ...currentRelease, quotes: [{
+        ...radish, quotes: radish.quotes.filter((q) => q.marketId !== 'pb-kalanaur'),
+        carriedQuotes: [{ ...radish.quotes.find((q) => q.marketId === 'pb-kalanaur')!, ...carry }],
+      }] },
+    })
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    expect(find('h1').textContent).toBe(en.todayHeadline)
+    expect(find('.hero-source').textContent).toContain(en.freshQuotes)
+    expect(find('.hero h2').textContent).toBe('Kalanaur')
+    expect(find('.hero-tag time').getAttribute('datetime')).toBe(carry.arrivalDate)
+    expect(find('.hero').getAttribute('data-stale')).toBe('true')
+    expect(find('.hero').getAttribute('data-winner')).toBe('false')
+    await act(async () => {
+      history.replaceState(null, '', '#/alerts')
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+      await import('./components/Alerts')
+    })
+    expect(host.textContent).toContain(en.alertNoCurrentGain)
+  })
+
+  it.each([
+    ['en', en, 'light', 'Tanda Urmur', 'Kalanaur'],
+    ['hi', hi, 'dark', 'टांडा उरमुड़', 'कलानौर'],
+  ] as const)('dates the carried runner-up beside the %s hero margin', async (language, t, theme, nearest, runnerUp) => {
+    const [tanda, kalanaur] = radish.quotes
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false, release: { ...currentRelease, quotes: [{
+        ...radish, quotes: [tanda!], carriedQuotes: [{ ...kalanaur!, ...carry, min: 1000, modal: 1100, max: 1200 }],
+      }] },
+    })
+    await openApp({ ...hoshiarpur, lot: freshLot, language, theme })
+    expect(find('h1').textContent).toBe(t.todayHeadline)
+    expect(find('.hero-source').textContent).toContain(t.freshQuotes)
+    expect(find('.hero h2').textContent).toBe(nearest)
+    expect(find('.hero').getAttribute('data-winner')).toBe('false')
+    const date = find('time[datetime="2026-11-30"]')
+    const margin = date.closest('.nearest-answer p')
+    expect(margin?.textContent).toContain(runnerUp)
+    expect(margin?.textContent).toContain(t.datedEstimate)
+    expect(date.textContent).toBe(formatters(language).shortDate(carry.arrivalDate))
+    expect(find('.rank-list .market-row:nth-child(2)').textContent).toContain(t.stale)
+  })
+
+  it('defaults to two farmer-routed Grade B mandis over one published Grade A route', async () => {
+    const [tanda, kalanaur, dasuya] = radish.quotes
+    const routeShard = release.routes.hoshiarpur!
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false, release: {
+        ...currentRelease, manifest: { ...currentRelease.manifest, releaseId: 'synthetic-distances' },
+        quotes: [{ ...radish, quotes: [tanda!, { ...kalanaur!, grade: 'Grade B' }, { ...dasuya!, grade: 'Grade B' }] }],
+        routes: { hoshiarpur: { ...routeShard, routes: routeShard.routes.map((route) =>
+          route.marketId === tanda!.marketId ? route : { ...route, oneWayKm: null, method: 'unknown' }) } },
+      },
+    })
+    await openApp({ ...hoshiarpur, lot: null, trip: {
+      ...loadSettings().trip,
+      overridesByDistrict: { hoshiarpur: { 'pb-kalanaur': { oneWayKm: 0 }, 'pb-dasuya': { oneWayKm: 25 } } },
+    } })
+    expect(find('.hero-lot b').textContent).toContain('Grade B')
+    expect([...host.querySelectorAll('ol.rank-list .market-name h3')].map((node) => node.textContent))
+      .toEqual(['Kalanaur', 'Dasuya'])
+  })
+
+  it('shows the last observed date and opens a nearby crop in one tap', async () => {
+    const published = { ...currentRelease, catalogue: { ...release.catalogue, defaults: { ...hoshiarpur, cropId: 'radish' } } }
+    const carrot = { ...release.quotes[1]!, arrivalDate }
+    vi.mocked(loadBundle).mockImplementation(async ({ cropId }) => ({
+      saved: false, release: { ...published, quotes: [cropId === 'carrot' ? carrot
+        : { ...radish, quotes: [], lastQuoteDate: '2026-11-22', availableCropIds: ['carrot'] }] },
+    }))
+    await act(async () => root.render(<App />))
+    expect(find('h1').textContent).toBe(en.savedHeadline)
+    expect(find('.state-panel').textContent).toContain('Last nearby quote for Radish')
+    expect(find('.state-panel time').getAttribute('datetime')).toBe('2026-11-22')
+    expect(host.textContent).not.toContain(en.freshQuotes)
+    await act(async () => find<HTMLButtonElement>('.state-panel button.chip', 'Carrot').click())
+    expect(loadBundle).toHaveBeenLastCalledWith({ ...hoshiarpur, cropId: 'carrot' }, expect.any(Function), false)
+    expect(find('.context-chips').textContent).toContain('Carrot')
+    expect(find('.rank-list .market-row')).toBeTruthy()
+    expect(loadSettings()).toMatchObject({ ...hoshiarpur, cropId: 'carrot' })
+  })
+})
+
 describe('review fix pass', () => {
   it('ships a styled logo and hero skeleton before the entry module, with swap fonts', () => {
     const page = readFileSync(new FileURL('../index.html', import.meta.url), 'utf8')
