@@ -9,14 +9,14 @@
 .national-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .national-actions > *, .national .button, .national input, .national select { min-block-size: 48px; }
 .national-options { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.national-options .button { display: grid; width: 100%; text-align: start; justify-items: start; white-space: normal; }
+.national-options .button { display: grid; width: 100%; text-align: start; justify-content: start; justify-items: start; padding-inline: 12px; white-space: normal; }
 .national-options small { color: var(--secondary); }
 .national-field { display: grid; gap: 4px; min-inline-size: 0; }
 .national-field :is(input, select) { inline-size: 100%; min-inline-size: 0; }
 .national-dates { display: grid; gap: 4px; border-inline-start: 2px solid var(--divider); padding-inline-start: 8px; }
 .national-dates[data-stale="true"] { border-color: var(--stale); }
 .national-observation { display: block; color: var(--secondary); }
-.national-observation > span { display: block; }
+.national-observation > span:last-child { display: block; }
 .national .hero-source .date-link { min-block-size: 48px; }
 .national .rank-list .market-heading { min-block-size: 48px; }
 .national .market-name { min-inline-size: 0; }
@@ -32,6 +32,20 @@
 .national-loading { margin-block-start: 8px; padding: 16px; }
 .national-loading .skeleton { background: var(--divider); }
 .national-loading .skeleton + .skeleton { margin-block-start: 16px; }
-.national-receipt > summary { min-block-size: 48px; cursor: pointer; }
+.national-receipt { padding-inline: 16px; background: var(--card); border-radius: var(--radius-panel); }
+.national-receipt > summary { min-block-size: 48px; padding-block: 12px; cursor: pointer; }
+.national-receipt > summary::after {
+  content: "";
+  inline-size: 8px;
+  block-size: 8px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  margin-inline-end: 4px;
+}
+.national-receipt[open] > summary::after { transform: rotate(225deg); }
+.national-price-range { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.national-receipt[open] { padding-block-end: 16px; }
 .national-receipt[open] > summary { margin-block-end: 8px; }
 :root:lang(hi) .national h1 { line-height: 1.55; }
+:root:lang(hi) h1.catalogue-heading { font-family: var(--app-font); }

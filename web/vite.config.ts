@@ -7,12 +7,13 @@ import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
 import { contentSecurityPolicy } from './build/csp'
 
-function offlineShell(): Plugin {
+function offlineShell(mode: string): Plugin {
   return {
     name: 'mandi-pulse-offline-shell',
     apply: 'build',
     buildStart() {
-      // The pilot entry has no national UI yet. Keep the opt-in reader available as a lazy build entry.
+      // Keep the full opt-in reader available to pilot builds as a lazy entry.
+      if (mode === 'national') return
       this.emitFile({
         type: 'chunk',
         name: 'published-v2',
@@ -51,13 +52,24 @@ function offlineShell(): Plugin {
 
 const commit = process.env.GITHUB_SHA ?? ''
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: '/mandi-pulse/',
-  build: { target: ['chrome107', 'edge107', 'firefox104', 'safari16'] },
+  build: {
+    target: ['chrome107', 'edge107', 'firefox104', 'safari16'],
+    // Compress the nationwide first comparison within the handset byte gate.
+    ...(mode === 'national' ? {
+      minify: 'terser',
+      terserOptions: { compress: { passes: 3 }, safari10: true },
+      rollupOptions: { treeshake: {
+        // These pure pilot modules must only follow the routes that use their exports.
+        moduleSideEffects: (id: string) => !/\/src\/lib\/(published|validate)\.ts$/.test(id),
+      } },
+    } : {}),
+  },
   // Hash the final HTML before the offline shell hashes and precaches it.
-  plugins: [react(), tailwind(), contentSecurityPolicy(), offlineShell()],
+  plugins: [react(), tailwind(), contentSecurityPolicy(), offlineShell(mode)],
   define: {
     __APP_BUILD__: JSON.stringify(/^[a-f0-9]{40}$/i.test(commit) ? commit.slice(0, 7) : 'dev'),
   },
   test: { setupFiles: ['./src/test-setup.ts'] },
-})
+}))

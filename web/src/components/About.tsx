@@ -5,6 +5,8 @@ import type { Language, Manifest } from '../lib/contracts'
 import type { Formatters } from '../lib/format'
 import { reopenFirstView } from '../lib/local-data'
 import { loadAboutManifest } from '../lib/published'
+import { loadV2Comparison } from '../lib/v2-reader'
+import type { V2Selection } from '../lib/published-v2'
 import { clearLocalData } from '../lib/reset-local-data'
 import { aboutCopy } from './about-copy'
 import './About.css'
@@ -53,12 +55,15 @@ function ClearDataDialog({ copy, cancel, close, confirm, pending, trigger }: {
   </dialog>
 }
 
-export function About({ manifest, offline, language, format, t }: {
-  manifest?: Manifest; offline: boolean; language: Language; format: Formatters; t: Messages
+type Provenance = Pick<Manifest, 'releaseId' | 'arrivalDate' | 'fetchedAt'>
+
+export function About({ manifest, offline, language, format, t, national, selection }: {
+  manifest?: Provenance; offline: boolean; language: Language; format: Formatters; t: Messages
+  national?: boolean; selection?: V2Selection
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const clearButton = useRef<HTMLButtonElement>(null)
-  const [publicManifest, setPublicManifest] = useState<Manifest | null>(null)
+  const [publicManifest, setPublicManifest] = useState<Provenance | null>(null)
   const [resetState, setResetState] = useState<'confirm' | 'pending' | 'error' | null>(null)
   const copy = aboutCopy[language]
   const release = manifest ?? publicManifest
@@ -68,11 +73,14 @@ export function About({ manifest, offline, language, format, t }: {
   useEffect(() => {
     if (manifest) return
     let active = true
-    void loadAboutManifest(offline).then((result) => {
+    const pending = national
+      ? loadV2Comparison().then((reader) => reader.loadAboutPointer(offline, selection))
+      : loadAboutManifest(offline)
+    void pending.then((result) => {
       if (active) setPublicManifest(result)
-    })
+    }, () => { if (active) setPublicManifest(null) })
     return () => { active = false }
-  }, [manifest, offline])
+  }, [manifest, offline, national, selection])
 
   const confirming = resetState === 'confirm' || resetState === 'pending'
   async function reset() {

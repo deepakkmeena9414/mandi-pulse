@@ -108,6 +108,20 @@ function resolveCoverage(fix: LocationFix | null, coverage: Coverage): DistrictS
   return fix ? polygonChoice(fix, coverage) : { reason: 'locationUnavailable' }
 }
 
+/** A padded anchor envelope screens out distant polygon shards before downloading geometry. */
+export function polygonCandidateStates({ longitude, latitude, accuracy }: LocationFix,
+  { districts }: V2Anchors, stateIds: readonly string[]) {
+  const latitudePadding = (150 + accuracy / 1000) / 110
+  const longitudePadding = latitudePadding / Math.cos(latitude * radians)
+  return stateIds.filter((stateId) => {
+    const anchors = districts.filter((district) => district.stateId === stateId).map(({ anchor }) => anchor)
+    const longitudes = anchors.map(([lon]) => lon)
+    const latitudes = anchors.map(([, lat]) => lat)
+    return longitude >= Math.min(...longitudes) - longitudePadding && longitude <= Math.max(...longitudes) + longitudePadding &&
+      latitude >= Math.min(...latitudes) - latitudePadding && latitude <= Math.max(...latitudes) + latitudePadding
+  })
+}
+
 function anchorChoices({ longitude, latitude }: LocationFix, { districts }: V2Anchors): DistrictSuggestion {
   const choices = districts.map(({ anchor, ...district }) => ({ district, km: straightLineKm([longitude, latitude], anchor) }))
     .filter(({ km }) => km <= 60)

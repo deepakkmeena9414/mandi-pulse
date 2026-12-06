@@ -3,8 +3,8 @@ import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import type { Messages } from '../i18n/en'
 
-export function DetailSheet({ title, subtitle, onClose, t, children }: {
-  title: string; subtitle?: ReactNode; onClose: () => void; t: Messages; children: ReactNode
+export function DetailSheet({ title, subtitle, onClose, t, children, catalogueTitle = false }: {
+  title: string; catalogueTitle?: boolean; subtitle?: ReactNode; onClose: () => void; t: Messages; children: ReactNode
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -35,7 +35,7 @@ export function DetailSheet({ title, subtitle, onClose, t, children }: {
       <div className="sheet-grab" aria-hidden="true" />
       <header className="detail-heading">
         <button className="icon-button detail-close" onClick={onClose} aria-label={t.close}><X size={21} aria-hidden="true" /></button>
-        <h1 ref={heading} tabIndex={-1} id={titleId}>{title}</h1>
+        <h1 className={catalogueTitle ? "catalogue-heading" : undefined} ref={heading} tabIndex={-1} id={titleId}>{title}</h1>
         {subtitle && <p className="meta">{subtitle}</p>}
       </header>
       {children}

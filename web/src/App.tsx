@@ -3,13 +3,16 @@ import { CircleAlert, Moon, Sun, WifiOff, X } from 'lucide-react'
 import { en } from './i18n/en'
 import type { Messages } from './i18n/en'
 import type { Catalogue, Manifest, ReleaseBundle } from './lib/contracts'
+import { restoredStateId } from './lib/national-manifest'
 import { formatters } from './lib/format'
 import { todayInIst } from './lib/market-data'
 import { localDataIsCurrent, reopenFirstView, watchLocalDataReset } from './lib/local-data'
-import { firstOpenSelection, loadBundle, loadHealth, supportedSelection } from './lib/published'
-import type { Selection } from './lib/published'
+import { firstOpenSelection, supportedSelection } from './lib/pilot-selection'
+import type { Selection } from './lib/pilot-selection'
+import { loadBundle, loadHealth } from './lib/published'
+import type { BundleSnapshot } from './lib/published'
 import { legacyDefaultSelection } from './lib/example-costs'
-import { InvalidBundle } from './lib/validate'
+import { InvalidBundle } from './lib/published-checks'
 import { installDismissedKey, loadSettings, saveSettings } from './lib/settings'
 import type { Settings } from './lib/settings'
 import { UpdateNotice } from './components/UpdateNotice'
@@ -107,6 +110,13 @@ function LocalizedApp() {
   const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
   const dark = settings.theme === 'dark' || (settings.theme === 'system' && systemDark)
   const t = settings.language === 'hi' ? use(loadHindi()) : en
+  const { stateId, districtId: savedDistrictId, cropId: savedCropId } = settings
+  const savedNationalSelection = useMemo(() => {
+    if (!nationalEnabled) return
+    const savedStateId = restoredStateId(savedDistrictId, stateId)
+    return savedStateId && savedDistrictId && savedCropId
+      ? { stateId: savedStateId, districtId: savedDistrictId, cropId: savedCropId } : undefined
+  }, [stateId, savedDistrictId, savedCropId])
   const format = useMemo(() => formatters(settings.language), [settings.language])
 
   function update(patch: Partial<Settings>) {
@@ -145,7 +155,7 @@ function LocalizedApp() {
     }
   }, [])
 
-  const showBundle = useEffectEvent(nationalEnabled ? () => {} : (selection: Selection, loadedKey: string, result: Awaited<ReturnType<typeof loadBundle>>) => {
+  const showBundle = useEffectEvent(nationalEnabled ? () => {} : (selection: Selection, loadedKey: string, result: BundleSnapshot) => {
     if (loadedKey !== key || isPublic) return
     if (switchingArea && selection.districtId) {
       if (!supportedSelection(result.release.catalogue, selection)) {
@@ -414,7 +424,8 @@ function LocalizedApp() {
           <button className="icon-button" aria-label={t.dismissInstall} onClick={dismissInstall}><X size={19} aria-hidden="true" /></button>
         </aside>}
         {isAbout ? <LazyPanel key="about" t={t} back={backToComparison}>
-          <About manifest={nationalManifest ?? release?.manifest} {...{ offline, format, t }} language={settings.language} />
+          <About manifest={nationalEnabled ? nationalManifest : release?.manifest} national={nationalEnabled}
+            selection={savedNationalSelection} {...{ offline, format, t }} language={settings.language} />
         </LazyPanel>
           : isSettings ? <LazyPanel key="settings" t={t} back={backToComparison}><SettingsScreen {...{ settings, update, t }} /></LazyPanel>
           : nationalEnabled ? <LazyPanel key="national" t={t} back={backToComparison}>

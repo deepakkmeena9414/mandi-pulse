@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { HistoryDay, Market, V2Observation } from '../lib/contracts'
 import type { V2Comparison } from '../lib/published-v2'
-import { loadV2Reader } from '../lib/v2-reader'
+import { loadV2Details } from '../lib/v2-reader'
 import HistoryChart from './HistoryChart'
 import { DetailSheet } from './DetailSheet'
 import { ObservationDate } from './NationalDated'
@@ -28,14 +28,18 @@ export default function NationalMandi({ comparison, row, market, format, t, clos
     if (!attempt) return
     let active = true
     const { entry, state, cropId, quoteShard } = comparison
-    void loadV2Reader().then((reader) => reader.loadHistory(entry, state, cropId, market.id, row, quoteShard))
+    void loadV2Details().then((reader) => reader.loadHistory(entry, state, cropId, market.id, row, quoteShard))
       .then((days) => { if (active) setHistory(days) }, () => { if (active) setHistory('error') })
     return () => { active = false }
   }, [attempt, comparison, market.id, row])
-  return <DetailSheet title={name} onClose={close} t={t}>
+  return <DetailSheet catalogueTitle title={name} onClose={close} t={t}>
     <section className="national stack compact">
       <p>{row.variety} · {row.grade}</p>
-      <p className="amount">{format.rupees(row.modal)}{t.unitQ} · {t.modal}</p>
+      <dl className="metrics-grid national-price-range">
+        <div><dt>{t.minimumPrice}</dt><dd>{format.rupees(row.min)}{t.unitQ}</dd></div>
+        <div><dt>{t.modal}</dt><dd>{format.rupees(row.modal)}{t.unitQ}</dd></div>
+        <div><dt>{t.maximumPrice}</dt><dd>{format.rupees(row.max)}{t.unitQ}</dd></div>
+      </dl>
       <ObservationDate {...{ row, format, t }} />
       <p>{distance}{origin && <> · {origin}</>}</p>
       <p>{t.load} · {load}</p>

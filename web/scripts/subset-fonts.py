@@ -1,5 +1,6 @@
 """Build licensed app subsets with FontTools, Brotli and HarfBuzz (hb-shape)."""
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -45,11 +46,10 @@ def make_subset(font, family, filename, codepoints, weight, glyph_ids=None):
 
 
 def hindi_heading_glyphs():
-    # Only titles and the wordmark use this face. Body copy and catalogue names use system fonts.
-    copy = (WEB / "src/i18n/hi.ts").read_text(encoding="utf8")
-    keys = ("brand", "todayHeadline", "nearestBest", "savedHeadline", "mapTitle", "alertTitle", "health", "about", "chooseLanguage",
-            "chooseCrop", "chooseDistrict", "screenError", "howCalculated", "mandiTitle")
-    texts = [re.search(rf"\b{key}:\s*(['\"])(.*?)\1", copy)[2] for key in keys]
+    # Keep the font input in sync with the translated JSX rendered in the heading face.
+    texts = json.loads(subprocess.check_output(
+        ["node", str(WEB / "scripts/hindi-heading-copy.mjs")], text=True,
+    )).values()
     words = set(re.findall(r"[\u0900-\u097f\u200c\u200d]+", " ".join(texts)))
     codepoints = {ord(char) for word in words for char in word} | {0x200C, 0x200D, 0x25CC}
     with TemporaryDirectory() as temp:
@@ -60,9 +60,10 @@ def hindi_heading_glyphs():
         font.save(font_path)
         word_path.write_text("\n".join(sorted(words)), encoding="utf8")
         shaped = subprocess.check_output(
-            ["hb-shape", "--language=hi", "--no-glyph-names", f"--text-file={word_path}", str(font_path)],
-            text=True,
+            ["hb-shape", "--language=hi", "--no-glyph-names", "--trace", f"--text-file={word_path}", str(font_path)],
+            stderr=subprocess.STDOUT, text=True,
         )
+    # Retain intermediate substitution glyphs as well as each final shaped glyph.
     glyphs = {int(glyph) for glyph in re.findall(r"(?:\[|\|)(\d+)=", shaped)}
     return codepoints, glyphs
 

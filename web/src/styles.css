@@ -1,5 +1,5 @@
 @import "tailwindcss" source(none);
-@source "./";
+@source inline("sr-only");
 
 @font-face {
   font-family: "Anek Latin";

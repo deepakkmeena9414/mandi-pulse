@@ -1,12 +1,11 @@
-import type { District, Manifest, Quote, ReleaseBundle } from '../lib/contracts'
-import type { V2Entry, V2SelectionSnapshot } from '../lib/published-v2'
+import { useEffect, useState } from 'react'
+import type { District, Quote, ReleaseBundle } from '../lib/contracts'
+import type { V2SelectionSnapshot } from '../lib/published-v2'
 import { CoverageDate } from './NationalDated'
+import { loadV2Comparison } from '../lib/v2-reader'
+import { asManifest } from '../lib/national-manifest'
 import type { NationalProps } from './NationalFlow'
 import { Today } from './Today'
-
-export function asManifest({ pointer }: V2Entry): Manifest {
-  return { ...pointer, schemaVersion: 1, sourceUpdatedAt: null }
-}
 
 /** View adapter for the existing comparison UI and exact-lot trip calculation. */
 function comparisonView({ comparison }: V2SelectionSnapshot) {
@@ -57,6 +56,19 @@ export function NationalToday({ snapshot, currentDate, now, format, t, settings,
   const detail = /^#\/mandi\/([a-z0-9_-]+)(\?from=map)?$/.exec(route)
   const detailId = detail?.[1]
   const view = route === '#/map' || detail?.[2] ? 'map' : route === '#/alerts' ? 'alerts' : 'today'
+  const [confirmedEntry, setConfirmedEntry] = useState<typeof entry>()
+  useEffect(() => {
+    let active = true
+    if (view === 'alerts' && !offline && !pending && !snapshot.saved) {
+      void loadV2Comparison().then((reader) => reader.recheckHealth(entry)).then((report) => {
+        if (active && report?.dueSlot.status === 'ok') setConfirmedEntry(entry)
+      }).catch(() => {})
+    }
+    return () => {
+      active = false
+      setConfirmedEntry(undefined)
+    }
+  }, [view, offline, pending, snapshot.saved, entry])
   const failedAttempt = entry.health?.dueSlot.status === 'failed' || entry.health?.dueSlot.status === 'late'
   return <div className="national national-area stack">
     <CoverageDate {...{ entry, currentDate, format, t }} saved={snapshot.saved || offline} />
@@ -73,6 +85,7 @@ export function NationalToday({ snapshot, currentDate, now, format, t, settings,
       changeAlert: (trip, alertWhenPays) => update({ trip, alertWhenPays }),
       focusLot: route === '#/confirm-lot',
       national: comparison,
+      nationalCheckConfirmed: !offline && !pending && !snapshot.saved && confirmedEntry === entry,
       gross: stateInfo?.hasGross ? () => openGross(state.stateId) : undefined,
       nearbyDistrict: chooseDistrict,
     }} />

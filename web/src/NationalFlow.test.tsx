@@ -9,7 +9,7 @@ import { App } from './App'
 import { en } from './i18n/en'
 import { formatters } from './lib/format'
 import { loadSettings, saveSettings } from './lib/settings'
-import type { V2Anchors, V2Catalogue, V2District, V2State } from './lib/contracts'
+import type { V2Anchors, V2Catalogue, V2District, V2Health, V2Quotes, V2State } from './lib/contracts'
 
 vi.hoisted(() => { vi.stubEnv('MODE', 'national') })
 
@@ -18,6 +18,7 @@ const fixtures = new FileURL('../../data/fixtures/v2/', import.meta.url)
 const registry = JSON.parse(readFileSync(new FileURL('../../config/registry/states.json', import.meta.url), 'utf8')) as
   { id: string; names: { en: string; hi: string }; lgdCode: number; kind: 'state' | 'ut' }[]
 const selection = { stateId: 'mp', districtId: 'mp-ujjain', cropId: 'soybean' }
+const yellowLot = { ...selection, variety: 'Yellow', grade: 'FAQ', confirmed: true }
 let root: Root
 let host: HTMLDivElement
 let files: Map<string, string | null>
@@ -42,7 +43,11 @@ function button(name: string) {
   return found
 }
 async function click(name: string) {
-  await act(async () => button(name).click())
+  await act(async () => {
+    const from = window.location.hash
+    button(name).click()
+    if (window.location.hash !== from) window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
 }
 async function until(check: () => void) {
   await vi.waitFor(async () => { await act(async () => {}); check() }, { timeout: 2500, interval: 20 })
@@ -94,6 +99,7 @@ beforeEach(async () => {
   vi.stubGlobal('caches', {
     match: async (key: string) => cache.get(key)?.clone(),
     open: async () => ({
+      keys: async () => [...cache.keys()].map((key) => new Request(key)),
       match: async (key: string) => cache.get(key)?.clone(),
       put: async (key: string, value: Response) => { cache.set(key, value.clone()) },
     }),
@@ -101,7 +107,11 @@ beforeEach(async () => {
   fetchFile.mockReset()
   fetchFile.mockImplementation(async (url) => {
     if (!online) throw new Error('Offline fixture')
-    const path = new URL(String(url)).pathname.split('/data/v2/').at(-1)
+    const pathname = new URL(String(url)).pathname
+    if (pathname.endsWith('/data/v1/latest.json')) {
+      return new Response(readFileSync(new FileURL('../fixtures/published-2026-11-29/data/v1/latest.json', import.meta.url), 'utf8'))
+    }
+    const path = pathname.split('/data/v2/').at(-1)
     if (!path || !/^[a-z0-9_/.-]+\.json$/.test(path)) throw new Error('Fixtures only')
     const key = 'data/v2/' + path
     try {
@@ -151,7 +161,7 @@ it('offers language, then all 36 states and UTs with no default or location requ
 })
 
 it('restores a saved selection and shows stale, daily-only, fee unknown and actual fetched time', async () => {
-  saveSettings({ ...loadSettings(), ...selection })
+  saveSettings({ ...loadSettings(), ...selection, lot: yellowLot })
   await open()
   await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
   expect(host.querySelector('.national-dates')?.getAttribute('data-stale')).toBe('true')
@@ -376,4 +386,275 @@ it('keeps the comparison selection intact and reopens saved gross prices offline
   expect(host.textContent).toContain('Cached as of')
   expect(requests()).toHaveLength(0)
   expect(loadSettings()).toMatchObject(selection)
+})
+
+const stableHealth = 'data/v2/health.json'
+const quotePath = base + 'quotes/mp/soybean.json'
+
+async function navigate(hash: string) {
+  await act(async () => {
+    window.location.hash = hash
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+}
+
+function promote(replacements: Readonly<Record<string, unknown>>, retiredPath: string) {
+  const nextBase = base.replace('a'.repeat(64), 'b'.repeat(64))
+  for (const path of ['catalogue.json', ...Object.keys(replacements)]) {
+    const value = replacements[path] ?? fixture(base + path)
+    files.set(nextBase + path, JSON.stringify(value).replaceAll('a'.repeat(64), 'b'.repeat(64)))
+  }
+  files.set('data/v2/latest.json', JSON.stringify(fixture('data/v2/latest.json')).replaceAll('a'.repeat(64), 'b'.repeat(64)))
+  files.delete(base + retiredPath)
+  // Intercept only the retired response; every other read stays in the fixture transport.
+  const transport = fetchFile.getMockImplementation()!
+  fetchFile.mockImplementation((url, options) => String(url).endsWith(base + retiredPath)
+    ? Promise.resolve(new Response(null, { status: 404 })) : transport(url, options))
+}
+
+it.each(['ok', 'failed', 'pending', 'missing', 'mismatch'] as const)(
+  'keeps the estimate and previews a verified alert only after a confirmed successful check (%s)', async (status) => {
+    const path = base + 'districts/mp-dewas.json'
+    const district = fixture<V2District>(path)
+    put(path, { ...district,
+      markets: district.markets.map((market) => ({ ...market, feePct: 0, feeSource: 'Fixture fee review', feeAsOf: '2026-12-05' })),
+      routes: district.routes.map((route) => ({ ...route, method: 'road', destinationMethod: 'field_verified' })),
+      validatedRoutes: [{ districtId: 'mp-dewas', marketId: 'mp-indore-main', baselineId: 'mp-dewas-main',
+        cropId: 'soybean', variety: 'Yellow', grade: 'FAQ', validatedOn: '2026-12-05', validThrough: '2026-12-07',
+        latestArrivalIST: '20:00' }],
+    })
+    const health = fixture<V2Health>(stableHealth)
+    if (status === 'missing') files.set(stableHealth, null)
+    else if (status === 'mismatch') put(stableHealth, { ...health, lastComplete: null })
+    else put(stableHealth, { ...health, dueSlot: { ...health.dueSlot, status } })
+    vi.setSystemTime(new Date('2026-12-06T10:00:00Z'))
+    const districtId = 'mp-dewas'
+    saveSettings({ ...loadSettings(), ...selection, districtId,
+      lot: { cropId: 'soybean', districtId, variety: 'Yellow', grade: 'FAQ', confirmed: true },
+      trip: { ...loadSettings().trip, vehicleId: 'pickup', rates: { pickup: 1 },
+        minimumGainPerTrip: 100, loadQuintals: 20 },
+    })
+    await open()
+    await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+    await navigate('#/alerts')
+    await step(en.alertTitle)
+    expect(Boolean(host.querySelector('.alert-preview time'))).toBe(status === 'ok')
+  },
+)
+
+it('rechecks stable health on open and separates latest status from release coverage', async () => {
+  saveSettings({ ...loadSettings(), ...selection })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  const health = fixture<V2Health>(stableHealth)
+  put(stableHealth, { ...health, dueSlot: { ...health.dueSlot, status: 'failed' }, incidents: ['fixture_failure'] })
+  await navigate('#/health')
+  await step(en.health)
+  await until(() => expect(host.querySelector('.health')?.textContent).toContain(en.attemptFailed))
+  expect(host.querySelector('.health .national-dates')?.textContent).toContain('6 Dec')
+  expect(host.querySelector('.health .national-dates')?.textContent).not.toContain(en.attemptFailed)
+  expect(requests().filter((url) => url.endsWith('/data/v2/health.json'))).toHaveLength(2)
+})
+
+it('defaults to the exact lot with the most quotes eligible after costs', async () => {
+  const districtPath = base + 'districts/mp-ujjain.json'
+  const district = fixture<V2District>(districtPath)
+  put(districtPath, { ...district, availability: district.availability.map((crop) => crop.cropId === 'soybean' ?
+    { ...crop, fresh: crop.fresh + 1 } : crop), markets: district.markets.map((market) =>
+    market.id === 'mp-ujjain-nearest' ? { ...market, feePct: 0, feeSource: 'Fixture reviewed fee', feeAsOf: '2026-12-05' } : market) })
+  const quotes = fixture<V2Quotes>(quotePath)
+  put(quotePath, { ...quotes, rows: [...quotes.rows.map((row) => row[1] === 'Other' ? [row[0], 'Zebra', ...row.slice(2)] : row),
+    ['mp-ujjain-nearest', 'Zebra', 'FAQ', 3900, 4100, 4200, 0, []]] })
+  saveSettings({ ...loadSettings(), ...selection })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  expect(host.querySelector('.rank-list')?.textContent).toContain('Ujjain market')
+  expect(host.textContent).not.toContain(en.missingBaselineQuote)
+})
+
+it('uses the successor state crops after a retired district advances the release', async () => {
+  await enter()
+  await click('Madhya Pradesh')
+  await step(en.chooseDistrict)
+  const state = fixture<V2State>(base + 'states/mp.json')
+  const district = fixture<V2District>(base + 'districts/mp-ujjain.json')
+  promote({
+    'states/mp.json': { ...state, crops: state.crops.map((crop) => crop.id === 'wheat' ?
+      { ...crop, id: 'buckwheat', names: { en: 'Buckwheat', hi: 'कुट्टू' }, sourceLabel: 'Buckwheat' } : crop) },
+    'districts/mp-ujjain.json': { ...district, markets: district.markets.map((market) => ({
+      ...market, cropIds: market.cropIds.map((id) => id === 'wheat' ? 'buckwheat' : id),
+    })), availability: district.availability.map((crop) =>
+      crop.cropId === 'wheat' ? { ...crop, cropId: 'buckwheat' } : crop) },
+  }, 'districts/mp-ujjain.json')
+  await click('Ujjain')
+  await step(en.chooseCrop)
+  expect(host.querySelector('.national-options')?.textContent).toContain('Buckwheat')
+  await click('Buckwheat')
+  await until(() => expect(loadSettings().cropId).toBe('buckwheat'))
+})
+
+it('retries retired gross prices on the latest release once', async () => {
+  await enter()
+  const path = 'gross/mp/index.json'
+  promote({ [path]: fixture(base + path) }, path)
+  await click(en.reportedPrices)
+  await until(() => expect(button('Madhya Pradesh')).toBeTruthy())
+  await click('Madhya Pradesh')
+  await until(() => expect(button('Tur')).toBeTruthy())
+  expect(requests().filter((url) => url.endsWith('/latest.json'))).toHaveLength(2)
+})
+
+it('reopens a saved gross crop offline through the comparison UI', async () => {
+  saveSettings({ ...loadSettings(), ...selection })
+  history.replaceState(null, '', '/#/reported/mp/tur')
+  await open()
+  await until(() => expect(host.textContent).toContain(en.retailMarket))
+  await navigate('#/')
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  await act(async () => root.unmount())
+  root = createRoot(host)
+  online = false
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  await click([...host.querySelectorAll<HTMLButtonElement>('.today button')].find((item) => item.getAttribute('aria-label')?.includes('Ujjain,'))!.textContent!.trim())
+  await click(en.reportedPrices)
+  await until(() => expect(button('Madhya Pradesh')).toBeTruthy())
+  await click('Madhya Pradesh')
+  await until(() => expect(button('Tur')).toBeTruthy())
+  await click('Tur')
+  await until(() => expect(host.textContent).toContain(en.retailMarket))
+  expect(loadSettings()).toMatchObject(selection)
+})
+
+it('restores the saved pilot district when a rollback left a stale national state ID', async () => {
+  saveSettings({ ...loadSettings(), ...selection, stateId: 'ld' })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  expect(host.textContent).toContain('Ujjain')
+})
+
+it('restores the saved state draft before choosing a nearby district', async () => {
+  saveSettings({ ...loadSettings(), ...selection, cropId: 'wheat' })
+  await open()
+  await until(() => expect(button('Dewas')).toBeTruthy())
+  const area = [...host.querySelectorAll<HTMLButtonElement>('.today button')].find((item) => item.getAttribute('aria-label')?.includes('Ujjain,'))!
+  await act(async () => area.click())
+  await until(() => expect(button('Lakshadweep')).toBeTruthy())
+  await click('Lakshadweep')
+  await step('Lakshadweep')
+  await click(en.backToSaved)
+  await click('Dewas')
+  await until(() => expect(loadSettings()).toMatchObject({ stateId: 'mp', districtId: 'mp-dewas', cropId: 'wheat' }))
+})
+
+it('loads only plausible GPS state shards and tolerates an unavailable candidate', async () => {
+  const path = base + 'catalogue.json'
+  const catalogue = fixture<V2Catalogue>(path)
+  const template = catalogue.states[0]!
+  put(path, { ...catalogue, states: [...catalogue.states, ...['rj', 'kl'].map((id) => ({ ...template, id,
+    lgdCode: id === 'rj' ? '8' : '32', hasPolygons: true, hasComparison: false, hasGross: false, sourceLabels: [],
+  }))] })
+  const anchorPath = base + 'geography/anchors.json'
+  const anchors = fixture<V2Anchors>(anchorPath)
+  put(anchorPath, { ...anchors, districts: [...anchors.districts,
+    { stateId: 'rj', districtId: 'rj-nearby', names: { en: 'Nearby', hi: 'पास' }, anchor: [75.8, 24] },
+    { stateId: 'kl', districtId: 'kl-distant', names: { en: 'Distant', hi: 'दूर' }, anchor: [76.2, 10] },
+  ] })
+  await enter()
+  await locate(75.78, 23.18, 100)
+  await step(en.locationConfirm)
+  expect(button('Ujjain')).toBeTruthy()
+  expect(requests().some((url) => /\/(states|polygons)\/kl.json$/.test(url))).toBe(false)
+})
+
+it('allows another GPS request after visiting Data Health cancels the first', async () => {
+  await enter()
+  await click(en.location)
+  await navigate('#/health')
+  await step(en.health)
+  await navigate('#/')
+  await step(en.chooseState)
+  expect(button(en.location).disabled).toBe(false)
+  await locate(75.78, 23.18, 100)
+  await step(en.locationConfirm)
+})
+
+it('shows the capture but omits unverified feed check time', async () => {
+  files.set(stableHealth, null)
+  await enter()
+  expect(host.querySelector('.national-dates')?.textContent).toContain('Reports so far · 6 Dec')
+  expect(host.querySelector('.national-dates')?.textContent).not.toContain('checked')
+  expect(host.querySelector('.national-dates time')?.getAttribute('datetime')).toBe('2026-12-06T09:46:00Z')
+})
+
+it('shows the minimum and maximum alongside the modal in national mandi detail', async () => {
+  history.replaceState(null, '', '/#/mandi/mp-dewas-main')
+  saveSettings({ ...loadSettings(), ...selection, lot: yellowLot })
+  await open()
+  await until(() => expect(host.querySelector('dialog h1')?.textContent).toContain('Dewas'))
+  for (const price of [4130.25, 4200.50, 4288.75]) {
+    expect(host.querySelector('dialog')?.textContent).toContain(formatters('en').rupees(price))
+  }
+})
+
+it('shows the national release after cold Data Health to About on a bridge', async () => {
+  history.replaceState(null, '', '/#/health')
+  await open()
+  await step(en.health)
+  await until(() => expect(host.querySelector('.national-dates')).toBeTruthy())
+  await act(async () => host.querySelector<HTMLElement>('main a[href="#/about"]')!.click())
+  await step(en.about)
+  await until(() => expect(host.querySelector('.about')?.textContent).toContain('a'.repeat(64)))
+  expect(requests().some((url) => url.includes('/data/v1/'))).toBe(false)
+})
+
+it('uses the same 24-hour IST time in the feed check and capture on Today', async () => {
+  await enter()
+  const dates = host.querySelector('.national-dates')?.textContent
+  expect(dates).toContain('15:15 IST')
+  expect(dates).toContain('15:16 IST')
+})
+
+it('puts spaces around the quote-date separators in the comparison text', async () => {
+  saveSettings({ ...loadSettings(), ...selection, lot: yellowLot })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  expect(host.querySelector('.hero-source-link')?.textContent).toContain(' · 6 Dec')
+})
+
+it('uses a native compact disclosure for the itemised national calculation', async () => {
+  saveSettings({ ...loadSettings(), ...selection })
+  await open()
+  await until(() => expect(host.querySelector('.national-receipt summary')).toBeTruthy())
+  const disclosure = host.querySelector<HTMLDetailsElement>('.national-receipt')!
+  expect(disclosure.classList.contains('state-panel')).toBe(false)
+  expect(disclosure.open).toBe(false)
+  await act(async () => disclosure.querySelector('summary')!.click())
+  expect(disclosure.open).toBe(true)
+  expect(disclosure.querySelector('dl')?.textContent).toContain(en.feeOnGross)
+})
+
+it('pins each national picker row to the start with a 48 px target', () => {
+  const css = readFileSync(new FileURL('./components/National.css', import.meta.url), 'utf8')
+  const row = css.match(/\.national-options \.button\s*\{([^}]+)\}/)?.[1]
+  expect(row).toMatch(/justify-content:\s*start/)
+  expect(row).toMatch(/text-align:\s*start/)
+  expect(row).toMatch(/padding-inline:\s*12px/)
+  expect(css).toMatch(/\.national \.button[^{}]*\{[^}]*min-block-size:\s*48px/)
+})
+
+it('shows a cached v2 release on a cold offline About visit after migrating pilot settings', async () => {
+  saveSettings({ ...loadSettings(), districtId: selection.districtId, cropId: selection.cropId })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  await until(() => expect([...cache.keys()].some((key) => key.includes('/selection/mp/mp-ujjain/soybean'))).toBe(true))
+  await act(async () => root.unmount())
+  root = createRoot(host)
+  online = false
+  history.replaceState(null, '', '/#/about')
+  fetchFile.mockClear()
+  await open()
+  await step(en.about)
+  await until(() => expect(host.querySelector('.about code')?.textContent).toBe('a'.repeat(64)))
+  expect(requests()).toEqual([])
 })
