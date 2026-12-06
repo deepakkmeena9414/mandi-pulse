@@ -15,6 +15,8 @@
 
 ## Triggers and permissions
 
+Deploy the separate Mumbai IST dispatcher with all schedules disabled. Follow the owner activation sequence and verify both targets before enabling Scheduler. [IST dispatcher runbook](../infra/aws/dispatcher/README.md#deploy-and-activate)
+
 | Workflow | Triggers | Token permissions |
 |---|---|---|
 | CI | Pull requests and pushes to `main` | `contents: read` |
@@ -69,7 +71,9 @@ gh workflow run capture.yml --ref main -f arrival_date=2026-11-29
 
 ## History and Pages data contract
 
-GitHub Releases named `data-archive-YYYY-MM` contain the append-only archive specified in [ADR 0002](adr/0002-dated-history.md). The raw record assets are `YYYY-MM-DD-<records-sha256>.json.gz`, grouped by IST arrival month. Each `YYYY-MM-DD-capture-<receipt-sha256>.json` receipt links to its raw asset by `recordsSha256` and records the fetch time, source update, row count and request count. Identical rows share a raw asset. Corrections retain earlier revisions and use the newest complete receipt for each day in the 30-day history. Review archive size monthly. [GitHub Releases limits](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)
+GitHub Releases named `data-archive-YYYY-MM` store raw assets named `YYYY-MM-DD-<records-sha256>.json.gz` and receipts named `YYYY-MM-DD-capture-<receipt-sha256>.json` by IST arrival month. Both receipt formats link to their raw asset by `recordsSha256`. V2 also records the source, resource UUID, adapter version, upstream tokens, expected and received totals, page size and capture kind. Identical raw rows for the same day reuse a raw asset, even after the source version changes. The pilot publishes and manually recovers from v1 daily receipts. [ADR 0002](adr/0002-dated-history.md) · [ADR 0010](adr/0010-two-feed-capture-and-schedule.md) · [GitHub Releases limits](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)
+
+Archive restore requires `site/data/v1/latest.json` to establish the active date before it downloads history. It downloads receipt metadata first across the requested months, stages files inside the archive, and verifies raw hashes and receipt counts before installing files. Uploads commit raw assets first, then receipts, then the Pages bundle. After a raw-only upload, retry the capture. The verified raw asset can be reused when the completed receipt has the same rows. After a receipt upload, a matching source probe can reuse the latest live receipt for that source and day with its original fetch time. To roll back source-aware writes, stop the v2 writer, retain the monthly assets and deploy the last known-good v1 bundle using the rollback procedure above. Keep the dual-format reader for mixed archives.
 
 Each `bundle-YYYY-MM-<run-id>-<run-attempt>.zip` lives in the release for the run's IST month. It carries the stable manifest and health report, the active immutable release and its preceding stored release when available. Before building, the serialized Pages workflow checks that its recorded commit is still the tip of `main` and checks out that exact SHA. It restores the selected bundle and retains the release currently served by Pages when switching the manifest. A redeploy of the same release preserves the predecessor already served. The public `data/v1/deployment-files.json` lists the immutable files staged for both releases. A deployment retry needs a fresh build so it can check what Pages now serves.
 
