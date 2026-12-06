@@ -365,6 +365,7 @@ it('reads a gross-only crop online and offline without a district network', asyn
   fetchFile.mockClear()
   const report = await reader.loadGross(entry, 'mp', 'tur')
   expect(report?.document.markets[0]).toMatchObject({ id: 'mp-source-only', districtId: null, reason: 'district_unknown' })
+  expect(report?.document.markets.map(({ channel }) => channel)).toEqual(['wholesale', 'other', null])
   expect(report?.observations[0]).toMatchObject({ modal: 6750.25, arrivalDate: '2026-12-05', dayStatus: 'final' })
   expect(requests()).toEqual([base + 'gross/mp/index.json', gross])
   offline = true
@@ -384,6 +385,16 @@ it.each([
   files.set(gross, JSON.stringify({ ...fixture<V2GrossPart>(gross), ...patch }))
   await expect(reader.loadGross(entry, 'mp', 'tur')).rejects.toMatchObject({ code, path: gross })
   expect(put.mock.calls.some(([key]) => key.endsWith('/tur/001.json'))).toBe(false)
+  expect(await reader.loadSavedGross('mp', 'tur')).toBeNull()
+})
+
+it.each([undefined, 'retail', false])('rejects an absent or invalid gross market channel (%s)', async (channel) => {
+  const reader = await publishedReader('v2')
+  const entry = await reader.loadEntry()
+  const part = fixture<V2GrossPart>(gross)
+  files.set(gross, JSON.stringify({ ...part, markets: part.markets.map((market, index) =>
+    index === 0 ? { ...market, channel } : market) }))
+  await expect(reader.loadGross(entry, 'mp', 'tur')).rejects.toMatchObject({ code: 'invalid', path: gross })
   expect(await reader.loadSavedGross('mp', 'tur')).toBeNull()
 })
 

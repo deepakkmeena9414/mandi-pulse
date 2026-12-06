@@ -27,6 +27,8 @@ export interface Settings {
   theme: Theme
   textScale: 100 | 115 | 130
   alertWhenPays: boolean
+  stateId?: string | null
+  nationalLanguageChosen?: boolean
   cropId: string | null
   districtId: string | null
   trip: TripSettings
@@ -65,6 +67,8 @@ export function loadSettings(): Settings {
       theme: raw.theme === 'dark' || raw.theme === 'light' ? raw.theme : 'system',
       textScale: raw.textScale === 115 || raw.textScale === 130 ? raw.textScale : 100,
       alertWhenPays: raw.alertWhenPays !== false,
+      ...(typeof raw.stateId === 'string' ? { stateId: raw.stateId } : {}),
+      ...(raw.nationalLanguageChosen === true ? { nationalLanguageChosen: true } : {}),
       cropId: typeof raw.cropId === 'string' ? raw.cropId : null,
       districtId: typeof raw.districtId === 'string' ? raw.districtId : null,
       lot: typeof lot.cropId === 'string' && typeof lot.districtId === 'string'

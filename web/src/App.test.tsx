@@ -167,6 +167,17 @@ describe('review regressions', () => {
     expect(loadSettings().alertWhenPays).toBe(false)
   })
 
+  it.each([
+    ['en', 'A?'],
+    ['hi', 'A है?'],
+  ] as const)('keeps the last lot word and question mark together with the pilot separator in %s', async (language, ending) => {
+    await openApp({ ...hoshiarpur, language, lot: { ...freshLot, confirmed: false } })
+    const prompt = find('.hero-lot p')
+    expect(prompt.querySelector('.sep-mark')).toBeTruthy()
+    expect(prompt.querySelector('.lot-question')?.textContent).toBe(ending)
+    expect(prompt.textContent?.endsWith(ending)).toBe(true)
+  })
+
   it('shows distinct options for varieties that repeat the grade after a middot', async () => {
     const quoteShard = release.quotes[0]!
     const [first, second] = quoteShard.quotes
@@ -1212,7 +1223,7 @@ describe('Vivid Bharat screens', () => {
     const date = greeting.querySelector('time')!
     expect(date.dateTime).toBe('2026-11-29')
     expect(greeting.textContent).toBe(`${t.namaste} ${date.textContent}`)
-    expect(greeting.querySelector('.sep')?.getAttribute('aria-hidden')).toBe('true')
+    expect(greeting.querySelector('.sep-mark')?.getAttribute('aria-hidden')).toBe('true')
     expect(find('.context-chips').textContent).toContain(t.gradeA)
     expect(find('.context-chips').textContent).not.toContain('·')
   })

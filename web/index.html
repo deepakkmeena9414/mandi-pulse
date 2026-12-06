@@ -22,14 +22,21 @@
     <link id="startup-font-hi" rel="preload" href="/src/fonts/anek-hindi.woff2" as="font" type="font/woff2" crossorigin media="not all" />
     <title>Mandi Pulse</title>
     <script id="startup-preferences">
+      const national = "%MODE%" === "national";
+      if (national) document.documentElement.dataset.national = '';
+      let choosingLanguage = national;
       try {
         const settings = JSON.parse(localStorage.getItem('mandi-pulse.settings.v1'));
         const root = document.documentElement;
         if (settings?.theme === 'light' || settings?.theme === 'dark') root.dataset.theme = settings.theme;
         if (settings?.language === 'hi') root.lang = 'hi-IN';
+        if (settings?.nationalLanguageChosen || settings?.language === 'hi' || settings?.districtId || settings?.cropId || settings?.stateId) {
+          choosingLanguage = false;
+        }
       } catch {}
+      if (choosingLanguage) document.documentElement.dataset.chooseLanguage = '';
       const language = document.documentElement.lang === 'hi-IN' ? 'hi' : 'en';
-      document.getElementById('startup-font-' + language).media = 'all';
+      if (!choosingLanguage) document.getElementById('startup-font-' + language).media = 'all';
     </script>
     <style>
       :root { background: #f5f6f1; }

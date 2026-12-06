@@ -49,6 +49,32 @@ function compareId(first: string, second: string) {
   return first < second ? -1 : first > second ? 1 : 0
 }
 
+/** Share the ranking's full cost and numeric eligibility with the default lot picker. */
+export function tripEstimator({ loadQuintals, ratePerVehicleKm }: TripInputs) {
+  const roundTripRate = isInRange(loadQuintals, 0) && loadQuintals > 0 && isInRange(ratePerVehicleKm, 0)
+    ? new TripDecimal(ratePerVehicleKm).times(2) : null
+  return ({ mandiId, oneWayKm, feePct, modalPerQuintal }: TripCandidate) => {
+    if (!roundTripRate || !isInRange(oneWayKm, 0) ||
+      !isInRange(feePct, 0, 100) || !isInRange(modalPerQuintal, 100)) return null
+    const freight = roundTripRate.times(oneWayKm)
+    const modal = new TripDecimal(modalPerQuintal)
+    const fee = modal.times(feePct).times('0.01')
+    // With one positive load for the lot, ordering by net per trip also orders net per quintal.
+    const exactNetPerTrip = modal.minus(fee).times(loadQuintals).minus(freight)
+    const freightPerTrip = Number(freight)
+    const freightPerQuintal = Number(freight.div(loadQuintals))
+    const feePerQuintal = Number(fee)
+    const netPerQuintal = Number(exactNetPerTrip.div(loadQuintals))
+    const netPerTrip = Number(exactNetPerTrip)
+    if (![freightPerTrip, freightPerQuintal, feePerQuintal, netPerQuintal, netPerTrip].every(Number.isFinite)) return null
+    const estimate: TripEstimate = {
+      mandiId, oneWayKm, freightPerTrip, freightPerQuintal, feePerQuintal,
+      netPerQuintal, netPerTrip, gainPerQuintal: null, gainPerTrip: null,
+    }
+    return { estimate, exactNetPerTrip }
+  }
+}
+
 export function compareTrips(
   candidates: readonly TripCandidate[],
   inputs: TripInputs,
@@ -60,36 +86,12 @@ export function compareTrips(
   const baseline = knownDistances.length === candidates.length
     ? knownDistances.sort((a, b) => a.oneWayKm - b.oneWayKm || compareId(a.mandiId, b.mandiId))[0]
     : undefined
-  const { loadQuintals, ratePerVehicleKm, minimumGainPerTrip } = inputs
-  const estimates: { estimate: TripEstimate; exactNetPerTrip: Big }[] = []
-
-  if (isInRange(loadQuintals, 0) && loadQuintals > 0 && isInRange(ratePerVehicleKm, 0)) {
-    const roundTripRate = new TripDecimal(ratePerVehicleKm).times(2)
-    for (const candidate of knownDistances) {
-      const { mandiId, oneWayKm, feePct, modalPerQuintal } = candidate
-      if (!isInRange(feePct, 0, 100) || !isInRange(modalPerQuintal, 100)) continue
-
-      const freight = roundTripRate.times(oneWayKm)
-      const modal = new TripDecimal(modalPerQuintal)
-      const fee = modal.times(feePct).times('0.01')
-      // All markets use the same positive load, so per-trip order also gives per-quintal order.
-      const exactNetPerTrip = modal.minus(fee).times(loadQuintals).minus(freight)
-      const freightPerTrip = Number(freight)
-      const freightPerQuintal = Number(freight.div(loadQuintals))
-      const feePerQuintal = Number(fee)
-      const netPerQuintal = Number(exactNetPerTrip.div(loadQuintals))
-      const netPerTrip = Number(exactNetPerTrip)
-      if (![freightPerTrip, freightPerQuintal, feePerQuintal, netPerQuintal, netPerTrip].every(Number.isFinite)) continue
-
-      estimates.push({
-        exactNetPerTrip,
-        estimate: {
-          mandiId, oneWayKm, freightPerTrip, freightPerQuintal, feePerQuintal,
-          netPerQuintal, netPerTrip, gainPerQuintal: null, gainPerTrip: null,
-        },
-      })
-    }
-  }
+  const { minimumGainPerTrip } = inputs
+  const estimateTrip = tripEstimator(inputs)
+  const estimates = knownDistances.flatMap((candidate) => {
+    const estimate = estimateTrip(candidate)
+    return estimate ? [estimate] : []
+  })
 
   const baselineNet = estimates.find(({ estimate }) => estimate.mandiId === baseline?.mandiId)?.exactNetPerTrip
   const ordered = estimates.sort((a, b) =>
@@ -100,7 +102,7 @@ export function compareTrips(
     if (baselineNet) {
       const gain = exactNetPerTrip.minus(baselineNet)
       const gainPerTrip = Number(gain)
-      const gainPerQuintal = Number(gain.div(loadQuintals))
+      const gainPerQuintal = Number(gain.div(inputs.loadQuintals))
       if (Number.isFinite(gainPerTrip) && Number.isFinite(gainPerQuintal)) {
         return { ...estimate, gainPerTrip, gainPerQuintal }
       }
