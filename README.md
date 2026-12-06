@@ -1,6 +1,6 @@
 # Mandi Pulse
 
-Mandi Pulse helps a farmer compare estimated proceeds from selling the same lot at nearby mandis, or agricultural markets.
+Mandi Pulse helps a farmer compare estimated proceeds from selling the same lot at nearby mandis, or agricultural markets. On Sunday 29 November 2026, five mandis in Seoni district, Madhya Pradesh, reported modal prices for Local maize of FAQ grade ranging from ₹2,200 to ₹2,621 per quintal in the [snapshot](data/snapshots/2026-11-29.json). The ₹421 gap is ₹8,420 for a 20-quintal load before freight and fees. The higher price is not always the better sale once the trip is paid for.
 
 [Open Mandi Pulse](https://deepakkmeena9414.github.io/mandi-pulse/)
 
@@ -38,7 +38,7 @@ The nationwide launch is being built. Package status as of 6 December 2026:
 | MP-40 | Resumable geography import | Merged |
 | MP-41 | National place registry | In progress |
 | MP-42 | Sparse comparison publisher | Planned |
-| MP-43 | Packed exact-lot history | Planned |
+| MP-43 | Packed exact-lot history | In progress |
 | MP-44 | Versioned release bridge | Planned |
 | MP-45 | Validated v2 loading | Merged |
 | MP-46 | National picker and dated views | In progress |
@@ -75,7 +75,7 @@ A quintal is 100 kg, and an APMC is an Agricultural Produce Market Committee.
 
 - Guess a price unit from the size of a price.
 - Present a price without its date.
-- Assume a fee where none has been verified; the farmer can enter a fee.
+- Present an example fee as a verified charge. An unverified fee stays unknown in published data; the estimate uses a visibly labelled 0% example until the farmer enters the real fee.
 - Present an estimated distance as a measured road distance.
 - Send device location to the service; location is used on the device to choose a district.
 - Silently update the app while an edit is open.
@@ -89,10 +89,10 @@ See the [distance decision](docs/adr/0003-distances.md), [fee decision](docs/adr
 | Understand | Probed and profiled the source; [findings](docs/01-understand.md). |
 | Plan | Set comparison and release contracts; [plan](docs/02-plan.md). |
 | Build | Implemented capture and app features; [build evidence](EVIDENCE.md). |
-| Test | Offline tests exist; the Test stage has no completed standalone row in [evidence](EVIDENCE.md). |
-| Review | Recorded findings and fixes; [review example](evidence/sessions/20261206-155801-review-trust.md). |
+| Test | Offline suites in [pipeline/tests](pipeline/tests/), [scripts/ci](scripts/ci/), [scripts/geo/tests](scripts/geo/tests/) and the [web Vitest suite](web/); [CI](.github/workflows/ci.yml) runs them on every pull request. Tests were written during Build and Review runs; [evidence](EVIDENCE.md) has no standalone Test run. |
+| Review | Independent review and fix passes are recorded; [review example](evidence/sessions/20261206-155801-review-trust.md) among 22 review records. |
 | Document | This page and licence; [stage evidence](EVIDENCE.md). |
-| Ship | The pilot is live; the Ship stage has no completed standalone row in [evidence](EVIDENCE.md). |
+| Ship | The [pilot site](https://deepakkmeena9414.github.io/mandi-pulse/) is live; [deployment](.github/workflows/deploy.yml) and [capture](.github/workflows/capture.yml) restore from the [Release archive](https://github.com/deepakkmeena9414/mandi-pulse/releases/tag/data-archive-2026-12). |
 | Automate | Built capture and freshness workflows; [capture workflow](.github/workflows/capture.yml). |
 
 The repository's [model and effort policy](AGENTS.md) is:
@@ -105,7 +105,7 @@ The repository's [model and effort policy](AGENTS.md) is:
 | Docs, copy, translation | gpt-6.1-terra | low |
 | Reviews | gpt-6.2-sol | high |
 
-Each logged run has a row in [the ledger](evidence/ledger.csv), including token counters.
+On 6 December 2026, [the ledger](evidence/ledger.csv) has 65 rows: 57 gpt-6.2-sol, 6 gpt-6.2-astra and 2 gpt-6.1-terra runs; 30 high, 28 medium and 7 low effort runs.
 The change routine is build, independent review, fix pass and human verification; see [contributing](CONTRIBUTING.md) and [evidence](EVIDENCE.md).
 
 ## Run it yourself
@@ -120,7 +120,15 @@ python3 -m unittest discover -s scripts/geo/tests
 ruby scripts/ci/check_capture_workflow.rb
 ```
 
-For the web app, install the locked dependencies, then run the checks and build:
+For the web app, stage the recorded price data before building or starting the app. This needs no API key.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m pipeline run --date 2026-11-29 \
+  --offline data/snapshots/2026-11-29.json \
+  --archive-dir /tmp/mandi-pulse-track-d-archive --output-dir web/public
+```
+
+Install the locked dependencies, then run the checks and build:
 
 ```sh
 npm --prefix web ci
@@ -128,6 +136,11 @@ npm --prefix web run lint
 npm --prefix web run typecheck
 npm --prefix web test
 npm --prefix web run build
+```
+
+Start the development server separately:
+
+```sh
 npm --prefix web run dev
 ```
 
@@ -172,7 +185,7 @@ For reporting a security issue, see [SECURITY.md](SECURITY.md).
 - The nationwide release and its cutover, rollback and mobile release gates remain to be completed.
 - The pilot has no field-validated routes or alert eligibility; notification delivery is not active.
 - Market acceptance, actual sale prices, route costs and farmer responses need field verification.
-- Some fees and market locations are unknown; an estimate may need farmer input.
+- Some fees and market locations are unknown; an unknown fee uses a labelled 0% example until the farmer enters the actual fee.
 - District boundaries are not yet supplied for the pilot map, and some locations use approximate anchors.
 - The nationwide geography settlement match rate and live import timing remain unverified.
 - Automated mobile end-to-end and performance gates are pending.
