@@ -27,6 +27,8 @@ Both capture slots stay at 07:15 and 17:15 IST. The exact-date source total meas
 
 ## Coverage and an output tree
 
+The v1 runner uses the pilot coverage configuration. For the MP-38 registry, call `load_coverage(root, use_registry=True)` from `pipeline.coverage`. The opt-in loader exposes feed- and date-specific identity, scoped unit decisions and pending review records. [Registry files and API](../config/registry/README.md)
+
 Edit [coverage.json](../config/coverage.json) to change enabled states or crops. Set `enabled` to `false` on a state or crop to retire it from publication while retaining its configured identity. Crops apply to all enabled states by default. An optional `stateIds` list narrows a crop. Preserve IDs when editing display names. Exact source labels govern matching. The catalogue exports this coverage and the selected opening district/crop.
 
 - `data/archive/YYYY-MM-DD/` holds gzipped raw records by checksum, capture receipts under `captures/`, and screened revisions under `screened-v3/{configRevision}/`. Quarantine entries identify rows by zero-based index. Review lists include unknown source labels and spelling candidates. Exclusions reconcile as exact duplicates plus equivalent quotes plus quarantined rows. Individual quarantine reasons can overlap.
