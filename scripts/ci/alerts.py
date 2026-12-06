@@ -147,27 +147,16 @@ class GitHub:
                 self.request(path + "/comments", method="POST", payload={"body": recovery})
             self.request(path, method="PATCH", payload={"state": "closed", "state_reason": "completed"})
 
-    def runner_status(self) -> str:
-        try:
-            statuses = sorted({
-                f"{runner['status']}{' (busy)' if runner['busy'] else ''}"
-                for runner in self.pages("/actions/runners", "runners")
-                if any(label["name"] == "india-capture" for label in runner["labels"])
-            })
-            return ", ".join(statuses) if statuses else "No registered india-capture runner found"
-        except (OSError, HTTPException, ValueError, KeyError, TypeError):
-            # Listing runners normally requires repository administration access.
-            pass
+    def capture_status(self) -> str:
         try:
             runs = request_json(self.api + CAPTURE_RUNS + "?branch=main&per_page=1")["workflow_runs"]
             if runs:
                 run = runs[0]
                 state = run["conclusion"] or run["status"]
-                return (f"Runner availability unavailable to this token. "
-                        f"[Latest capture run]({self.web}/actions/runs/{int(run['id'])}) is {state}.")
+                return f"[Latest capture run]({self.web}/actions/runs/{int(run['id'])}) is {state}."
         except (OSError, HTTPException, ValueError, KeyError, TypeError):
             pass
-        return "Runner availability unavailable to this token. Check Settings → Actions → Runners."
+        return f"Latest run status unavailable. [Check capture runs]({self.web}/actions/workflows/capture.yml)."
 
 
 def watchdog(github: GitHub) -> None:
@@ -187,8 +176,8 @@ def watchdog(github: GitHub) -> None:
         incident = (
             f"Pages is missing a live capture for the expected slot.\n\n{freshness.facts()}"
             f"- Data age at {checked_at.astimezone(IST).isoformat(timespec='minutes')}: {age_hours:.1f} hours\n"
-            f"- Runner: {github.runner_status()}\n\n"
-            f"Wake the Mac in India and check the india-capture runner. "
+            f"- {github.capture_status()}\n\n"
+            f"Check the hosted capture run and the Mumbai proxy logs. "
             f"[Dispatch Capture mandi data]({github.web}/actions/workflows/capture.yml) on main, "
             "then check that Deploy Pages succeeds.\n"
         )

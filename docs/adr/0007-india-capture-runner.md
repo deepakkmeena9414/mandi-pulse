@@ -1,6 +1,6 @@
 # ADR 0007 · Run capture from India
 
-**Accepted · 30 Nov 2026**
+**Superseded · 6 Dec 2026** · [ADR 0009](0009-aws-capture-proxy.md) replaces the Mac runner. The egress observations below remain the basis for routing capture through India.
 
 ## Context
 

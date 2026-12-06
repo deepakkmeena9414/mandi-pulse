@@ -13,8 +13,12 @@ from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .codec import decode, encode, parse_arrival, parse_timestamp, read_json, timestamp, utc_now
+from .sigv4 import Credentials, sign_get
 
-RESOURCE = "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070"
+RESOURCE_PATH = "/resource/9ef84268-d588-465a-a308-a864a43d0070"
+RESOURCE = f"https://api.data.gov.in{RESOURCE_PATH}"
+PROXY_REGION = "ap-south-1"
+PROXY_URL_PATTERN = re.compile(rf"https://([a-z0-9]+\.lambda-url\.{PROXY_REGION}\.on\.aws)/?")
 LIMIT = 1000
 MAX_PAGES = 32
 MAX_REQUESTS = 80
@@ -111,6 +115,21 @@ def _retry_delay(header: str | None, status: int | None, attempt: int) -> float:
         return base
 
 
+def _capture_proxy() -> tuple[str, Credentials] | None:
+    url = os.environ.get("CAPTURE_PROXY_URL")
+    if url is None:
+        return None
+    match = PROXY_URL_PATTERN.fullmatch(url)
+    if not match:
+        raise CaptureError("invalid_capture_proxy_url")
+    access_key = os.environ.get("AWS_ACCESS_KEY_ID")
+    secret_key = os.environ.get("AWS_SECRET_ACCESS_KEY")
+    session_token = os.environ.get("AWS_SESSION_TOKEN")
+    if not access_key or not secret_key or not session_token:
+        raise CaptureError("missing_capture_proxy_credentials")
+    return match[1], Credentials(access_key, secret_key, session_token)
+
+
 class LivePages:
     def __init__(self, key: str, target: date):
         self.key = key
@@ -118,15 +137,23 @@ class LivePages:
         self.requests = 0
         self.next_request = 0.0
         self.opener = build_opener(_NoRedirect())
+        self.proxy = _capture_proxy()
+
+    def _request(self, offset: int) -> Request:
+        params = {
+            "format": "json", "limit": str(LIMIT), "offset": str(offset),
+            "filters[arrival_date.keyword]": self.target.strftime("%d/%m/%Y"),
+        }
+        headers = {"User-Agent": "MandiPulse/1.0", "Accept": "application/json"}
+        if self.proxy is None:
+            query = urlencode({"api-key": self.key, **params})
+            return Request(f"{RESOURCE}?{query}", headers=headers)
+        host, credentials = self.proxy
+        url, signed_headers = sign_get(host, RESOURCE_PATH, params, {"x-datagov-key": self.key},
+                                      credentials, utc_now(), region=PROXY_REGION, service="lambda")
+        return Request(url, headers=headers | signed_headers)
 
     def __call__(self, offset: int) -> dict:
-        query = urlencode({
-            "api-key": self.key, "format": "json", "limit": LIMIT, "offset": offset,
-            "filters[arrival_date.keyword]": self.target.strftime("%d/%m/%Y"),
-        })
-        request = Request(f"{RESOURCE}?{query}", headers={
-            "User-Agent": "MandiPulse/1.0", "Accept": "application/json",
-        })
         for attempt in range(MAX_PAGE_ATTEMPTS):
             if self.requests >= MAX_REQUESTS:
                 raise CaptureError("request_budget_exceeded")
@@ -135,7 +162,7 @@ class LivePages:
             self.requests += 1
             status, retry_after = None, None
             try:
-                with self.opener.open(request, timeout=25) as response:
+                with self.opener.open(self._request(offset), timeout=25) as response:
                     if response.status != 200:
                         raise CaptureError("unexpected_http_status")
                     expected_bytes = getattr(response, "length", None)

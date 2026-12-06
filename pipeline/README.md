@@ -17,9 +17,11 @@ For live collection, set `DATA_GOV_IN_API_KEY` in the environment or in the repo
 
 ## Operations
 
-The [capture workflow](../.github/workflows/capture.yml) runs on the owner's India-based Mac at 07:15 and 17:15 IST. The launchd runner needs `gh` on its PATH or at `/opt/homebrew/bin/gh`. Each run clears `pipeline/.tmp/capture` before restoring history and the last published bundle from GitHub Releases.
+The capture workflow uses GitHub-hosted Ubuntu at 07:15 and 17:15 IST. Each run clears `pipeline/.tmp/capture` before restoring history and the last published bundle from GitHub Releases. The live step uses GitHub OIDC credentials to sign data.gov.in requests through the AWS Lambda proxy in Mumbai. [Capture workflow](../.github/workflows/capture.yml) · [ADR 0009](../docs/adr/0009-aws-capture-proxy.md)
 
-Jobs wait while the Mac sleeps and can start on wake within the 24-hour queue limit. Check Actions for job status and the app's Health page for stale quotes or an overdue attempt. From `main`, dispatch with an explicit IST `arrival_date` to retry a missed date, or set `recover` to rebuild from its archived receipt. [Runner decision](../docs/adr/0007-india-capture-runner.md)
+Set `CAPTURE_PROXY_URL` to the Mumbai Function URL and supply temporary `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` values to use the proxy. A blank or invalid URL or missing temporary credentials fails the capture. From India, leave `CAPTURE_PROXY_URL` unset to use the direct connection. [Proxy deployment](../infra/aws/README.md)
+
+Check Actions for job status and the app's Health page for stale quotes or an overdue attempt. From `main`, dispatch with an explicit IST `arrival_date` to retry a missed date, or set `recover` to rebuild from its archived receipt.
 
 Both capture slots stay at 07:15 and 17:15 IST. The exact-date source total measures what the API has published when it answers. The 2 December job completed at 09:09 IST with 238 rows after an 08:30 source update, compared with 5,746 rows on 1 December. The evening slot can pick up additional reports. A thin complete capture on a new date advances the pointer and retains eligible earlier prices. On the same date, a later complete capture with both fewer raw rows and fewer screened pilot quotes leaves the fuller capture active. The stable health report records the newer attempt as complete with `same_day_thinner_capture`.
 

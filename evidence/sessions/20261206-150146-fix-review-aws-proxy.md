@@ -1,0 +1,6 @@
+Fixed both P2 findings in PR #18. All 78 pipeline tests and 30 release and operations tests passed offline, along with the workflow check, deployment script syntax check, and CloudFormation lint.
+
+| Finding | Fix | Test | Status |
+|---|---|---|---|
+| AWS OIDC failure skipped the public health update | The workflow skips collection, saves failed-attempt health with a byte-identical `latest.json`, then exits with status 1. Backdated attempts preserve the existing reporting gaps. | Stubbed role failure and restored the saved bundle. Verified the health record, manifest bytes, exit status, and backdated gaps. [Release tests](~/Desktop/mandi-pulse/scripts/ci/test_releases.py:355) | Passed offline |
+| A truncated upstream 429 lost its retry delay | The proxy discards the unreadable body and returns HTTP 429 with the validated `Retry-After` header. | Simulated a truncated response with `Retry-After: 90` and verified that unsafe header values were dropped. [Proxy test](~/Desktop/mandi-pulse/pipeline/tests/test_capture_proxy.py:131) | Passed offline |
