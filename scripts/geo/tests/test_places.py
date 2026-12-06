@@ -3,18 +3,23 @@
 import csv
 import shutil
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import urlencode
 
-from pipeline.archive import write_json
-from pipeline.codec import ROOT, decode, digest, parse_iso_date, read_json
-from pipeline.coverage import Registry, load_coverage
-from pipeline.screen import screen
+from pipeline.archive import Archive, write_json
+from pipeline.codec import ROOT, decode, digest, parse_iso_date, read_json, timestamp
+from pipeline.collect import Capture, Probe
+from pipeline.coverage import Registry
+from pipeline.observations import merge_day
 from scripts.geo import enrichment, geocode
-from scripts.geo.build_places import ALLOCATION, GEO, REG, REVIEW, ROSTER_FILES, PlaceBuild, binding, build, load_registry, state_aliases
-from scripts.geo.import_geography import DistrictScope, WikidataDistricts, legacy_options, market_name
+from scripts.geo.build_places import ALLOCATION, GEO, REG, REVIEW, ROSTER_FILES, PlaceBuild, build, load_registry
+from scripts.geo.import_geography import DistrictScope, WikidataDistricts, frozen_registry, legacy_options, market_name
 from scripts.geo.inventory import INVENTORY
+from scripts.geo.place_aliases import binding
 from scripts.geo.place_evidence import cached_osm, district_identity
+from scripts.geo.place_names import compose_market_hindi, transliterate
+from scripts.geo.place_report import HINDI_BELT, first_pass
 from scripts.geo.tests.test_geography_import import DISTRICT_ROW, OfflineCase, SETTLEMENT_ROW, save, snapshot
 
 DAY = date(2026, 12, 6)
@@ -38,9 +43,7 @@ class NationalPlaces(OfflineCase):
         cls.roster = {name: read_json(ROOT / REG / f"{name}.json") for name in ROSTER_FILES}
 
     def previous(self):
-        staging = self.scratch / "previous-registry"
-        staging.mkdir()
-        registry = load_registry(staging, self.roster, [], [], state_aliases(ROOT))
+        registry = frozen_registry()
         self.assertEqual(registry.revision, MP40)
         return registry
 
@@ -159,29 +162,205 @@ class NationalPlaces(OfflineCase):
                                  list(self.registry.markets.values()), events)
         registry.validate_successor(self.registry)
 
-        def key(row, feed):
-            source = tuple(row[field] for field in ("state", "district", "market"))
-            day = date(2026, 12, 6)
-            place = registry.resolve_market(source, on=day, feed=feed)
-            self.assertEqual(place.entity_id, market_id)
-            return place.entity_id, row["commodity"], row["variety"], row["grade"], day
-
         for feed, spelling, since in (("historical", old, start), ("daily", new, DAY)):
             self.assertEqual(registry.resolve_market(spelling, on=since, feed=feed).entity_id, market_id)
             for outside in (since - timedelta(days=1), end):
                 self.assertIsNone(registry.resolve_market(spelling, on=outside, feed=feed).entity_id)
 
-        valid = dict(state=source[0], district=source[1], market=new[-1], commodity="Wheat",
-                     variety="Other", grade="FAQ", arrival_date="06/12/2026",
-                     min_price="2200", modal_price="2300", max_price="2400")
-        blocked = {**valid, "market": old[-1], "modal_price": "0"}
-        coverage = load_coverage(ROOT)
-        self.assertEqual(len(screen([valid], DAY, coverage).quotes), 1)
-        self.assertIn("modal_below_100", screen([blocked], DAY, coverage).quarantine[0]["reasons"])
-        historical_blocks = {key(blocked, "historical")}
-        daily_admitted = {key(valid, "daily")} - historical_blocks
-        self.assertEqual(daily_admitted, set())
-        self.assertNotIn(key({**valid, "grade": "Other"}, "daily"), historical_blocks)
+        receipts = read_json(Path(__file__).with_name("indore-alias-receipts.json"))
+        archive = Archive(self.scratch / "archive")
+        receipt_ids = {}
+        for feed, records in receipts.items():
+            update_day = DAY if feed == "daily" else end
+            update = datetime.combine(update_day, datetime.min.time(), timezone.utc) + timedelta(hours=10)
+            probe = Probe(feed, DAY, len(records), timestamp(update), None, "1", DAY)
+            receipt = archive.store_source(Capture(DAY, update + timedelta(minutes=1), update, records,
+                                                   1, False, probe))
+            receipt_ids[feed] = receipt.receipt_sha256
+
+        merged = merge_day(archive, DAY, registry, execution_day=end)
+        faq = ((market_id,), "Wheat", "Other", "FAQ")
+        other = ((market_id,), "Wheat", "Other", "Other")
+        self.assertEqual(set(merged.lots), {faq, other})
+        blocked = merged.lots[faq]
+        self.assertIsNone(blocked.prices)
+        self.assertEqual(blocked.reasons, ("impossible_range", "modal_below_100"))
+        self.assertEqual(blocked.winner.receipt, receipt_ids["historical"])
+        self.assertEqual({ref.receipt for ref in blocked.applicable}, set(receipt_ids.values()))
+        self.assertEqual({ref.key[:3] for ref in blocked.applicable}, {old, new})
+        self.assertEqual(merged.lots[other].prices, (2200, 2300, 2400))
+        self.assertTrue(merged.lots[other].daily_only)
+
+    def test_owner_review_retires_hold_and_preserves_earlier_replay(self):
+        for directory in ("config", "data"):
+            shutil.copytree(ROOT / directory, self.scratch / directory)
+        source = ("Punjab", "Fatehgarh")
+        identifier = self.districts[source]["entityId"]
+        review_day = date(2026, 12, 7)
+        review_input = read_json(self.scratch / REVIEW)
+        review_input["districtHolds"] = [row for row in review_input["districtHolds"]
+                                         if tuple(row["sourceTuple"]) != source]
+        review_input["districtAliases"].append({
+            "sourceTuple": source, "item": "Q172485", "reason": "Synthetic review of Fatehgarh Sahib",
+            "effectiveFrom": str(review_day),
+        })
+        write_json(self.scratch / REVIEW, review_input)
+
+        rebuilt = build(self.scratch)
+        for relative, contents in rebuilt.items():
+            (self.scratch / relative).write_bytes(contents)
+        self.assertEqual(rebuilt, build(self.scratch))
+        candidate = Registry(self.scratch / REG)
+        candidate.validate_successor(self.registry)
+        for feed in ("daily", "historical"):
+            before = candidate.resolve_district(source, feed=feed, on=review_day - timedelta(days=1))
+            self.assertEqual(before.reason_code, "ambiguous_district")
+            self.assertEqual(before.pending.entity_id, identifier)
+            self.assertEqual(candidate.resolve_district(source, feed=feed, on=review_day).entity_id, identifier)
+            canonical = ("Punjab", "Fatehgarh Sahib")
+            self.assertEqual(candidate.resolve_district(canonical, feed=feed, on=review_day).entity_id, identifier)
+            self.assertEqual(candidate.resolve_district(canonical, feed=feed, on=review_day - timedelta(days=1))
+                             .reason_code, "unknown_district")
+        original = read_json(ROOT / REG / "aliases.json")
+        events = read_json(self.scratch / REG / "aliases.json")
+        expected = {event["id"] for event in original if event.get("decision") == "pending"
+                    and tuple(event["sourceTuple"]) == source and event["effectiveUntil"] is None}
+        self.assertEqual(len(expected), 2)
+        self.assertEqual({event["retires"] for event in events[len(original):] if "retires" in event}, expected)
+
+    def test_all_observed_places_resolve_on_both_feeds_for_each_audit_day(self):
+        days = {parse_iso_date(obs["arrivalDate"]) for row in self.inventory["districts"]
+                for obs in row["observations"]}
+        for places, resolver in ((self.districts, self.registry.resolve_district),
+                                 (self.markets, self.registry.resolve_market)):
+            for source, place in places.items():
+                for day in days:
+                    for feed in ("daily", "historical"):
+                        result = resolver(source, feed=feed, on=day)
+                        if place.get("identityStatus") == "pending":
+                            self.assertEqual(result.reason_code, "ambiguous_district", (source, feed, day))
+                            self.assertEqual(result.pending.entity_id, place["entityId"])
+                        else:
+                            self.assertEqual(result.entity_id, place["entityId"], (source, feed, day))
+        for feed in ("daily", "historical"):
+            place = ("Punjab", "Sangrur", "Never observed synthetic mandi")
+            self.assertEqual(self.registry.resolve_market(place, feed=feed, on=DAY).reason_code, "unknown_market")
+
+    def test_cross_feed_identity_bindings_cite_observing_audit_files(self):
+        rows = read_json(ROOT / REG / "aliases.json")
+        examples = (
+            ("market", ("Punjab", "Sangrur", "Moonak APMC"), "historical", "daily",
+             "data/snapshots/2026-11-29.json"),
+            ("district", ("Andaman and Nicobar", "North and Middle Andaman "), "daily", "historical",
+             "pipeline/.tmp/audit/hist-2026-12-04.json"),
+        )
+        for kind, source, other_feed, observed_feed, observed_file in examples:
+            added, = [event for event in rows if event.get("kind") == kind and event["feed"] == other_feed
+                      and tuple(event["sourceTuple"]) == source]
+            self.assertEqual(added["decision"], "identity")
+            self.assertIn(f"{observed_feed} {observed_file}", added["evidence"])
+            original = [event for event in rows if event.get("kind") == kind and event["feed"] == observed_feed
+                        and tuple(event["sourceTuple"]) == source]
+            self.assertTrue(any(event["id"] != added["id"] and event["entityId"] == added["entityId"]
+                                for event in original))
+
+    def test_all_pilot_ids_resolve_on_both_feeds(self):
+        pilot_districts = read_json(ROOT / GEO / "districts.json")["districts"]
+        pilot_markets = read_json(ROOT / GEO / "markets.json")["markets"]
+        state_labels = {"mp": "Madhya Pradesh", "pb": "Punjab", "up": "Uttar Pradesh"}
+        days = {parse_iso_date(obs["arrivalDate"]) for row in self.inventory["districts"]
+                for obs in row["observations"]}
+        for day in days:
+            for feed in ("daily", "historical"):
+                for row in pilot_districts:
+                    source = (state_labels[row["stateId"]], row["sourceLabel"])
+                    self.assertEqual(self.registry.resolve_district(source, feed=feed, on=day).entity_id,
+                                     row["id"], (source, feed, day))
+                for row in pilot_markets:
+                    source = tuple(row["sourceTuple"])
+                    self.assertEqual(self.registry.resolve_market(source, feed=feed, on=day).entity_id,
+                                     row["id"], (source, feed, day))
+
+    def test_hindi_display_names_require_reviewed_evidence(self):
+        examples = [
+            ("Gujarat", "Amreli", "The Agricultural Produce Market Committee-Amreli"),
+            ("Chandigarh", "Chandigarh", "Chandigarh (Grain/F&V) APMC"),
+            ("Andaman and Nicobar", "North and Middle Andaman ", "Mayabander Vegetable Market"),
+        ]
+        for source in examples:
+            place = self.registry.markets[self.markets[source]["entityId"]]
+            self.assertIsNone(place["names"]["hi"], source)
+            self.assertNotIn("hi", place.get("locales", {}))
+        for places in (self.registry.districts, self.registry.markets):
+            for place in places.values():
+                hindi = place.get("locales", {}).get("hi")
+                if hindi:
+                    self.assertNotIn("scripts/geo/place_names.py", hindi["evidence"], place["id"])
+                else:
+                    self.assertIsNone(place["names"]["hi"])
+
+    def test_market_reuses_reviewed_district_name(self):
+        source = ("Bihar", "Gaya", "Gaya APMC")
+        market = self.registry.markets[self.markets[source]["entityId"]]
+        district = self.registry.districts[market["displayDistrictId"]]
+        self.assertIsNotNone(district["names"]["hi"])
+        self.assertEqual(market["names"]["hi"], district["names"]["hi"])
+        self.assertFalse(market["locales"]["hi"]["reviewed"])
+        self.assertIn(district["id"], market["locales"]["hi"]["evidence"])
+
+    def test_hindi_composition_requires_every_exact_part(self):
+        reviewed = {("mp", "Test town"): {"परीक्षण नगर": "reviewed-district"}}
+        spellings = {("mp", "Other town"): "दूसरा नगर"}
+        cases = {
+            "Test town (F&V) APMC": ("परीक्षण नगर (फल व सब्ज़ी)", "composed_place"),
+            "Test town APMC (New Mandi)": ("परीक्षण नगर (नई मंडी)", "composed_place"),
+            "Other town (Grain) APMC": ("दूसरा नगर (अनाज)", "composed_table"),
+            "Test town (F&V) (Unknown) APMC": (None, None),
+            "Test Town (New Mandi) APMC": (None, None),
+            "Other town (New Mandi) (Unknown) APMC": (None, None),
+        }
+        for english, (expected, source) in cases.items():
+            with self.subTest(english=english):
+                hindi = compose_market_hindi(english, "mp", spellings, reviewed, str(DAY))
+                self.assertEqual((hindi["text"], hindi["source"]), (expected, source))
+                self.assertTrue(hindi["needsReview"])
+        self.assertIsNone(compose_market_hindi("Test town APMC", "up", spellings, reviewed, str(DAY))["text"])
+
+    def test_pilot_hindi_names_match_serving_names(self):
+        expected = read_json(ROOT / GEO / "names.json")
+        for kind in ("districts", "markets"):
+            for row in read_json(ROOT / GEO / f"{kind}.json")[kind]:
+                actual = getattr(self.registry, kind)[row["id"]]
+                self.assertEqual(actual["names"]["hi"], expected[row["id"]]["hi"], row["id"])
+
+    def test_owner_queue_prioritizes_hindi_belt_and_counts_distinct_feed_rows(self):
+        with (ROOT / GEO / "national-owner-review.csv").open(encoding="utf-8", newline="") as handle:
+            owner = list(csv.DictReader(handle))
+        priority = [(row["state"] not in HINDI_BELT, -int(row["rows"])) for row in owner]
+        self.assertEqual(priority, sorted(priority))
+        report = (ROOT / GEO / "national-coverage.md").read_text()
+        self.assertIn("Hindi proposal", report)
+        for subset in (owner, [row for row in owner if row["task"] in {"district_hindi", "market_hindi"}]):
+            entries, reached, threshold = first_pass(subset, self.inventory, self.markets)
+            self.assertEqual(threshold, 25356)
+            self.assertIn(f"{entries:,}", report)
+            self.assertIn(f"{reached:,}", report)
+            previous, rows, _ = first_pass(subset[:entries - 1], self.inventory, self.markets)
+            self.assertIsNone(previous)
+            self.assertLess(rows, threshold)
+        proposal = next(row for row in owner if row["label"] == "Mayabander Vegetable Market"
+                        and row["task"] == "market_hindi")
+        self.assertEqual(proposal["hi"], "")
+        self.assertEqual(proposal["hindi_proposal"], transliterate(proposal["en"]))
+        aliases = [row for row in owner if row["task"] == "market_spelling"]
+        self.assertTrue(aliases)
+        for row in aliases:
+            left, right = (tuple(decode(row[field])) for field in ("source_tuple", "related_source_tuple"))
+            self.assertEqual(left[:2], right[:2])
+            for feed in ("daily", "historical"):
+                left_id = self.registry.resolve_market(left, feed=feed, on=DAY).entity_id
+                right_id = self.registry.resolve_market(right, feed=feed, on=DAY).entity_id
+                self.assertNotEqual(left_id, right_id)
 
     def test_exact_state_and_homonym_validation(self):
         state = {**self.registry.states["mp"], "searchNames": {"Madhya Pradesh"}}
@@ -269,5 +448,7 @@ class NationalPlaces(OfflineCase):
         self.assertEqual([row["districtId"] for row in audit["outliers"]], ["mp-damoh", "mp-rajgarh"])
         self.assertEqual([round(row["km"]) for row in audit["outliers"]], [247, 229])
         owner = list(csv.DictReader(rebuilt[GEO / "national-owner-review.csv"].decode().splitlines()))
-        self.assertEqual([int(row["rows"]) for row in owner], sorted((int(row["rows"]) for row in owner), reverse=True))
+        for in_belt in (True, False):
+            counts = [int(row["rows"]) for row in owner if (row["state"] in HINDI_BELT) == in_belt]
+            self.assertEqual(counts, sorted(counts, reverse=True))
         self.assertEqual(sum(row["task"] == "market_channel" for row in owner), 520)

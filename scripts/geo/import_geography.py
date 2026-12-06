@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import gzip
 import os
 import re
 from collections import Counter, defaultdict
@@ -9,10 +10,11 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from statistics import median, quantiles
+from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
 from pipeline.archive import write_json
-from pipeline.codec import IST, ROOT, digest, parse_iso_date, read_json
+from pipeline.codec import IST, ROOT, decode, digest, parse_iso_date, read_json
 from pipeline.coverage import Registry
 from pipeline.geography import MARKET_REVIEW_LIMIT_KM, haversine_km
 from scripts.geo import geocode as pilot
@@ -23,6 +25,7 @@ from scripts.geo.enrichment import (
 )
 from scripts.geo.inventory import INVENTORY
 
+FROZEN_REGISTRY = Path("data/geo/registry-mp40.json.gz")
 VERSION = 2
 POINT = re.compile(r"Point\(([^ ]+) ([^ ]+)\)")
 SETTLEMENT_LIMIT = 40  # Upper bound for individual Wikidata sample requests.
@@ -567,6 +570,10 @@ class Importer:
             return reviewed_location(self.overrides[source], scope)
         if scope.district_id in self.pilot.districts:
             return self.pilot.accepted(self.pilot.districts[scope.district_id], scope)
+        if candidate.location:
+            point = candidate.location
+            candidate = replace(candidate, status="candidate", reason="anchor_precision_unverified", location=None,
+                                candidates=(point["entityId"],), evidence=point["evidence"], candidate=point)
         names = scope.names
         cached = self.from_cache(f"{name} district, {source[0]}, India" for name in names)
         return cached or self.fallback(source, candidate, scope, transport)
@@ -709,7 +716,7 @@ class Importer:
                                       candidates=result.candidates if result else (),
                                       evidence=result.evidence if result else None)
             if result is None:
-                if not context.anchor:
+                if not context.settlement_reference:
                     result = missing("district_anchor_unresolved")
                 elif not name.place:
                     result = missing("market_place_name_empty")
@@ -781,9 +788,9 @@ class Importer:
                             sample_counts[market.source[0]]["pilot_matched"] += 1
                             accuracy.append(pilot_distance(market, audit.location))
                     if result is None:
-                        result = evidence.decide(place, item, wd_state, context.anchor)
+                        result = evidence.decide(place, item, wd_state, context.settlement_reference)
                         if context.result.status == "candidate" and result.location:
-                            result = replace(result, status="candidate", reason="registry_district_unbound",
+                            result = replace(result, status="candidate", reason=context.result.reason,
                                              candidates=(result.location["entityId"],),
                                              evidence=result.location["evidence"],
                                              candidate={**result.location, "matchMethod": "exact_settlement_name"},
@@ -840,7 +847,8 @@ class DistrictContext:
     match: Decision
 
     @property
-    def anchor(self):
+    def settlement_reference(self):
+        # A candidate point checks a candidate settlement, without supplying a route fallback.
         point = self.result.location or self.result.candidate
         return point if point and point["coordinates"] is not None else None
 
@@ -895,10 +903,19 @@ def report(districts, markets, registry, batches, district_entry):
                 district_entry["fetchedOn"] if district_entry else None)}
 
 
+def frozen_registry(root: Path = ROOT) -> Registry:
+    snapshot = decode(gzip.decompress((root / FROZEN_REGISTRY).read_bytes()))
+    with TemporaryDirectory() as directory:
+        staging = Path(directory)
+        for name in ("states", "commodities", "districts", "markets", "aliases"):
+            write_json(staging / f"{name}.json", snapshot[name])
+        return Registry(staging)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inventory", type=Path, default=INVENTORY)
-    parser.add_argument("--registry", type=Path, default=ROOT / "config/registry")
+    parser.add_argument("--registry", type=Path, help="Override the frozen MP-40 registry snapshot")
     parser.add_argument("--online", action="store_true", help="Owner explicitly enables public Wikidata requests")
     parser.add_argument("--national", action="store_true", help="Allow the full Wikidata plan with an owner contact")
     parser.add_argument("--sample-district", action="append", default=[], metavar="QID")
@@ -937,7 +954,7 @@ def main():
             pause = max(16, args.pause_seconds) if args.allow_nominatim else args.pause_seconds
             transport = Requests(work / "cooldown.json", budget=args.request_budget, contact=contact,
                                  resume_blocked=args.resume_blocked, pause_seconds=pause) if args.online else None
-            registry = Registry(args.registry)
+            registry = Registry(args.registry) if args.registry else frozen_registry()
             if unknown := sorted(set(args.sample_state) - registry.states.keys()):
                 parser.error(f"Unknown --sample-state IDs: {', '.join(unknown)}")
             importer = Importer(read_json(args.inventory), registry, PilotEvidence(ROOT),

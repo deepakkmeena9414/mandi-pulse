@@ -2,16 +2,21 @@
 
 import csv
 import io
+import re
 from collections import Counter, defaultdict
+from difflib import SequenceMatcher
+from itertools import combinations
 from pathlib import Path
 from statistics import median
 
-from pipeline.codec import encode
+from pipeline.codec import decode, encode
 from pipeline.geography import haversine_km
 from scripts.geo.geocode import point
-from scripts.geo.import_geography import POINT, district_label, values
+from scripts.geo.import_geography import POINT, district_label, market_name, values
+from scripts.geo.place_names import HINDI_ROUTES, transliterate
 
 GEO = "config/geo"
+HINDI_BELT = {"br", "cg", "dl", "hp", "hr", "jh", "mp", "rj", "uk", "up"}
 
 
 def source_catalogue(builder, districts, markets):
@@ -81,12 +86,12 @@ def count_coverage(registry, districts, markets):
         counts["districtLgd"] += row["lgdCode"] is not None
         counts["districtAnchored"] += row["anchor"] is not None
         counts["districtUnresolved"] += row["anchor"] is None
-        counts["districtHindi"] += not row["names"]["hi"]["needsReview"]
+        counts["districtHindi"] += row["names"]["hi"]["text"] is not None
     for row in markets.values():
         counts = coverage[row["stateId"]]
         counts["marketRegistered"] += 1
         counts["marketDistrictPending"] += row["displayDistrictId"] is None
-        counts["marketHindi"] += not row["names"]["hi"]["needsReview"]
+        counts["marketHindi"] += row["names"]["hi"]["text"] is not None
         counts["channelPending"] += row["channel"] is None
         counts["directRetail"] += row["channel"] == "other"
         counts["wholesale"] += row["channel"] == "wholesale"
@@ -101,26 +106,61 @@ def count_coverage(registry, districts, markets):
     return coverage
 
 
-def owner_review(root, inventory, districts, markets):
+def spelling_pairs(inventory):
+    """Surface similar exact labels for review only, within the same raw district."""
+    groups = defaultdict(list)
+    for row in inventory["markets"]:
+        source = tuple(row["sourceTuple"])
+        feeds = {obs["feed"] for obs in row["observations"]}
+        name = market_name(source[-1])
+        groups[source[:2]].append((source, feeds, name))
+
+    def simple(text):
+        return re.sub(r"[\W_]+", "", text.casefold())
+
+    for entries in groups.values():
+        for (left, left_feeds, first), (right, right_feeds, second) in combinations(entries, 2):
+            left_place, right_place = simple(first.place), simple(second.place)
+            if simple(left[-1]) == simple(right[-1]):
+                yield left, right, "spelling_punctuation_or_spacing"
+            elif left_place == right_place and left_place and left_feeds != right_feeds:
+                yield left, right, "same_place_check_market_descriptor"
+            elif first.rules == second.rules and min(len(left_place), len(right_place)) >= 5:
+                floor = 0.83 if left_feeds != right_feeds else 0.85
+                if left_place != right_place and SequenceMatcher(
+                        None, left_place, right_place, autojunk=False).ratio() >= floor:
+                    yield left, right, "similar_place_spelling"
+
+
+def owner_review(root, inventory, districts, markets, pairs):
     with (root / "config/registry/census/owner-review.csv").open(encoding="utf-8", newline="") as original:
         census = csv.DictReader(original)
-        fields = [*census.fieldnames, "source_tuple"]
+        fields = [*census.fieldnames, "source_tuple", "related_source_tuple", "hindi_proposal"]
         rows = list(census)
 
-    def add(kind, source, place, count, feeds, task, reason):
+    def add(kind, source, place, count, feeds, task, reason, *, related=None, proposal=None):
         rows.append({"rows": count, "task": f"{kind}_{task}", "id": place["entityId"], "label": source[-1],
                      "en": place["names"]["en"], "hi": place["names"]["hi"]["text"], "review_needed": True,
                      "feed": feeds, "state": place["stateId"], "reason": reason,
-                     "source_tuple": encode(source).decode().strip()})
+                     "source_tuple": encode(source).decode().strip(),
+                     "related_source_tuple": encode(related).decode().strip() if related else "",
+                     "hindi_proposal": proposal})
+
+    observations = {tuple(row["sourceTuple"]): row["observations"]
+                    for kind in ("districts", "markets") for row in inventory[kind]}
+
+    def audience(*sources):
+        evidence = [obs for source in sources for obs in observations.get(source, ())]
+        return sum(obs["rows"] for obs in evidence), "/".join(sorted({obs["feed"] for obs in evidence}))
 
     for kind, places in (("district", districts), ("market", markets)):
-        observations = {tuple(row["sourceTuple"]): row["observations"] for row in inventory[kind + "s"]}
         for source, place in places.items():
-            evidence = observations.get(source, [])
-            count = sum(row["rows"] for row in evidence)
-            feeds = "/".join(sorted({row["feed"] for row in evidence}))
-            if place["names"]["hi"]["needsReview"]:
-                add(kind, source, place, count, feeds, "hindi", "transliteration_needs_review")
+            count, feeds = audience(source)
+            label = place["names"]["hi"]
+            if label["needsReview"]:
+                proposal = transliterate(place["names"]["en"]) if not label["text"] else None
+                add(kind, source, place, count, feeds, "hindi",
+                    "hindi_proposal_needs_review" if proposal else "hindi_name_needs_review", proposal=proposal)
             if kind == "district":
                 if "identityReason" in place:
                     add(kind, source, place, count, feeds, "identity", place["identityReason"])
@@ -131,12 +171,67 @@ def owner_review(root, inventory, districts, markets):
                     add(kind, source, place, count, feeds, "channel", place["channelReason"])
                 if place["endpointReason"]:
                     add(kind, source, place, count, feeds, "endpoint", place["endpointReason"])
+    for left, right, reason in pairs:
+        count, feeds = audience(left, right)
+        add("market", left, markets[left], count, feeds, "spelling", reason, related=right)
+
+    rows.sort(key=lambda row: (row["state"] not in HINDI_BELT, -int(row["rows"]), row["task"],
+                               row["state"], row["label"], row.get("source_tuple", ""), row["feed"], row["id"]))
     output = io.StringIO()
     writer = csv.DictWriter(output, fieldnames=fields, lineterminator="\n")
     writer.writeheader()
-    writer.writerows(sorted(rows, key=lambda row: (-int(row["rows"]), row["task"], row["state"], row["label"],
-                                                   row.get("source_tuple", ""), row["feed"], row["id"])))
-    return output.getvalue().encode()
+    writer.writerows(rows)
+    return output.getvalue().encode(), rows
+
+
+def first_pass(rows, inventory, markets):
+    """Count distinct audit observations covered by a geographic scope in the queue prefix."""
+    scopes = defaultdict(set)
+    volumes = {}
+    for row in inventory["markets"]:
+        source = tuple(row["sourceTuple"])
+        state = markets[source]["stateId"]
+        volumes[source] = sum(obs["rows"] for obs in row["observations"])
+        for scope in ((state,), source[:2], source):
+            scopes[scope].add(source)
+    threshold = (sum(volumes.values()) + 1) // 2
+    covered = set()
+    count = 0
+    for number, row in enumerate(rows, 1):
+        selected = set()
+        for field in ("source_tuple", "related_source_tuple"):
+            if row.get(field):
+                selected.update(scopes[tuple(decode(row[field]))])
+        if row["task"] == "hindi" and row["id"] == row["state"]:
+            selected.update(scopes[(row["state"],)])
+        new = selected - covered
+        count += sum(volumes[source] for source in new)
+        if count >= threshold:
+            return number, count, threshold
+        covered.update(new)
+    return None, count, threshold
+
+
+def hindi_counts(districts, markets):
+    counts = {kind: defaultdict(Counter) for kind in ("district", "market")}
+    for kind, places in (("district", districts), ("market", markets)):
+        entities = {row["entityId"]: row for row in places.values()}
+        for row in entities.values():
+            label = row["names"]["hi"]
+            counts[kind][row["stateId"]][label["source"] if label["text"] else None] += 1
+    return counts
+
+
+def binding_counts(events, day):
+    retired = {event["retires"]: event["effectiveUntil"] for event in events if "retires" in event}
+    counts = Counter()
+    for event in events:
+        if "id" not in event:
+            continue
+        until = retired.get(event["id"], event["effectiveUntil"])
+        if event["effectiveFrom"] <= day and (until is None or day < until):
+            counts[event["kind"], event["feed"], event["decision"] == "pending"] += 1
+    return counts
 
 
 COLUMNS = (
@@ -150,7 +245,7 @@ COLUMNS = (
 )
 
 
-def coverage_report(registry, inventory, districts, markets, audit, before):
+def coverage_report(registry, inventory, districts, markets, audit, before, events, day, pairs, owner_rows):
     counts = count_coverage(registry, districts, markets)
     states = sorted(registry.states, key=lambda key: registry.states[key]["names"]["en"])
     total = sum(counts.values(), Counter())
@@ -177,7 +272,7 @@ def coverage_report(registry, inventory, districts, markets, audit, before):
         "",
         "Counts use exact observed tuples across both feeds. A pending district has an allocated ID. "
         "Markets under pending districts retain source identities and have no display district or endpoint. "
-        "Hindi columns count reviewed names. A fallback uses the accepted display-district anchor.",
+        "Hindi columns count available names. A fallback uses the accepted display-district anchor.",
         "",
         "| State or UT | " + " | ".join(label for _, label in COLUMNS) + " |",
         "|---|" + "---:|" * len(COLUMNS),
@@ -197,6 +292,43 @@ def coverage_report(registry, inventory, districts, markets, audit, before):
         reason = row["identityReason"]
         pending_by_state[row["stateId"]][reason] += 1
         lines.append(f"| {source[0]} | {source[1]} | {rows_by_source[source]} | `{reason}` |")
+
+    feed_counts = binding_counts(events, day)
+    lines.extend(["", "## Exact bindings by feed", "",
+                  f"Active on {day}. District counts include accepted display aliases and the retained pilot district.",
+                  "", "| Feed | States | Confirmed districts | Pending districts | Markets |",
+                  "|---|---:|---:|---:|---:|"])
+    for feed in ("daily", "historical"):
+        numbers = (feed_counts["state", feed, False], feed_counts["district", feed, False],
+                   feed_counts["district", feed, True], feed_counts["market", feed, False])
+        lines.append(f"| {feed} | " + " | ".join(f"{count:,}" for count in numbers) + " |")
+    for kind in ("districts", "markets"):
+        by_feed = Counter(tuple(sorted({obs["feed"] for obs in row["observations"]})) for row in inventory[kind])
+        lines.extend(["", f'Exact {kind} observed with identical spellings on both feeds '
+                          f'{by_feed["daily", "historical"]:,}. Daily only {by_feed["daily",]:,}. '
+                          f'Historical only {by_feed["historical",]:,}.'])
+    lines.extend(["", "### Market spelling pairs for owner review", "",
+                  "These pairs use exact raw districts and similar place labels or different descriptors. "
+                  "Each tuple keeps its own ID.",
+                  "", "| Source state | Raw district | First market | Second market | Review reason |",
+                  "|---|---|---|---|---|"])
+    for left, right, reason in pairs:
+        lines.append(f"| {left[0]} | {left[1]} | {left[-1]} | {right[-1]} | {reason.replace('_', ' ')} |")
+
+    names = hindi_counts(districts, markets)
+    lines.extend(["", "## Hindi names by route", "",
+                  "Each cell gives district entities / market entities, including the retained pilot district. "
+                  "Table means an exact curated spelling. Table + parts and Place + parts are compositions awaiting review. "
+                  "Null names leave the source spelling available for display and search.",
+                  "", "| State or UT | " + " | ".join(label for _, label in HINDI_ROUTES) + " |",
+                  "|---|" + "---:|" * len(HINDI_ROUTES)])
+    for state in states:
+        numbers = (f'{names["district"][state][route]} / {names["market"][state][route]}'
+                   for route, _ in HINDI_ROUTES)
+        lines.append(f'| {registry.states[state]["names"]["en"]} | ' + " | ".join(numbers) + " |")
+    totals = [sum(names[kind].values(), Counter()) for kind in ("district", "market")]
+    lines.append("| **Total** | " + " | ".join(f"{totals[0][route]:,} / {totals[1][route]:,}"
+                                              for route, _ in HINDI_ROUTES) + " |")
 
     lines.extend(["", "## Ten weakest reporting jurisdictions", "",
                   "Ordered by the share of district tuples confirmed, then by market endpoint coverage, district count and state ID. "
@@ -224,25 +356,46 @@ def coverage_report(registry, inventory, districts, markets, audit, before):
         lines.append(f'| {label} | {sample["medianKm"]:.2f} | {sample["over20Km"]} | {sample["over30Km"]} | {sample["over200Km"]} |')
     lines.extend(["", "The first-point pass gives the maintainer's rounded 15.7 km median. The last-point pass "
                   "gives 31% over 20 km, and the farthest-point pass gives 11% over 30 km. A single selection rule "
-                  "for the maintainer's complete headline was unavailable. All three passes identify the same outliers.", ""])
+                  "for the maintainer's complete headline could not be reconstructed. All three passes identify the same outliers.", ""])
     for outlier in audit["outliers"]:
         lines.append(f'- {outlier["districtId"]}, {outlier["item"]}, {outlier["km"]:.2f} km.')
     lines.extend(["", "These points remain candidate evidence. The build only assigns trip anchors from reviewed "
                   "location overrides or accepted cached OpenStreetMap results.", "",
                   "## Review queue", "",
                   "The combined sheet contains MP-39's original entries and exact district and market tasks. "
-                  "Sort is by affected raw row count. Use the `task` column to filter Hindi names, identity, "
-                  "channel or endpoint reviews. [Owner review](national-owner-review.csv)", ""])
+                  "The Hindi belt comes first (Bihar, Chhattisgarh, Delhi, Haryana, Himachal Pradesh, Jharkhand, "
+                  "Madhya Pradesh, Rajasthan, Uttarakhand and Uttar Pradesh), then each group descends by feed row count. "
+                  "The Hindi proposal column carries machine suggestions for owners to review. "
+                  "Use the `task` column to filter names, identity, channel or endpoint reviews. "
+                  "[Owner review](national-owner-review.csv)", ""])
+    number, covered, threshold = first_pass(owner_rows, inventory, markets)
+    if number is not None:
+        lines.append(f"The first {number:,} sheet rows reach the halfway threshold of {threshold:,} feed observations. "
+                     f"Their state and place scopes span {covered:,} distinct feed observations. "
+                     "This includes the already-reviewed state name rows inherited from MP-39. "
+                     "Overlapping state, district and market tasks count each observation once.")
+    else:
+        lines.append(f"The sheet's geographic scopes cover {covered:,} distinct observations. "
+                     f"The halfway threshold is {threshold:,}.")
+    name_rows = [row for row in owner_rows if row["task"] in {"district_hindi", "market_hindi"}]
+    name_entries, name_coverage, _ = first_pass(name_rows, inventory, markets)
+    if name_entries is not None:
+        lines.append(f"For place-name review, the first {name_entries:,} rows after filtering to district and market Hindi "
+                     f"tasks cover {name_coverage:,} distinct feed observations.")
+    lines.append("")
     return "\n".join(lines).encode()
 
 
-def reports(root, builder, registry, districts, markets):
+def reports(root, builder, registry, districts, markets, events):
     audit = distance_audit(builder)
     _, _, states = builder.importer.districts(builder.wikidata, None)
     before = sum(states.values(), Counter())
+    pairs = list(spelling_pairs(builder.inventory))
+    owner_csv, owner_rows = owner_review(root, builder.inventory, districts, markets, pairs)
     return {
-        Path(GEO) / "national-coverage.md": coverage_report(registry, builder.inventory, districts, markets, audit, before),
-        Path(GEO) / "national-owner-review.csv": owner_review(root, builder.inventory, districts, markets),
+        Path(GEO) / "national-coverage.md": coverage_report(
+            registry, builder.inventory, districts, markets, audit, before, events, builder.day, pairs, owner_rows),
+        Path(GEO) / "national-owner-review.csv": owner_csv,
         Path("data/geo/cache/mp41/district-distance-audit.json"): encode(audit),
         Path(GEO) / "national-sources.json": encode({"schema": 1, "sources": source_catalogue(builder, districts, markets)}),
     }

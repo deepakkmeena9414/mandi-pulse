@@ -1,7 +1,7 @@
 """Rebuild MP-41's national registry and geography from frozen local evidence."""
 
 import argparse
-import unicodedata
+from collections import defaultdict
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,16 +10,18 @@ from pipeline.archive import atomic_write
 from pipeline.codec import ROOT, digest, encode, parse_iso_date, read_json
 from pipeline.coverage import FEE_FIELDS, UNKNOWN_FEE, Registry
 from pipeline.geography import district_neighbours
-from scripts.geo.build_names import DISTRICT_SUFFIX
 from scripts.geo.enrichment import DISTRICT_QUERY, cached_query
 from scripts.geo.import_geography import (
-    APMC, Importer, PilotEvidence, WikidataDistricts, labels_at, market_name, missing, review,
+    APMC, Importer, PilotEvidence, WikidataDistricts, market_name, missing, review,
 )
 from scripts.geo.inventory import INVENTORY
+from scripts.geo.place_aliases import AuditAliases, append_bindings
 from scripts.geo.place_evidence import (
     SettlementCache, cached_osm, district_identity, district_without_point, reviewed_endpoint,
 )
-from scripts.geo.place_names import transliterate
+from scripts.geo.place_names import (
+    PILOT_NAMES, compose_market_hindi, direct_hindi, distinct_hindi, locale_fields, reviewed_places,
+)
 from scripts.geo.place_report import reports
 
 GEO = Path("config/geo")
@@ -27,7 +29,6 @@ REG = Path("config/registry")
 REVIEW = GEO / "place-review.json"
 ALLOCATION = GEO / "place-ids.json"
 ROSTER_FILES = ("states", "commodities")
-PLACE_FILES = ("districts", "markets", "aliases")
 INVENTORY_EVIDENCE = "data/geo/inventory-2026-12-06.json"
 PILOT_ALIASES = "data/snapshots/2026-11-29-district-adjacency.json"
 CHANNEL_CONTRACT = "docs/adr/0011-nationwide-registry-and-bundle.md#register-identity-units-and-coverage-separately"
@@ -39,8 +40,7 @@ def load_registry(staging, roster, districts, markets, aliases):
     return Registry(staging)
 
 
-def state_aliases(root):
-    events = read_json(root / REG / "aliases.json")
+def state_aliases(events):
     state_ids = {row["id"] for row in events if row.get("kind") == "state"}
     return [row for row in events if row.get("kind") == "state" or row.get("retires") in state_ids]
 
@@ -50,47 +50,6 @@ def reviewed_rows(document, key):
     if len(rows) != len(document[key]):
         raise ValueError(f"Duplicate source tuple in {key}")
     return rows
-
-
-def hindi_name(name, decision, pilot, state_id, identifier, hindi, evidence, day, *, district=False):
-    accepted = decision.labels.get("hi")
-    if accepted and accepted["source"] == "reviewed_override":
-        return accepted
-    if override := pilot.name_overrides.get(identifier):
-        return labels_at(None, override["hi"], "reviewed_override", "config/geo/name-overrides.json",
-                         day, hindi_reviewed=True)["hi"]
-    if accepted and (not accepted["needsReview"] or accepted["source"] == "wikidata"):
-        return {**accepted, "needsReview": False}
-    if hindi:
-        if district:
-            hindi = DISTRICT_SUFFIX.sub("", hindi)
-        reviewed = labels_at(None, hindi, "wikidata", evidence, day, hindi_reviewed=True)
-        if "hi" in reviewed:
-            return reviewed["hi"]
-    fallback = pilot.transliterations.get((state_id, name))
-    return {"text": fallback or transliterate(name), "needsReview": True, "date": None,
-            "source": "transliteration",
-            "evidence": "config/geo/name-transliterations.tsv" if fallback else "scripts/geo/place_names.py"}
-
-
-def distinct_hindi(english, hindi):
-    def normalize(text):
-        return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
-
-    if hindi["text"] and normalize(english) == normalize(hindi["text"]):
-        return {**hindi, "text": None, "needsReview": True}
-    return hindi
-
-
-def locale_fields(english, hindi):
-    localized = hindi["text"]
-    fields = {"names": {"en": english, "hi": localized}}
-    if localized:
-        evidence = hindi["evidence"]
-        if isinstance(evidence, dict):
-            evidence = f'{hindi["source"]}: {evidence["cacheKey"]}; {hindi["date"]}'
-        fields["locales"] = {"hi": {"name": localized, "evidence": evidence, "reviewed": not hindi["needsReview"]}}
-    return fields
 
 
 def channel_for(raw, prior, day):
@@ -131,27 +90,12 @@ def allocator(groups, pinned_rows, prefix):
     return {source: assigned[identity] for source, (identity, _) in sorted(groups.items())}
 
 
-def arrival_starts(row):
-    starts = {}
-    for observation in row["observations"]:
-        feed = observation["feed"]
-        day = parse_iso_date(observation["arrivalDate"]).isoformat()
-        starts[feed] = min(day, starts.get(feed, day))
-    return starts
-
-
-def binding(kind, entity, feed, source, start, decision, evidence):
-    suffix = digest([feed, source, start])[:24]
-    return {"id": f"{kind}-{suffix}", "kind": kind, "entityId": entity, "feed": feed,
-            "sourceTuple": source, "effectiveFrom": start, "effectiveUntil": None,
-            "decision": decision, "evidence": evidence}
-
-
 class PlaceBuild:
-    def __init__(self, root, baseline, inventory, review_input, pinned, *, wikidata_dir=None):
+    def __init__(self, root, baseline, inventory, review_input, pinned, *, wikidata_dir=None, pending_sources=()):
         self.root = root
         self.baseline = baseline
         self.pilot = PilotEvidence(root)
+        self.pilot_names = read_json(root / PILOT_NAMES)
         self.day = parse_iso_date(review_input["reviewDate"]).isoformat()
         self.frozen = wikidata_dir or root / "data/geo/wikidata"
         entry = cached_query(self.frozen, DISTRICT_QUERY, None)
@@ -160,6 +104,7 @@ class PlaceBuild:
         self.wikidata = WikidataDistricts(entry)
         self.settlements = SettlementCache(self.frozen)
         self.inventory = inventory
+        self.audit_aliases = AuditAliases(inventory)
         self.importer = Importer(inventory, baseline, self.pilot, {}, {}, None, self.frozen)
         self.aliases = reviewed_rows(review_input, "districtAliases")
         self.holds = reviewed_rows(review_input, "districtHolds")
@@ -167,6 +112,7 @@ class PlaceBuild:
         self.osm_approvals = reviewed_rows(review_input, "cachedOsm")
         self.market_displays = reviewed_rows(review_input, "marketDisplays")
         self.pinned = pinned
+        self.pending_sources = pending_sources
         self.pilot_config = {row["id"]: row for row in read_json(root / "config/coverage.json")["markets"]}
 
     def point(self, source, scope, prior, *, market=False, place=None, anchor=None):
@@ -196,6 +142,18 @@ class PlaceBuild:
                 return review("reviewed_osm_identity_mismatch")
             return cached_osm(self.root, grant, scope, market=market, place=place, anchor=anchor)
         return approved
+
+    def state_bindings(self):
+        by_label = defaultdict(list)
+        for row in self.inventory["districts"]:
+            by_label[row["sourceTuple"][0]].extend(row["observations"])
+        for label, observations in sorted(by_label.items()):
+            state, error = self.importer.state_for({"sourceTuple": (label,), "observations": observations})
+            if error:
+                raise ValueError(f"Missing reviewed state for {label}")
+            for event in self.audit_aliases.bindings(
+                    "state", state["id"], (label,), observations, "identity", INVENTORY_EVIDENCE):
+                yield event, None
 
     def resolve_districts(self):
         observed = {tuple(row["sourceTuple"]): row for row in self.inventory["districts"]}
@@ -237,7 +195,8 @@ class PlaceBuild:
             scope = replace(scope, district={"id": key, "names": {"en": name}},
                             names=tuple(sorted({*scope.names, identity.name, name})))
             point = (self.point(source, scope, prior) if not pending else None) or district_without_point(identity)
-            hindi = hindi_name(name, point, self.pilot, state_id, key, identity.hindi, identity.evidence, self.day, district=True)
+            hindi = direct_hindi(name, point, self.pilot, state_id, prior, self.pilot_names,
+                                 identity.hindi, identity.evidence, self.day, district=True)
             hindi = distinct_hindi(name, hindi)
             row_evidence = identity.evidence
             if prior:
@@ -258,28 +217,28 @@ class PlaceBuild:
                               "anchorReason": point.reason, "anchorReview": point.evidence}
             if pending:
                 output[source]["identityReason"] = identity.reason
-            for feed, start in arrival_starts(row).items():
-                canonical = (source[0], name)
-                established = not pending and canonical != source and (
-                    canonical not in work or keys.get(canonical) == key)
-                if established:
-                    canonical_event = binding("district", key, feed, canonical, start, "identity", row_evidence)
-                    slot = (feed, canonical)
-                    if slot not in events or start < events[slot]["effectiveFrom"]:
-                        events[slot] = canonical_event
-                source_event = binding("district", key, feed, source, start,
-                                       "pending" if pending else "rename" if established else "identity",
-                                       row_evidence + (f"; {identity.reason}" if pending else ""))
-                slot = (feed, source)
-                if slot not in events or start < events[slot]["effectiveFrom"]:
-                    events[slot] = source_event
+            reviewed_on = None
+            if not pending and source in self.pending_sources:
+                owner_review = self.aliases.get(source, {})
+                reviewed_on = parse_iso_date(owner_review.get("effectiveFrom", self.day)).isoformat()
+            canonical = (source[0], name)
+            established = not pending and canonical != source and (
+                canonical not in work or keys.get(canonical) == key)
+            if established:
+                for event in self.audit_aliases.bindings("district", key, canonical, row["observations"],
+                                                        "identity", row_evidence, start=reviewed_on):
+                    slot = event["feed"], canonical
+                    if slot not in events or event["effectiveFrom"] < events[slot][0]["effectiveFrom"]:
+                        events[slot] = event, None
+            for event in self.audit_aliases.bindings("district", key, source, row["observations"],
+                                                    "pending" if pending else "identity", row_evidence):
+                events[event["feed"], source] = event, reviewed_on
         plain = {key: {"stateId": scope.state["id"], "anchor": anchor and anchor["coordinates"]}
                  for key, (scope, _, anchor) in contexts.items()}
         neighbours = district_neighbours(plain)
         for row in output.values():
             row["neighbourIds"] = neighbours[row["entityId"]]
-        events = sorted(events.values(), key=lambda event: (event["decision"] == "rename", event["sourceTuple"],
-                                                             event["feed"]))
+        events = [plan for _, plan in sorted(events.items())]
         return entities, output, contexts, events, keys
 
     def resolve_markets(self, districts, contexts):
@@ -306,15 +265,10 @@ class PlaceBuild:
             display = (display_review["name"] if display_review else
                        prior["names"]["en"] if prior else source[2].strip())
             anchor, endpoint = self.market_endpoint(source, prior, contexts.get(district_id), names)
-            label = hindi_name(display, endpoint, self.pilot, state_id, key, None, None, self.day)
-            if display_review and label["needsReview"]:
-                label = {"text": source[2], "source": "feed_source", "date": self.day,
-                         "evidence": INVENTORY_EVIDENCE, "needsReview": True}
-            if label["needsReview"] and names.place and (spelling := self.pilot.transliterations.get((state_id, names.place))):
-                label = {**label, "text": spelling, "evidence": "config/geo/name-transliterations.tsv"}
-            label = distinct_hindi(display, label)
+            label = direct_hindi(display, endpoint, self.pilot, state_id, prior, self.pilot_names,
+                                 None, None, self.day)
             entity = {"id": key, "stateId": state_id, "displayDistrictId": district_id,
-                      "channel": channel, "succession": None, **locale_fields(display, label)}
+                      "channel": channel, "succession": None}
             fee = {**self.pilot_config.get(key, {}), **(prior or {})}
             if any(field in fee for field in FEE_FIELDS):
                 entity["fee"] = {field: fee.get(field) for field in FEE_FIELDS}
@@ -324,8 +278,8 @@ class PlaceBuild:
             evidence = "config/geo/markets.json" if prior else INVENTORY_EVIDENCE
             if prior and district_id != parent["entityId"]:
                 evidence += f"; {PILOT_ALIASES} (reviewed display district)"
-            for feed, start in arrival_starts(row).items():
-                events.append(binding("market", key, feed, source, start, "identity", evidence))
+            events.extend((event, None) for event in self.audit_aliases.bindings(
+                "market", key, source, row["observations"], "identity", evidence))
             output[source] = {"entityId": key, "stateId": state_id, "sourceTuple": source,
                               "displayDistrictId": district_id, "names": {"en": display, "hi": label},
                               "status": "source_only" if district_id is None or not prior else "pilot",
@@ -339,6 +293,14 @@ class PlaceBuild:
                               "rightToTrade": None, "identityEvidence": evidence}
             if display_review:
                 output[source]["displayNameEvidence"] = display_review["evidence"]
+        same_state_places = reviewed_places(districts, output)
+        for row in output.values():
+            english, hindi = row["names"]["en"], row["names"]["hi"]
+            if not hindi["text"]:
+                hindi = compose_market_hindi(english, row["stateId"], self.pilot.transliterations,
+                                             same_state_places, self.day)
+            row["names"]["hi"] = distinct_hindi(english, hindi)
+            entities[row["entityId"]].update(locale_fields(english, row["names"]["hi"]))
         return entities, output, events, keys
 
     def market_endpoint(self, source, prior, context, names):
@@ -363,7 +325,8 @@ def sorted_entities(entities):
 
 def build(root=ROOT, *, wikidata_dir=None, allocate=False):
     roster = {name: read_json(root / REG / f"{name}.json") for name in ROSTER_FILES}
-    prefix = state_aliases(root)
+    accepted = read_json(root / REG / "aliases.json")
+    previous = Registry(root / REG)
     inventory = read_json(root / INVENTORY.relative_to(ROOT))
     review_input = read_json(root / REVIEW)
     allocation_path = root / ALLOCATION
@@ -375,16 +338,19 @@ def build(root=ROOT, *, wikidata_dir=None, allocate=False):
 
     with TemporaryDirectory() as temporary:
         staging = Path(temporary)
-        baseline = load_registry(staging, roster, [], [], prefix)
-        builder = PlaceBuild(root, baseline, inventory, review_input, pinned, wikidata_dir=wikidata_dir)
+        baseline = load_registry(staging, roster, [], [], state_aliases(accepted))
+        pending_sources = {tuple(event["sourceTuple"]) for event in accepted
+                           if event.get("kind") == "district" and event["decision"] == "pending"}
+        builder = PlaceBuild(root, baseline, inventory, review_input, pinned, wikidata_dir=wikidata_dir,
+                             pending_sources=pending_sources)
         districts, geo_districts, contexts, district_events, district_ids = builder.resolve_districts()
         markets, geo_markets, market_events, market_ids = builder.resolve_markets(geo_districts, contexts)
         registry = {
             "districts": sorted_entities(districts), "markets": sorted_entities(markets),
-            "aliases": prefix + district_events + market_events,
+            "aliases": append_bindings(accepted, [*builder.state_bindings(), *district_events, *market_events]),
         }
         candidate = load_registry(staging, roster, **registry)
-        candidate.validate_successor(Registry(root / REG))
+        candidate.validate_successor(previous)
         for row in geo_markets.values():
             row["fee"] = candidate.market_fee(row["entityId"], on=parse_iso_date(builder.day))
         files = {REG / f"{name}.json": record_lines(rows) for name, rows in registry.items()}
@@ -394,7 +360,7 @@ def build(root=ROOT, *, wikidata_dir=None, allocate=False):
             GEO / "national-districts.json": sidedata(candidate, geo_districts),
             GEO / "national-markets.json": sidedata(candidate, geo_markets),
         })
-        files.update(reports(root, builder, candidate, geo_districts, geo_markets))
+        files.update(reports(root, builder, candidate, geo_districts, geo_markets, registry["aliases"]))
         return files
 
 
