@@ -1,42 +1,19 @@
 import { trailingDates } from './calendar'
 import type { Catalogue, HealthReport, Manifest, ReleaseBundle } from './contracts'
-import { legacyDefaultSelection } from './example-costs'
+import { firstOpenSelection, supportedSelection } from './pilot-selection'
+import type { Selection } from './pilot-selection'
 import { jsonResponse } from './json-response'
 import { localDataIsCurrent } from './local-data'
 import * as validate from './validate'
+import { loadV2Reader } from './v2-reader'
 
 const dataBase = 'data/v1/'
 const latestPath = `${dataBase}latest.json`
 const healthPath = `${dataBase}health.json`
 export const validatedCacheName = 'mandi-pulse-validated-v1'
-export const validatedV2CacheName = 'mandi-pulse-validated-v2'
-
-export interface Selection {
-  cropId: string | null
-  districtId: string | null
-}
-
-export function supportedSelection(catalogue: Catalogue, selection: Selection) {
-  const crop = catalogue.crops.find(({ id }) => id === selection.cropId)
-  const district = catalogue.districts.find(({ id, stateId }) =>
-    id === selection.districtId && crop?.stateIds.includes(stateId))
-  return crop && district ? { crop, district } : null
-}
-
-export function firstOpenSelection(catalogue: Catalogue) {
-  const { districtId, cropId } = catalogue.defaults ?? {}
-  if (typeof districtId === 'string' && typeof cropId === 'string') {
-    const selection = { districtId, cropId }
-    if (supportedSelection(catalogue, selection)) return selection
-  }
-  if (!supportedSelection(catalogue, legacyDefaultSelection)) {
-    for (const district of catalogue.districts) {
-      const crop = catalogue.crops.find(({ stateIds }) => stateIds.includes(district.stateId))
-      if (crop) return { districtId: district.id, cropId: crop.id }
-    }
-  }
-  return legacyDefaultSelection
-}
+export { firstOpenSelection, supportedSelection } from './pilot-selection'
+export type { Selection } from './pilot-selection'
+export { validatedV2CacheName } from './v2-reader'
 
 function appUrl(path: string) {
   return new URL(import.meta.env.BASE_URL + path, window.location.origin).href
@@ -113,7 +90,7 @@ async function assemble(read: Read, selection: Selection, useCatalogueDefault: b
   return { manifest, catalogue, boundaries, rules, markets: {}, routes: {}, quotes: [], ...selectedShards }
 }
 
-type BundleSnapshot = { release: ReleaseBundle; saved: boolean; invalid?: boolean; cacheUnavailable?: boolean }
+export type BundleSnapshot = { release: ReleaseBundle; saved: boolean; invalid?: boolean; cacheUnavailable?: boolean }
 
 async function readSavedBundle(key: string, selection: Selection, useCatalogueDefault: boolean): Promise<BundleSnapshot | null> {
   try {
@@ -301,7 +278,7 @@ export function publishedReader(schema: 'v1'): typeof pilotReader
 export function publishedReader(schema: 'v2'): Promise<typeof import('./published-v2')>
 export function publishedReader(schema: PublishedSchema): typeof pilotReader | Promise<typeof import('./published-v2')>
 export function publishedReader(schema: PublishedSchema = 'v1') {
-  return schema === 'v2' ? import('./published-v2') : pilotReader
+  return schema === 'v2' ? loadV2Reader() : pilotReader
 }
 
 const pilotReader = { loadBundle, loadCatalogue, loadHealth, loadHistory, loadAboutManifest, readCoverage }

@@ -3,9 +3,10 @@ import { Sep, SeparatedText } from './Sep'
 import { useEffect, useRef } from 'react'
 import type { CSSProperties } from 'react'
 import { Leaf, MapPin } from 'lucide-react'
-import type { Coordinates, District, GeographyAttribution, Language, Market } from '../lib/contracts'
+import type { Coordinates, District, GeographyAttribution, Language, Market, Quote } from '../lib/contracts'
 import type { Messages } from '../i18n/en'
 import type { Formatters } from '../lib/format'
+import type { TripEstimate } from '../lib/trip'
 import { fill } from '../i18n/fill'
 import { bearingDistance, projectMarket, referenceRings } from '../lib/schematic'
 
@@ -53,6 +54,26 @@ function mapPins(markets: MapMarket[], districts: readonly District[], origin: C
     return { ...entry, x, y, labelX, labelY }
   })
   return { pins, pixelsPerKm, innerKm, outerKm }
+}
+
+export function ComparisonMap({ ranked, localMarkets, winner, lookup, unranked, ...props }:
+  Omit<Parameters<typeof MarketMap>[0], 'markets'> & {
+    ranked: readonly TripEstimate[]
+    localMarkets: ReadonlyMap<string, Market>
+    winner?: string
+    lookup: ReadonlyMap<string, Quote>
+    unranked: readonly Quote[]
+  }) {
+  const markets: MapMarket[] = ranked.slice(0, 12).flatMap((estimate) => {
+    const market = localMarkets.get(estimate.mandiId)
+    return market ? [{ market, price: estimate.netPerQuintal, winner: estimate.mandiId === winner, net: true,
+      oneWayKm: estimate.oneWayKm, carryDate: lookup.get(market.id)?.arrivalDate }] : []
+  })
+  for (const quote of unranked.slice(0, 12 - markets.length)) {
+    const market = localMarkets.get(quote.marketId)
+    if (market) markets.push({ market, price: quote.modal, winner: false, net: false, carryDate: quote.arrivalDate })
+  }
+  return <MarketMap {...props} markets={markets} />
 }
 
 export function MarketMap({ district, districts, markets, language, format, t, cropName, freshness, arrivalDate, attribution }: {

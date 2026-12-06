@@ -1,19 +1,18 @@
 import { shiftDate } from './calendar'
 import type {
-  V2Anchors, V2Catalogue, V2Day, V2District, V2GrossIndex, V2GrossPart, V2Health, V2HistoryDirectory,
-  V2HistoryPart, V2HistoryReference, V2Manifest, V2Observation, V2Polygons, V2QuoteRow, V2Quotes,
-  V2Receipt, V2ReleaseHealth, V2State, V2StateHealth,
+  V2Catalogue, V2Day, V2District, V2Health, V2HistoryReference, V2Manifest, V2Observation, V2QuoteRow,
+  V2Quotes, V2Receipt, V2State,
 } from './contracts'
 import { todayInIst } from './market-data'
-import { id, InvalidBundle, publishedChecks as checks, record, requireValid } from './validate'
+import { id, InvalidBundle, publishedChecks as checks, record, requireValid } from './published-checks'
 
 const {
-  list, nullable, literal, string, httpsUrl, numeric, integer, date, tuple,
-  coordinates, names, identity, lot, prices, unique,
+  list, nullable, literal, string, numeric, integer, date, tuple,
+  coordinates, identity, lot, unique,
 } = checks
 type Fields = Parameters<typeof checks.shape>[0]
 
-const shape = (fields: Fields) => (value: unknown) =>
+export const shape = (fields: Fields) => (value: unknown) =>
   record(value) && Object.keys(value).length === Object.keys(fields).length && checks.shape(fields)(value)
 
 function validate<T>(value: unknown, fields: Fields) {
@@ -27,17 +26,17 @@ const chronological = (value: string) => {
   const [seconds, fraction] = value.slice(0, -1).split('.')
   return seconds + (fraction ?? '').padEnd(6, '0')
 }
-const count = integer(0, Number.MAX_SAFE_INTEGER)
+export const count = integer(0, Number.MAX_SAFE_INTEGER)
 const bool = literal(true, false)
 const schemaVersion = literal(2)
 const source = literal('daily', 'historical')
 const checksum = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
-const dayFields = { date, dayStatus: literal('so_far', 'final'), finalizedAt: nullable(timestamp), historicalReceiptId: nullable(checksum) }
-const receiptFields = { id: checksum, date, fetchedAt: timestamp, source }
-const crop = { ...identity, sourceLabel: string, category: id }
-const owner = (stateId: string) => ({ stateId: literal(stateId) })
-const pair = (stateId: string, cropId: string) => ({ ...owner(stateId), cropId: literal(cropId) })
-const ascending = (first: string, second: string) => first < second ? -1 : first > second ? 1 : 0
+export const dayFields = { date, dayStatus: literal('so_far', 'final'), finalizedAt: nullable(timestamp), historicalReceiptId: nullable(checksum) }
+export const receiptFields = { id: checksum, date, fetchedAt: timestamp, source }
+export const crop = { ...identity, sourceLabel: string, category: id }
+export const owner = (stateId: string) => ({ stateId: literal(stateId) })
+export const pair = (stateId: string, cropId: string) => ({ ...owner(stateId), cropId: literal(cropId) })
+export const ascending = (first: string, second: string) => first < second ? -1 : first > second ? 1 : 0
 
 export type V2ErrorCode = 'invalid' | 'scope' | 'oversized' | 'retired' | 'unavailable'
 
@@ -59,11 +58,11 @@ export function checked<T>(path: string, read: () => T): T {
   }
 }
 
-function shard<T>(value: unknown, pointer: V2Manifest, fields: Parameters<typeof shape>[0]) {
+export function shard<T>(value: unknown, pointer: V2Manifest, fields: Parameters<typeof shape>[0]) {
   return validate<T>(value, { schemaVersion, releaseId: literal(pointer.releaseId), ...fields })
 }
 
-function daysMatch(first: readonly V2Day[], second: readonly V2Day[]) {
+export function daysMatch(first: readonly V2Day[], second: readonly V2Day[]) {
   return first.length === second.length && first.every((day, index) => {
     const other = second[index]
     return other && day.date === other.date && day.dayStatus === other.dayStatus &&
@@ -193,7 +192,7 @@ export function district(value: unknown, pointer: V2Manifest, index: V2State, di
   return result
 }
 
-function verifyReceipts(receipts: readonly V2Receipt[], pointer: V2Manifest) {
+export function verifyReceipts(receipts: readonly V2Receipt[], pointer: V2Manifest) {
   const byDate = new Map(pointer.days.map((day) => [day.date, day]))
   unique(receipts, ({ id }) => id)
   return receipts.map((receipt) => {
@@ -207,10 +206,10 @@ function verifyReceipts(receipts: readonly V2Receipt[], pointer: V2Manifest) {
   })
 }
 
-const quoteRow = tuple(id, string, string, numeric(0), numeric(100), numeric(100), count, list(string))
-const historyRef = tuple(id, id, id, nullable(tuple(string, string)))
+export const quoteRow = tuple(id, string, string, numeric(0), numeric(100), numeric(100), count, list(string))
+export const historyRef = tuple(id, id, id, nullable(tuple(string, string)))
 
-function verifyHistoryReferences(refs: readonly V2HistoryReference[], marketIds: ReadonlySet<string>) {
+export function verifyHistoryReferences(refs: readonly V2HistoryReference[], marketIds: ReadonlySet<string>) {
   const prior = new Map<string, V2HistoryReference>()
   const splitLots = new Set<string>()
   let last: V2HistoryReference | undefined
@@ -259,94 +258,7 @@ export function quotes(value: unknown, pointer: V2Manifest, index: V2State, crop
   return { document: result, observations: observations(result, pointer, marketIds) }
 }
 
-export function historyDirectory(value: unknown, pointer: V2Manifest, index: V2State, cropId: string) {
-  const result = shard<V2HistoryDirectory>(value, pointer, { ...pair(index.stateId, cropId), parts: list(historyRef) })
-  requireValid(result.parts.length > 0)
-  verifyHistoryReferences(result.parts, new Set(index.marketIds))
-  return result.parts
-}
-
-export function historyPart(value: unknown, pointer: V2Manifest, index: V2State, cropId: string,
-  partId: string, refs: readonly V2HistoryReference[]) {
-  const result = shard<V2HistoryPart>(value, pointer, {
-    ...pair(index.stateId, cropId), partId: literal(partId), receipts: list(shape(receiptFields)),
-    lots: list(shape({ ...lot, marketId: id, points: list(tuple(integer(0, 29), numeric(0), numeric(100), numeric(100), count)) })),
-  })
-  verifyReceipts(result.receipts, pointer)
-  const marketIds = new Set(index.marketIds)
-  const matches = ([first, last, , split]: V2HistoryReference, item: V2HistoryPart['lots'][number]) =>
-    first <= item.marketId && item.marketId <= last && (!split || (split[0] === item.variety && split[1] === item.grade))
-  unique(result.lots, ({ marketId, variety, grade }) => JSON.stringify([marketId, variety, grade]))
-  const packedMarkets = new Set(result.lots.map(({ marketId }) => marketId))
-  requireValid(result.lots.length && refs.every((ref) => ref[3]
-    ? result.lots.some((item) => matches(ref, item))
-    : packedMarkets.has(ref[0]) && packedMarkets.has(ref[1])))
-  requireValid(result.lots.every((item) => marketIds.has(item.marketId) && refs.some((ref) => matches(ref, item)) &&
-    item.points.length > 0 && item.points.every(([offset, min, modal, max, receipt], index) =>
-      prices({ min, modal, max }) && (index === 0 || offset > item.points[index - 1]![0]) &&
-      result.receipts[receipt]?.date === shiftDate(pointer.arrivalDate, offset - 29))))
-  return result
-}
-
-export function grossIndex(value: unknown, pointer: V2Manifest, stateId: string) {
-  const result = shard<V2GrossIndex>(value, pointer, {
-    ...owner(stateId), crops: list(shape({ ...crop, parts: list(shape({ id, marketIds: list(id) })) })),
-  })
-  unique(result.crops, ({ id }) => id)
-  requireValid(result.crops.length)
-  for (const item of result.crops) {
-    requireValid(item.parts.length && item.parts.every(({ marketIds }) => marketIds.length > 0 &&
-      new Set(marketIds).size === marketIds.length))
-    unique(item.parts, ({ id }) => id)
-  }
-  return result
-}
-
-export function grossPart(value: unknown, pointer: V2Manifest, state: V2Catalogue['states'][number], cropId: string,
-  part: V2GrossIndex['crops'][number]['parts'][number]) {
-  const result = shard<V2GrossPart>(value, pointer, {
-    ...pair(state.id, cropId), partId: literal(part.id), receipts: list(shape(receiptFields)), rows: list(quoteRow),
-    markets: list(shape({
-      ...identity, sourceTuple: tuple(string, string, string), districtId: nullable(id),
-      reason: literal('district_unknown', 'channel_unverified', 'comparison_unavailable'),
-    })),
-  })
-  unique(result.markets, ({ id }) => id)
-  const marketIds = new Set(part.marketIds)
-  requireValid(result.markets.length === marketIds.size && result.markets.every((market) => marketIds.has(market.id) &&
-    state.sourceLabels.includes(market.sourceTuple[0]) && (market.districtId === null) === (market.reason === 'district_unknown')))
-  const rows = observations(result, pointer, marketIds)
-  requireValid(new Set(rows.map(({ marketId }) => marketId)).size === marketIds.size)
-  return { document: result, observations: rows }
-}
-
-export function anchors(value: unknown, pointer: V2Manifest, catalogue: V2Catalogue) {
-  const result = shard<V2Anchors>(value, pointer, {
-    districts: list(shape({ stateId: id, districtId: id, names, anchor: coordinates })),
-  })
-  const states = new Set(catalogue.states.map(({ id }) => id))
-  requireValid(result.districts.every(({ stateId }) => states.has(stateId)))
-  unique(result.districts, ({ stateId, districtId }) => `${stateId}/${districtId}`)
-  return result
-}
-
-export function polygons(value: unknown, pointer: V2Manifest, index: V2State) {
-  const result = shard<V2Polygons>(value, pointer, {
-    ...owner(index.stateId), type: literal('FeatureCollection'),
-    attribution: shape({ text: string, licence: string, url: httpsUrl }),
-    features: list(shape({
-      type: literal('Feature'), properties: shape({ districtId: id }),
-      geometry: shape({ type: literal('Polygon'), coordinates: list(list(coordinates)) }),
-    })),
-  })
-  const districts = new Set(index.districts.map(({ id }) => id))
-  requireValid(result.features.length && result.features.every(({ properties, geometry }) =>
-    districts.has(properties.districtId) && geometry.coordinates.length &&
-    geometry.coordinates.every((ring) => ring.length >= 4 && ring[0]?.[0] === ring.at(-1)?.[0] && ring[0]?.[1] === ring.at(-1)?.[1])))
-  return result
-}
-
-const healthFields = {
+export const healthFields = {
   lastComplete: nullable(shape({ releaseId: checksum, arrivalDate: date, fetchedAt: timestamp })),
   dueSlot: shape({ scheduledAt: timestamp, status: literal('pending', 'ok', 'late', 'failed') }),
   feeds: list(shape({
@@ -356,7 +268,7 @@ const healthFields = {
   incidents: list(id),
 }
 
-function validateHealthDetails(result: V2Health) {
+export function validateHealthDetails(result: V2Health) {
   requireValid(result.feeds.every((feed) => todayInIst(new Date(feed.checkedAt)) >= feed.targetDate))
   unique(result.feeds, ({ source, targetDate }) => `${source}/${targetDate}`)
   unique(result.incidents, (incident) => incident)
@@ -371,27 +283,4 @@ export function health(value: unknown) {
 export function healthMatches(report: V2Health, pointer: V2Manifest) {
   return report.lastComplete?.releaseId === pointer.releaseId &&
     report.lastComplete.arrivalDate === pointer.arrivalDate && report.lastComplete.fetchedAt === pointer.fetchedAt
-}
-
-export function releaseHealth(value: unknown, pointer: V2Manifest) {
-  const result = shard<V2ReleaseHealth>(value, pointer, {
-    ...healthFields, days: list(shape(dayFields)), reportingStates: integer(0, 36), reportingMarkets: count,
-  })
-  validateHealthDetails(result)
-  requireValid(healthMatches(result, pointer) && daysMatch(result.days, pointer.days))
-  return result
-}
-
-export function stateHealth(value: unknown, pointer: V2Manifest, index: V2State) {
-  const result = shard<V2StateHealth>(value, pointer, {
-    ...owner(index.stateId), reportingMarkets: count,
-    crops: list(shape({ cropId: id, reportingMarkets: count, rows: count })),
-    exclusions: list(shape({ sourceLabel: string, reason: id, rows: count })),
-  })
-  const crops = new Set(index.crops.map(({ id }) => id))
-  unique(result.crops, ({ cropId }) => cropId)
-  unique(result.exclusions, ({ sourceLabel, reason }) => JSON.stringify([sourceLabel, reason]))
-  requireValid(result.crops.every(({ cropId, reportingMarkets, rows }) => crops.has(cropId) &&
-    reportingMarkets <= result.reportingMarkets && reportingMarkets <= rows))
-  return result
 }

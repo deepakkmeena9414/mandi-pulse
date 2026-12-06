@@ -45,7 +45,7 @@ export function Health({ currentDate, offline, language, format, t, onCatalogue 
   }, [offline, retry, onCatalogue])
 
   const timestamp = (value: string | null) => value
-    ? <time dateTime={value}>{format.timestamp(value).replace(/ (am|pm)$/i, '\u00a0$1')}{'\u00a0IST'}</time>
+    ? <time dateTime={value}>{format.timestamp(value)}{'\u00a0IST'}</time>
     : t.unknown
   const count = (value: number | null) => value == null ? t.unknown : format.number(value)
   const report = snapshot && snapshot !== 'error' ? snapshot.report : null

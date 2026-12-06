@@ -158,6 +158,7 @@ body:has(dialog[open]) { overflow: hidden; }
 
 .hero-lot { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; padding: 6px 8px 6px 12px; border-radius: 17px; background: var(--card); color: var(--ink); font-size: .94rem; }
 .lot-qualifier { overflow-wrap: anywhere; }
+.lot-question { white-space: nowrap; }
 .hero-lot .button { padding-inline: 10px; }
 .hero-lot p { flex: 1 1 110px; line-height: 1.25; padding-block: 3px; }
 .hero-lot-change { min-width: 48px; min-height: 48px; display: grid; align-items: center; text-align: center; color: var(--gd); text-decoration: underline; text-underline-offset: 3px; font-weight: 750; }
@@ -321,30 +322,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .language-tile:disabled .language-check { border-color: var(--line); }
 .language-next { min-height: 54px; font-size: 1.06rem; }
 
-.splash {
-  position: fixed;
-  z-index: 40;
-  inset: 0;
-  max-width: var(--page-width);
-  margin-inline: auto;
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  color: #fff;
-  background: radial-gradient(360px 300px at 85% 5%, rgb(255 201 61 / 34%), transparent 70%), linear-gradient(160deg,#008754,#007849 45%,#00634a);
-  pointer-events: none;
-}
-.splash-logo { display: grid; justify-items: center; text-align: center; }
-.splash-logo svg { overflow: visible; }
-.splash-logo b { font-size: 2.35rem; }
-.splash-logo small { color: #fff; }
-.splash-logo div { animation: rise .4s var(--ease) .75s both; }
-.splash-logo .arch { stroke-dasharray: 120; animation: splash-stroke .62s var(--ease) .07s both; }
-.splash-logo .pulse { stroke-dasharray: 120; animation: splash-stroke .52s var(--ease) .43s both; }
-.splash-logo .logo-dot { transform-origin: 55px 37px; animation: mark-pop .31s var(--spring) .86s both; }
-.splash > p { position: absolute; inset: auto 12px max(38px, env(safe-area-inset-bottom)); text-align: center; animation: rise .35s var(--ease) 1s both; }
-@keyframes splash-stroke { from { stroke-dashoffset: 120; } }
-@keyframes mark-pop { from { opacity: 0; transform: scale(.2); } }
 @media (max-width: 350px) {
   .topbar, .page { padding-inline: 12px; }
   .top-actions { gap: 4px; }
@@ -364,16 +341,8 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 
 
-.sep {
-  display: inline-block;
-  width: 4px;
-  height: 4px;
-  margin-inline: 7px 4px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: .55;
-  vertical-align: .18em;
-}
+.sep { opacity: .65; padding-inline: .125em; white-space: pre; }
+.sep-mark::before { content: " ·"; }
 .crop-icon-placeholder { width: 24px; height: 24px; }
 
 @media (max-width: 360px) {
