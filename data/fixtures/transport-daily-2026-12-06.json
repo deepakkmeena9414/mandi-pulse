@@ -1,0 +1,12 @@
+[
+  {"arrival_date":"06/12/2026","commodity":"Paddy(Fine/Superfine/Grade A)","district":"Prakasam","grade":"FAQ","market":"Santhamaguluru APMC","max_price":2880,"min_price":2800,"modal_price":2850,"state":"Andhra Pradesh","variety":"B P T"},
+  {"arrival_date":"06/12/2026","commodity":"Paddy(Fine/Superfine/Grade A)","district":"Prakasam","grade":"FAQ","market":"Maddipadu APMC","max_price":2800,"min_price":2800,"modal_price":2800,"state":"Andhra Pradesh","variety":"B P T"},
+  {"arrival_date":"06/12/2026","commodity":"Coconut","district":"Kozhikode(Calicut)","grade":"FAQ","market":"Mukkom Market","max_price":5500,"min_price":5200,"modal_price":5300,"state":"Keralam","variety":"Other"},
+  {"arrival_date":"06/12/2026","commodity":"Bitter gourd","district":"Kozhikode(Calicut)","grade":"FAQ","market":"Mukkom Market","max_price":6800,"min_price":6400,"modal_price":6600,"state":"Keralam","variety":"Bitter Gourd"},
+  {"arrival_date":"06/12/2026","commodity":"Brinjal","district":"Kozhikode(Calicut)","grade":"FAQ","market":"Mukkom Market","max_price":3600,"min_price":3400,"modal_price":3500,"state":"Keralam","variety":"Brinjal"},
+  {"arrival_date":"06/12/2026","commodity":"Banana","district":"Kollam","grade":"Medium","market":"Anchal Market","max_price":8600,"min_price":8400,"modal_price":8498.6700000000001,"state":"Keralam","variety":"Poovan"},
+  {"arrival_date":"06/12/2026","commodity":"Beetroot","district":"Kollam","grade":"Local","market":"Anchal Market","max_price":4400,"min_price":3900,"modal_price":4165.8199999999997,"state":"Keralam","variety":"Beetroot"},
+  {"arrival_date":"06/12/2026","commodity":"Bitter gourd","district":"Kollam","grade":"Local","market":"Anchal Market","max_price":8300,"min_price":8100,"modal_price":8211.1100000000006,"state":"Keralam","variety":"Bitter Gourd"},
+  {"arrival_date":"06/12/2026","commodity":"Brinjal","district":"Kollam","grade":"Local","market":"Anchal Market","max_price":4600,"min_price":4100,"modal_price":4338.8900000000003,"state":"Keralam","variety":"Brinjal"},
+  {"arrival_date":"06/12/2026","commodity":"Onion","district":"Kollam","grade":"Local","market":"Anchal Market","max_price":9500,"min_price":9400,"modal_price":9446.0799999999999,"state":"Keralam","variety":"Small"}
+]

@@ -13,11 +13,16 @@
 4. Keep release immutability enforcement disabled for this repository. The publisher appends new assets to each month's releases and leaves uploaded records and receipts in place.
 5. Run **Deploy Pages** on `main` if the merge deployment ran before Pages was enabled. Run **Capture mandi data** once on `main` and check `data/v1/latest.json` and `data/v1/health.json` after Pages deploys the capture. Verify the proxy and both scheduled slots before removing the Mac runner. [Proxy verification](../infra/aws/README.md#verify-after-merging-to-main)
 
+6. Enable **Private vulnerability reporting** in repository security settings and check the private report form from the Security tab. Use the repository’s CodeQL workflow for advanced setup, with GitHub’s default CodeQL setup disabled if it was enabled. Confirm the first CodeQL, Dependabot and high-severity dependency review runs on GitHub. [Private reporting setup](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository)
+
 ## Triggers and permissions
+
+Deploy the separate Mumbai IST dispatcher with all schedules disabled. Follow the owner activation sequence and verify both targets before enabling Scheduler. [IST dispatcher runbook](../infra/aws/dispatcher/README.md#deploy-and-activate)
 
 | Workflow | Triggers | Token permissions |
 |---|---|---|
 | CI | Pull requests and pushes to `main` | `contents: read` |
+| CodeQL | Pull requests to and pushes to `main`, and Mondays at 03:23 UTC | `contents: read`, `security-events: write`, `actions: read` |
 | Capture mandi data | Daily at 07:15 and 17:15 IST (`45 1,11 * * *` UTC) and manual dispatch on `main`, on GitHub-hosted Ubuntu | `contents: write` for Release assets and `id-token: write` for AWS OIDC in the capture job |
 | Deploy Pages | Pushes to `main`, completed captures on `main` that succeeded or failed, and manual dispatch on `main` | `contents: read` to check the revision and restore bundles. `pages: read` in the build job to resolve the Pages URL. `pages: write` and `id-token: write` in the deployment job. |
 | Watch published data freshness | Every three hours at minute 47 UTC and manual dispatch on `main`, on a GitHub-hosted runner | `contents: read`, `issues: write` |
@@ -69,13 +74,28 @@ gh workflow run capture.yml --ref main -f arrival_date=2026-11-29
 
 ## History and Pages data contract
 
-GitHub Releases named `data-archive-YYYY-MM` contain the append-only archive specified in [ADR 0002](adr/0002-dated-history.md). The raw record assets are `YYYY-MM-DD-<records-sha256>.json.gz`, grouped by IST arrival month. Each `YYYY-MM-DD-capture-<receipt-sha256>.json` receipt links to its raw asset by `recordsSha256` and records the fetch time, source update, row count and request count. Identical rows share a raw asset. Corrections retain earlier revisions and use the newest complete receipt for each day in the 30-day history. Review archive size monthly. [GitHub Releases limits](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)
+GitHub Releases named `data-archive-YYYY-MM` store raw assets named `YYYY-MM-DD-<records-sha256>.json.gz` and receipts named `YYYY-MM-DD-capture-<receipt-sha256>.json` by IST arrival month. Both receipt formats link to their raw asset by `recordsSha256`. V2 also records the source, resource UUID, adapter version, upstream tokens, expected and received totals, page size and capture kind. Identical raw rows for the same day reuse a raw asset, even after the source version changes. The pilot publishes and manually recovers from v1 daily receipts. [ADR 0002](adr/0002-dated-history.md) · [ADR 0010](adr/0010-two-feed-capture-and-schedule.md) · [GitHub Releases limits](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)
+
+Archive restore requires `site/data/v1/latest.json` to establish the active date before it downloads history. It downloads receipt metadata first across the requested months, stages files inside the archive, and verifies raw hashes and receipt counts before installing files. Uploads commit raw assets first, then receipts, then the Pages bundle. After a raw-only upload, retry the capture. The verified raw asset can be reused when the completed receipt has the same rows. After a receipt upload, a matching source probe can reuse the latest live receipt for that source and day with its original fetch time. To roll back source-aware writes, stop the v2 writer, retain the monthly assets and deploy the last known-good v1 bundle using the rollback procedure above. Keep the dual-format reader for mixed archives.
 
 Each `bundle-YYYY-MM-<run-id>-<run-attempt>.zip` lives in the release for the run's IST month. It carries the stable manifest and health report, the active immutable release and its preceding stored release when available. Before building, the serialized Pages workflow checks that its recorded commit is still the tip of `main` and checks out that exact SHA. It restores the selected bundle and retains the release currently served by Pages when switching the manifest. A redeploy of the same release preserves the predecessor already served. The public `data/v1/deployment-files.json` lists the immutable files staged for both releases. A deployment retry needs a fresh build so it can check what Pages now serves.
 
 Vite copies the staged `web/public/data/` tree into `web/dist/data/`. The app resolves `data/v1/latest.json` and `data/v1/health.json` relative to `import.meta.env.BASE_URL` (`/mandi-pulse/`). Manifest paths are site-relative, and catalogue shard paths are release-relative. The Pages artifact contains the built web app and public data only. Updated fee presets reach Pages after a complete capture or archive recovery publishes a bundle with the new coverage config. [ADR 0005](adr/0005-pages.md), [ADR 0008](adr/0008-mandi-fees.md)
 
 Before the first stored bundle, both workflows can build from `data/snapshots/2026-11-29.json` offline. The manifest and health's `lastComplete` report `captureKind: seed` with the original date and fetch time. The first capture run can retain that seed as history. A normal live capture is used once a live revision becomes active.
+
+## Public trust checks after deploy
+
+- Open `/mandi-pulse/#/about` in a fresh browser profile before choosing a crop or district. Switch to Hindi and dark mode. Compare the data date, capture time and release ID with `data/v1/latest.json`. Check that the app build matches the first seven characters of the deployed commit.
+- Check the same route offline once the service worker finishes installing. In a spare profile, open the app in two tabs and cancel, then confirm “Clear data on this phone” while offline. Both tabs should return to the first screen with the shell still available. Check that the app’s preferences, install dismissal and saved prices are cleared and that storage for other Pages projects survives. Reconnect to download prices again.
+- Verify the two government links, OpenStreetMap attribution, both font licence files and all three issue forms. Check the Pages URL preview and 512 px icon.
+- In DevTools, reload the built site with saved language and theme. Check there is exactly one CSP meta before the startup script and there are no CSP violations during Today, Settings, About, map, detail and offline reload. Check service worker registration and the same-origin data and font requests.
+
+### Changing Content Security Policy
+
+Edit the directives in `web/build/csp.ts`. The production build hashes the final inline script and injects its policy before the script. The service worker then fingerprints the resulting HTML and precaches it with the matching assets. Edit the script in `web/index.html` and rebuild so both hashes update. Keep resource allowances scoped to what each feature loads. The startup style block and inline dynamic styles use the style exception. The ranking pattern uses an embedded SVG image. The same-origin worker uses Cache Storage through the browser API. No separate source for Cache Storage or a `blob:` allowance is needed.
+
+Run `npm --prefix web test` and `npm --prefix web run build`. Preview the production build and repeat the DevTools checks before deploying. Avoid hand-editing the generated HTML or using the Vite dev server to verify the policy. If a deploy blocks a required resource, diagnose the blocked URL and directive, correct the policy or feature and deploy a fresh build. The HTML meta policy cannot enforce `frame-ancestors` or CSP reporting.
 
 ## Offline rehearsal
 

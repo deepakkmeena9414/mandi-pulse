@@ -1,0 +1,32 @@
+name: Translation or wording
+description: |-
+  Suggest clearer words or a translation fix.
+  अनुवाद या शब्दों में सुधार सुझाएँ।
+body:
+  - type: input
+    id: screen
+    attributes:
+      label: Screen and language
+      description: |-
+        Where did you see the wording?
+        ये शब्द किस स्क्रीन और किस भाषा में दिखे?
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: Current wording
+      description: |-
+        Copy the words shown in the app.
+        ऐप में दिख रहे शब्द यहाँ लिखें।
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested wording
+      description: |-
+        Share clearer wording.
+        ऐसे शब्द सुझाएँ जिन्हें समझना आसान हो।
+    validations:
+      required: true

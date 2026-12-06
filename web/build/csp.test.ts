@@ -1,0 +1,63 @@
+import { createHash } from 'node:crypto'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { OutputAsset, RollupOutput } from 'rollup'
+import { build } from 'vite'
+import { expect, it, vi } from 'vitest'
+import { contentSecurityPolicy } from './csp'
+
+function asset(result: RollupOutput | RollupOutput[], name: string) {
+  const outputs = Array.isArray(result) ? result.flatMap(({ output }) => output) : result.output
+  const file = outputs.find((entry): entry is OutputAsset => entry.type === 'asset' && entry.fileName === name)
+  expect(typeof file?.source).toBe('string')
+  return file!.source as string
+}
+
+function scriptHash(html: string) {
+  const metas = html.match(/<meta\b[^>]*\bhttp-equiv\s*=\s*["']?content-security-policy\b[^>]*>/gi) ?? []
+  expect(metas).toHaveLength(1)
+  const policy = /\bcontent="([^"]+)"/.exec(metas[0]!)![1]!
+  const script = /<script id="startup-preferences">([\s\S]+?)<\/script>/.exec(html)![1]!
+  const hash = createHash('sha256').update(script.replace(/\r\n?/g, '\n')).digest('base64')
+  expect(policy.split('; ').find((directive) => directive.startsWith('script-src ')))
+    .toBe(`script-src 'self' 'sha256-${hash}'`)
+  expect(html.indexOf(metas[0]!)).toBeLessThan(html.indexOf('<script'))
+  return hash
+}
+
+it('hashes the emitted script and changes the hash when the script changes', async () => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'mandi-csp-'))
+  try {
+    const hashes = []
+    for (const value of ['first', 'second']) {
+      await writeFile(join(root, 'index.html'), `<!doctype html><html><head><script id="startup-preferences">\r\nwindow.example = '${value}'\r\n</script></head><body></body></html>`)
+      const result = await build({ root, configFile: false, plugins: [contentSecurityPolicy()], build: { write: false }, logLevel: 'silent' })
+      hashes.push(scriptHash(asset(result as RollupOutput, 'index.html')))
+    }
+    expect(hashes[0]).not.toBe(hashes[1])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('protects the real production HTML and precaches the lazy About route', async () => {
+  const revision = 'a1b2c3d' + '0'.repeat(33)
+  vi.stubEnv('GITHUB_SHA', revision)
+  let result: RollupOutput
+  try {
+    result = await build({ build: { write: false }, logLevel: 'silent' }) as RollupOutput
+  } finally {
+    vi.unstubAllEnvs()
+  }
+  const html = asset(result, 'index.html')
+  scriptHash(html)
+  expect(html.match(/<script(?![^>]*\bsrc=)[^>]*>/g)).toEqual(['<script id="startup-preferences">'])
+  expect(html).toContain('<meta name="referrer" content="no-referrer"')
+  const about = result.output.find(({ fileName }) => /^assets\/About-.+\.js$/.test(fileName))
+  if (about?.type !== 'chunk') throw new Error('Expected a lazy About chunk')
+  expect(about.code).toContain(revision.slice(0, 7))
+  expect(about.code).not.toContain(revision)
+  expect(html).not.toContain(about.fileName)
+  expect(asset(result, 'sw.js')).toContain(JSON.stringify(about.fileName))
+}, 20_000)

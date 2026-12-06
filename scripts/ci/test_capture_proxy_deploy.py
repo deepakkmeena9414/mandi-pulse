@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from textwrap import dedent
 
 
 DEPLOY_SCRIPT = Path(__file__).resolve().parents[2] / "infra/aws/deploy.sh"
@@ -38,6 +39,21 @@ esac
 
 
 class CaptureProxyDeployTests(unittest.TestCase):
+    def test_rendered_timeout_and_buffered_iam_transport(self):
+        rendered = subprocess.check_output(["bash", str(DEPLOY_SCRIPT), "--render"], text=True, timeout=15)
+        self.assertIn("\n      Timeout: 60\n", rendered)
+        self.assertIn("\n      AuthType: AWS_IAM\n      InvokeMode: BUFFERED\n", rendered)
+        inline_code = rendered.split("        ZipFile: |\n", 1)[1].split("\n  CaptureProxyUrl:", 1)[0]
+        handler = {}
+        exec(compile(dedent(inline_code), "capture-proxy.yaml", "exec"), handler)
+        self.assertEqual(handler["UPSTREAM_TIMEOUT"], 45)
+        self.assertEqual(handler["READ_CHUNK"], 65_536)
+        self.assertEqual(handler["MAX_BODY_BYTES"], 4_400_000)
+        self.assertEqual(handler["DATE_FILTERS"], {
+            "/resource/9ef84268-d588-465a-a308-a864a43d0070": "filters[arrival_date.keyword]",
+            "/resource/35985678-0d79-46b4-9ed6-6f13308a1d24": "filters[Arrival_Date]",
+        })
+
     def deploy_with_stub(self, quota, oidc_case):
         with tempfile.TemporaryDirectory() as directory:
             location = Path(directory)
