@@ -1,4 +1,8 @@
 export const en = {
+  updateAvailable: 'An app update is ready.',
+  updateChecking: 'Checking open tabs…',
+  updateBlocked: 'Finish editing your trip in any open tab, then try again.',
+  updateAccept: 'Update and reload',
   directionsSearch: "Find mandi on Google Maps",
   singleDayChart: "One day of prices · The graph will show more as prices come in",
   alertEligibility: "Confirm your lot to preview gains above {minimum} per trip.",

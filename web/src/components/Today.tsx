@@ -7,6 +7,7 @@ import { distanceLabel } from '../lib/distance-label'
 import type { Formatters } from '../lib/format'
 import { allQuotes, districtMarkets, lotKey, lotOptions, sameLot } from '../lib/market-data'
 import type { Settings, TripSettings } from '../lib/settings'
+import { shellUpdates } from '../lib/shell-update'
 import { compareTrips } from '../lib/trip'
 import type { TripEstimate } from '../lib/trip'
 import type { Messages } from '../i18n/en'
@@ -63,6 +64,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const [sparksNear, setSparksNear] = useState(false)
   const rankingRef = useRef<HTMLElement>(null)
   const edit = useRef<HTMLButtonElement | null>(null)
+  const releaseEditor = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => () => releaseEditor.current?.(), [])
   const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     if (view !== 'today') return
@@ -217,6 +220,9 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     : t.previewUnavailable
 
   function openEditor(event: MouseEvent<HTMLButtonElement>) {
+    const release = shellUpdates.beginEditing()
+    if (!release) return
+    releaseEditor.current = release
     edit.current = event.currentTarget
     setDraft({ ...settings.trip, vehicleId: vehicle?.id ?? '' })
   }
@@ -227,6 +233,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       setAnnouncement(`${t.updated} ${preview.replaceAll(" · ", ", ")}`)
     }
     setDraft(null)
+    releaseEditor.current?.()
+    releaseEditor.current = null
     requestAnimationFrame(() => edit.current?.focus())
   }
 

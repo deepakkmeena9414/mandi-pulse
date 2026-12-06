@@ -1,6 +1,10 @@
 import type { Messages } from './en'
 
 export const hi: Messages = {
+  updateAvailable: 'ऐप का नया संस्करण तैयार है।',
+  updateChecking: 'खुले टैब जाँचे जा रहे हैं…',
+  updateBlocked: 'खुले टैब में यात्रा की जानकारी पूरी करें, फिर दोबारा कोशिश करें।',
+  updateAccept: 'अपडेट करें और फिर खोलें',
   directionsSearch: "Google Maps पर मंडी खोजें",
   singleDayChart: "1 दिन का भाव · और दिन आने पर ग्राफ़ दिखेगा",
   alertEligibility: "प्रति चक्कर {minimum} से ज़्यादा का फ़ायदा देखने के लिए अपना माल पक्का करें।",

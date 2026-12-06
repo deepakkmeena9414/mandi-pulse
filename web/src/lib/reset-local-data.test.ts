@@ -19,7 +19,7 @@ it('clears only preferences and validated saved data, keeping the shell and regi
   const getRegistration = vi.fn().mockResolvedValue({ scope, unregister })
   Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration } })
   const names = new Set([
-    'mandi-pulse-validated-v1', 'mandi-pulse-shell-0123456789abcdef', 'mandi-pulse-shell-fedcba9876543210',
+    'mandi-pulse-validated-v1', 'mandi-pulse-validated-v2', 'mandi-pulse-shell-0123456789abcdef', 'mandi-pulse-shell-fedcba9876543210',
     'another-app', 'mandi-pulse-shell-unrelated',
   ])
   vi.stubGlobal('caches', {
@@ -101,7 +101,8 @@ it('restarts a listening document once the cross-tab reset completes', async () 
   const signal = (key: string) => window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }))
   let finishDeletion!: (deleted: boolean) => void
   vi.stubGlobal('caches', {
-    delete: () => new Promise<boolean>((resolve) => { finishDeletion = resolve }),
+    delete: (name: string) => name === 'mandi-pulse-validated-v1'
+      ? new Promise<boolean>((resolve) => { finishDeletion = resolve }) : Promise.resolve(true),
   })
 
   try {
