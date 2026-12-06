@@ -13,7 +13,8 @@ from pipeline.codec import ROOT, read_json
 from pipeline.coverage import COMPARABLE, PENDING, Coverage, Registry, RegistryError, load_coverage
 
 
-SEED = ROOT / "config/registry"
+FIXTURES = ROOT / "config/registry/fixtures"
+SEED = FIXTURES / "mp38"
 DAY = date(2026, 11, 29)
 CONTEXT = {"feed": "daily", "on": DAY}
 MAIHAR = "mp-source-0343a473108cf20f4c98ac0a"
@@ -33,7 +34,7 @@ class RegistryTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.directory = Path(folder.name)
-        additions = read_json(SEED / "fixtures/scoped-registry.json")
+        additions = read_json(FIXTURES / "scoped-registry.json")
         self.rows = {name: read_json(SEED / f"{name}.json") + extra for name, extra in additions.items()}
 
     def load(self, *, ensure_ascii=False):
@@ -55,7 +56,7 @@ class RegistryTests(unittest.TestCase):
 
     def test_pilot_seed_migration(self):
         pilot = read_json(ROOT / "config/coverage.json")
-        registry = load_coverage(ROOT, use_registry=True)
+        registry = Registry(SEED)
         self.assertIsInstance(load_coverage(ROOT), Coverage)
         self.assertEqual(set(registry.states), {s["id"] for s in pilot["states"]})
         self.assertEqual(set(registry.commodities), {c["id"] for c in pilot["crops"]})
