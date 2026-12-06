@@ -50,3 +50,13 @@ Neutral primary buttons invert text and surface colours. Errors use text, an ale
 - At 200% text zoom and on a 320 px viewport, show all actions and currency units. Offer a labelled scroll region for a wide data table. Check keyboard-only and Android TalkBack workflows.
 - Use hi-IN/en-IN formatting, Indian digit grouping, ₹ and consistent q/trip units. Explain the unit on first use (“1 क्विंटल = 100 किलो”). Preserve source labels in detail. Human-review translations for mandi, grade, charge and estimate.
 - Check Today, detail, Health, onboarding and alerts in both themes and languages with axe, long market names, missing quotes, failed sync and offline data. Capture release-candidate screenshots and manual checks.
+
+## About and data
+
+`#/about` opens before setup and from Settings, Data Health and the dated source in Today’s footer. Keep the separate “How we calculated this” action beside the source. On entry, focus the page heading. Use the app’s light and dark tokens, a single column and at least 48 × 48 CSS px for links and buttons. Report links open in a new tab. Keep the microphone disabled on About and Data Health until a catalogue is available. Keep release IDs wrapping on narrow screens.
+
+Keep source credit, trip caveats, privacy and reporting instructions readable with an offline shell and when release details are unavailable. Show the official dataset title in English in both languages. Keep the data date, capture time in IST and release ID together under price provenance. Use a saved comparison manifest offline, with the validated Health manifest as a fallback. The privacy section explains which mandi information is passed to Google Maps when a farmer taps directions.
+
+Allow clearing data offline. Open a labelled dialog that says what is removed and retained, focuses Cancel first, and restores focus to the trigger after cancellation. Escape and tapping the backdrop cancel. On confirmation, remove the app’s settings, install dismissal and validated data cache. Keep the service worker and offline shell. Other open app tabs return to the first screen and discard their prior settings. After an offline reset, tell farmers to reconnect to download prices. Show a retry message if the browser refuses to clear data.
+
+The production HTML runs the preference script under a CSP hash. The startup styles preserve the selected theme and language while React loads. Keep About and its styles lazy on Today and include them in the service worker’s offline shell.

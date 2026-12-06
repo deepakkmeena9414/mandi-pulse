@@ -9,7 +9,7 @@ import { release } from '../fixtures/nov-29'
 import { App } from './App'
 import { en } from './i18n/en'
 import { hi } from './i18n/hi'
-import { loadBundle, loadCatalogue, loadHealth } from './lib/published'
+import { loadAboutManifest, loadBundle, loadCatalogue, loadHealth } from './lib/published'
 import { compareTrips } from './lib/trip'
 import { formatters } from './lib/format'
 import { fill } from './i18n/fill'
@@ -18,6 +18,7 @@ import type { Settings } from './lib/settings'
 
 vi.mock('./lib/published', async (importOriginal) => ({
   ...await importOriginal<typeof import('./lib/published')>(),
+  loadAboutManifest: vi.fn(),
   loadBundle: vi.fn(),
   loadCatalogue: vi.fn(),
   loadHealth: vi.fn(),
@@ -94,6 +95,11 @@ beforeEach(async () => {
     configurable: true,
     value(this: HTMLDialogElement) { this.open = true },
   })
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value(this: HTMLDialogElement) { this.open = false },
+  })
+  vi.mocked(loadAboutManifest).mockResolvedValue(release.manifest)
   vi.mocked(loadBundle).mockResolvedValue({ release, saved: false })
   vi.mocked(loadHealth).mockRejectedValue(new Error('No report in this fixture'))
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -112,6 +118,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   Reflect.deleteProperty(navigator, 'geolocation')
   Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
 })
 
 describe('review regressions', () => {
@@ -470,6 +477,14 @@ describe('review regressions', () => {
     expect(find('[role="alert"] p').textContent).toBe(t.errorOfflineBody)
     expect(find<HTMLButtonElement>('[role="alert"] button', t.retry)).toBeTruthy()
     expect(find('.banners .notice').textContent).toBe(language === 'en' ? 'Offline' : 'ऑफ़लाइन')
+  })
+
+  it('explains what is missing when first open has a shell but no saved prices', async () => {
+    vi.mocked(loadBundle).mockRejectedValue(new Error('No saved comparison'))
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await act(async () => root.render(<App />))
+    expect(find('[role="alert"] p').textContent)
+      .toBe('There are no saved prices. Connect to the internet to download them.')
   })
 })
 
@@ -1002,8 +1017,10 @@ describe('review fix pass', () => {
     await openApp(hoshiarpur)
     const button = find<HTMLButtonElement>('.data-note button')
     const time = formatters('en').shortTimestamp(release.manifest.fetchedAt)
-    expect(button.textContent).toContain(time)
-    expect(button.textContent).toContain(en.sourceShort)
+    const source = find<HTMLAnchorElement>('.data-note a')
+    expect(source.getAttribute('href')).toBe('#/about')
+    expect(source.textContent).toContain(time)
+    expect(source.textContent).toContain(en.sourceShort)
     expect(button.textContent).toContain(en.howCalculated)
     expect(button.textContent).not.toContain(en.unitExplained)
     button.focus()
@@ -1288,5 +1305,118 @@ describe('Vivid Bharat screens', () => {
     await openApp({ ...hoshiarpur, lot: freshLot })
     expect(find('.gain-figure').textContent).toBe(find('.answer-gain .sr-only').textContent)
     expect(frame).not.toHaveBeenCalled()
+  })
+})
+
+describe('About and data', () => {
+  it('does not start speech recognition on direct About entry without a catalogue', async () => {
+    const speech = recogniseSpeech()
+    history.replaceState(null, '', '#/about')
+    await import('./components/About')
+    await act(async () => root.render(<App />))
+    const microphone = find<HTMLButtonElement>('button.nav-mic', en.speak)
+    expect(microphone.disabled).toBe(true)
+    click(microphone)
+    expect(speech.start).not.toHaveBeenCalled()
+  })
+
+  it.each([[en, 'light', true], [hi, 'dark', false]] as const)(
+    'opens directly before onboarding with localized links, focus and release metadata', async (t, theme, online) => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+      if (t === hi) saveSettings({ ...loadSettings(), language: 'hi', theme })
+      expect(loadSettings().districtId).toBeNull()
+      history.replaceState(null, '', '#/about')
+      await import('./components/About')
+      await act(async () => root.render(<StrictMode><App /></StrictMode>))
+
+      expect(document.documentElement.dataset.theme).toBe(theme)
+      expect(document.activeElement).toBe(find('h1', t.about))
+      expect(loadAboutManifest).toHaveBeenCalledWith(!online)
+      expect(loadBundle).not.toHaveBeenCalled()
+      const screen = find('.about')
+      expect(screen.textContent).toContain(t.voicePrivacy)
+      expect(screen.textContent).toContain(release.manifest.releaseId)
+      expect(screen.querySelector(`time[datetime="${release.manifest.fetchedAt}"]`)).toBeTruthy()
+      const links = screen.querySelectorAll<HTMLAnchorElement>('a[href^="https://"]')
+      expect(links).toHaveLength(6)
+      for (const link of links) {
+        expect(link.target).toBe('_blank')
+        expect(link.rel).toBe('noopener noreferrer')
+      }
+      expect([...screen.querySelectorAll('a[href*="font-licenses/"]')]).toHaveLength(2)
+      expect(screen.querySelector('button')?.disabled).toBe(false)
+    },
+  )
+
+  it.each([
+    [en, 'Your privacy', 'Tapping directions opens Google Maps. It receives the mandi’s name or location and follows Google’s own privacy policy. Mandi Pulse never sends your location to Google Maps.', 'Where prices come from', 'App build'],
+    [hi, 'आपकी निजता', 'रास्ता देखने का बटन दबाने पर Google Maps खुलता है। उसे मंडी का नाम या उसकी जगह मिलती है और वहाँ Google की अपनी निजता नीति लागू होती है। मंडी पल्स आपकी जगह Google Maps को नहीं भेजता।', 'भाव कहाँ से आते हैं', 'ऐप का संस्करण'],
+  ] as const)('shows directions privacy, the official dataset title and one release ID (%#)', async (t, privacy, directions, prices, build) => {
+    saveSettings({ ...loadSettings(), language: t === hi ? 'hi' : 'en' })
+    history.replaceState(null, '', '#/about')
+    await import('./components/About')
+    await act(async () => root.render(<App />))
+
+    expect.soft(find('h2', privacy).parentElement?.textContent).toContain(directions)
+    const dataset = find('a[href="https://www.data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi"]')
+    expect.soft(dataset.querySelector('[lang="en"]')?.textContent).toBe('Current Daily Price of Various Commodities from Various Markets (Mandi)')
+    const provenance = find('h2', prices).parentElement
+    expect.soft(provenance?.querySelector('code')?.textContent).toBe(release.manifest.releaseId)
+    expect.soft([...host.querySelectorAll('.about code')].map((code) => code.textContent)).toEqual([release.manifest.releaseId, __APP_BUILD__])
+    expect(find('dt', build).nextElementSibling?.textContent).toBe(__APP_BUILD__)
+  })
+
+  it.each(['Cancel', 'Escape', 'backdrop'])('keeps data and restores trigger focus after %s', async (method) => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    localStorage.setItem('mandi-pulse.install-dismissed', '1')
+    history.replaceState(null, '', '#/about')
+    await import('./components/About')
+    await act(async () => root.render(<App />))
+    const clear = find<HTMLButtonElement>('.about button')
+    click(clear)
+    const dialog = find<HTMLDialogElement>('dialog[open]')
+    const cancel = find<HTMLButtonElement>('dialog button', en.cancel)
+    expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)).toBeTruthy()
+    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toMatch(/saved prices.*app stays/i)
+    expect(document.activeElement).toBe(cancel)
+    if (method === 'Cancel') click(cancel)
+    if (method === 'Escape') act(() => dialog.dispatchEvent(new Event('cancel', { cancelable: true })))
+    if (method === 'backdrop') act(() => dialog.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: -1 })))
+    expect(host.querySelector('dialog[open]')).toBeNull()
+    expect(document.activeElement).toBe(clear)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(localStorage.getItem('mandi-pulse.install-dismissed')).toBe('1')
+    expect(location.hash).toBe('#/about')
+  })
+
+  it('reports a refused offline reset and lets the farmer retry', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const remove = vi.fn().mockRejectedValue(new Error('Cache deletion refused'))
+    Object.defineProperty(window, 'caches', { configurable: true, value: { delete: remove } })
+    try {
+      localStorage.setItem('mandi-pulse.install-dismissed', '1')
+      history.replaceState(null, '', '#/about')
+      await import('./components/About')
+      await act(async () => root.render(<App />))
+      const trigger = find<HTMLButtonElement>('.about button')
+      click(trigger)
+      await act(async () => find<HTMLButtonElement>('dialog button', 'Clear phone data').click())
+
+      expect(remove).toHaveBeenCalledWith('mandi-pulse-validated-v1')
+      expect(find('.about [role="alert"]').textContent).toContain('Try clearing it again.')
+      expect(localStorage.getItem('mandi-pulse.install-dismissed')).toBe('1')
+      expect(document.activeElement).toBe(trigger)
+      click(trigger)
+      expect(find('dialog[open]')).toBeTruthy()
+    } finally {
+      Reflect.deleteProperty(window, 'caches')
+    }
+  })
+
+  it.each(['#/health', '#/settings'])('links to About from %s', async (route) => {
+    history.replaceState(null, '', route)
+    await Promise.all([import('./components/Health'), import('./components/SettingsScreen')])
+    await act(async () => root.render(<App />))
+    expect(find('a[href="#/about"]', en.about)).toBeTruthy()
   })
 })

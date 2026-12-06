@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { release } from '../../fixtures/nov-29'
-import { firstOpenSelection, loadBundle, loadHealth, reconcileHealth } from './published'
+import { firstOpenSelection, loadAboutManifest, loadBundle, loadHealth, reconcileHealth } from './published'
 import { legacyDefaultSelection } from './example-costs'
 import type { HealthReport } from './contracts'
 import { InvalidBundle } from './validate'
@@ -48,10 +48,12 @@ beforeEach(() => {
   ])
   fetchFile.mockClear()
   vi.stubGlobal('fetch', fetchFile)
-  vi.stubGlobal('caches', { open: async () => ({
+  vi.stubGlobal('caches', {
     match: async (key: string) => stored.get(key)?.clone(),
-    put: async (key: string, value: Response) => { stored.set(key, value.clone()) },
-  }) })
+    open: async () => ({
+      put: async (key: string, value: Response) => { stored.set(key, value.clone()) },
+    }),
+  })
 })
 
 afterEach(() => {
@@ -238,5 +240,41 @@ describe('published health', () => {
     files.delete(latest)
     files.set(prefix + 'health.json', { ...complete, status: 'empty', lastComplete: null, quality: null, coverage: [] })
     expect(await loadHealth()).toMatchObject({ manifest: null, report: { status: 'empty', lastComplete: null } })
+  })
+})
+
+describe('About release details', () => {
+  it('uses a validated Health-only snapshot offline and rejects a mismatched snapshot', async () => {
+    expect(await loadHealth()).toMatchObject({ manifest, saved: false })
+    const healthKey = [...stored.keys()].find((key) => key.endsWith('/__saved/health'))!
+    const snapshot = await stored.get(healthKey)!.clone().json()
+    offline = true
+    fetchFile.mockClear()
+    expect(await loadAboutManifest(true)).toEqual(manifest)
+    expect(fetchFile).not.toHaveBeenCalled()
+
+    stored.set(healthKey, Response.json({ ...snapshot, manifest: { ...manifest, arrivalDate: '2026-11-28' } }))
+    expect(await loadAboutManifest(true)).toBeNull()
+  })
+
+  it('falls back from an invalid comparison manifest to valid saved Health', async () => {
+    await loadHealth()
+    await loadBundle(selection)
+    const key = [...stored.keys()].find((url) => url.endsWith('/__saved/catalogue'))!
+    stored.set(key, Response.json({ [latest]: { ...manifest, releaseId: 'invalid' } }))
+    expect(await loadAboutManifest(true)).toEqual(manifest)
+  })
+
+  it('reads only the public manifest on direct entry and falls back to validated data offline', async () => {
+    expect(await loadAboutManifest(false)).toEqual(manifest)
+    expect(fetchFile.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(['/mandi-pulse/' + latest])
+    expect(stored.size).toBe(0)
+    expect(await loadAboutManifest(true)).toBeNull()
+    await loadBundle(selection)
+    fetchFile.mockClear()
+    expect(await loadAboutManifest(true)).toEqual(manifest)
+    expect(fetchFile).not.toHaveBeenCalled()
+    files.set(latest, { ...manifest, releaseId: 'invalid' })
+    expect(await loadAboutManifest(false)).toEqual(manifest)
   })
 })
