@@ -62,8 +62,15 @@ class DailyMergeTests(unittest.TestCase):
             update = datetime.combine(update_day, time(10), timezone.utc)
         fetch = fetch or update + timedelta(minutes=1)
         if not raw:
-            rows = [{field: (day.strftime("%d/%m/%Y") if name == "arrival_date" else r.get(name))
-                     for name, field in SOURCES[source].fields} for r in rows]
+            fields = dict(SOURCES[source].fields)
+            converted = []
+            for record in rows:
+                source_row = {field: record.get(name) for name, field in fields.items()}
+                source_row[fields["arrival_date"]] = day.strftime("%d/%m/%Y")
+                if "Commodity_Code" in record:
+                    source_row["Commodity_Code"] = record["Commodity_Code"]
+                converted.append(source_row)
+            rows = converted
         probe = Probe(source, day, len(rows), timestamp(update), None, "1", day)
         receipt = self.archive.store_source(Capture(day, fetch, update, rows, 1, seed, probe))
         self.ids.setdefault(day, set()).add(receipt.receipt_sha256)
@@ -77,6 +84,16 @@ class DailyMergeTests(unittest.TestCase):
             inventory = {through - i * NEXT: () for i in range(30)} | self.ids
         return replay_window(self.archive, through, self.registry, execution_day=through + NEXT,
                              inventory=inventory, checkpoint=checkpoint)
+
+    def comparable_wheat(self, observation):
+        provenance = observation.provenance
+        day = observation.quote_date
+        market, crop = observation.market_crop
+        state = self.registry.resolve_state(provenance.source_market[0], feed=provenance.feed, on=day)
+        return all(self.registry.resolve_commodity(
+            crop, feed=provenance.feed, on=day, state_id=state.entity_id,
+            market_id=market[0] if len(market) == 1 else None, code=code,
+        ).comparable for code in provenance.commodity_codes or (None,))
 
     def aliases(self):
         base = ROOT / "config/registry/fixtures/mp38"
@@ -192,6 +209,33 @@ class DailyMergeTests(unittest.TestCase):
         self.assertEqual(day.lots[lot()].prices[1], 2222)
         self.assertEqual(day.receipts[old].receipt.total, len(day.receipts[old].receipt.read_records()))
 
+    def test_checkpoint_replay_reads_only_new_receipt_on_cached_day(self):
+        daily = self.store([row(), row("daily fallback")])
+        before = self.window().checkpoint()
+        historical = self.store([row(price=2222)], "historical")
+        expected = self.window()
+        expected.days[DAY].receipts[daily].receipt.raw_path.unlink()
+
+        restored = self.window(checkpoint=pinned(before))
+        self.assertEqual(restored.checkpoint(), expected.checkpoint())
+        self.assertEqual(restored.history(), expected.history())
+        self.assertEqual(restored.current(), expected.current())
+        self.assertEqual(restored.days[DAY].lots[lot("daily fallback")].winner.receipt, daily)
+
+        receipt = expected.days[DAY].receipts[historical].receipt
+        raw = receipt.raw_path.read_bytes()
+        receipt.raw_path.unlink()
+        with self.assertRaises(FileNotFoundError) as caught:
+            self.window(checkpoint=pinned(before))
+        self.assertEqual(Path(caught.exception.filename), receipt.raw_path)
+
+        receipt.raw_path.write_bytes(raw[:-1])
+        with self.assertRaisesRegex(ValueError, "gzip"):
+            self.window(checkpoint=pinned(before))
+        (receipt.directory / "captures" / f"{historical}.json").unlink()
+        with self.assertRaisesRegex(ValueError, "Incomplete receipt restore"):
+            self.window(checkpoint=pinned(before))
+
     def test_seed_loses_whole_day_even_to_pre_refresh_live_receipt(self):
         seeded = self.store([row("example")], seed=True)
         self.assertEqual(self.merge().lots[lot("example")].source, "seed")
@@ -262,7 +306,7 @@ class DailyMergeTests(unittest.TestCase):
         inside, outside = lot("29", (*PLACE[:2], "29")), lot("30", (*PLACE[:2], "30"))
         self.assertEqual(list(history[inside]), [through - 29 * NEXT])
         self.assertNotIn(outside, history)
-        self.assertEqual(window.older_last_quotes[outside[:2]], through - 30 * NEXT)
+        self.assertEqual(window.older_last_quotes()[outside[:2]], through - 30 * NEXT)
         points = history[lot("7", region)]
         self.assertEqual(sum(points.get(d) is None for d in window.days), 29)
         current = window.current()
@@ -273,6 +317,12 @@ class DailyMergeTests(unittest.TestCase):
                          (through, through - 7 * NEXT, "daily"))
         self.assertFalse(current[lot("other")].carried)
         self.assertEqual(window.current(lambda decision: False), {})
+
+        def eligible(decision):
+            return decision.lot == lot("7", region) and decision.source == "daily"
+
+        self.assertEqual(window.history(eligible), {lot("7", region): points})
+        self.assertEqual(window.current(eligible), {lot("7", region): carried})
         self.assertTrue(any(crop == "Raddish" for _, _, crop, _ in window.days[through].reports))
         serving = window.pilot_serving_crops(self.coverage)
         self.assertIn("radish", serving[self.coverage.market(("Punjab", "Hoshiarpur", "Hoshiarpur APMC"), "pb")["id"]])
@@ -286,7 +336,7 @@ class DailyMergeTests(unittest.TestCase):
         self.store([row("new")], day=through + NEXT)
         advanced = self.window(through + NEXT)
         self.assertEqual(self.window(through + NEXT, pinned(before)).checkpoint(), advanced.checkpoint())
-        self.assertEqual(advanced.older_last_quotes[inside[:2]], through - 29 * NEXT)
+        self.assertEqual(advanced.older_last_quotes()[inside[:2]], through - 29 * NEXT)
 
     def test_revision_mismatch_rebuild_and_partial_restore(self):
         ref = self.store([row()])
@@ -296,7 +346,7 @@ class DailyMergeTests(unittest.TestCase):
             wrong[field] = "other"
             with patch.object(self.archive, "iter_complete_receipts", wraps=self.archive.iter_complete_receipts) as read:
                 self.assertEqual(original, self.window(checkpoint=pinned(encode(wrong))).checkpoint())
-                read.assert_called_once_with(DAY)
+                read.assert_called_once_with(DAY, receipt_ids={ref})
         with self.assertRaisesRegex(ValueError, "inventory"):
             self.window(inventory=self.ids)
         self.ids[DAY].add("a" * 64)
@@ -305,10 +355,23 @@ class DailyMergeTests(unittest.TestCase):
         self.ids[DAY].remove("a" * 64)
         receipt = self.archive.complete_receipts(DAY)[0]
         self.assertEqual(receipt.receipt_sha256, ref)
+        raw = receipt.raw_path.read_bytes()
         receipt.raw_path.unlink()
         with self.assertRaises(FileNotFoundError):
             self.window(checkpoint=("f" * 64, original))
         self.assertEqual(self.window(checkpoint=pinned(original)).checkpoint(), original)
+
+        through = DAY + 30 * NEXT
+        receipt.raw_path.write_bytes(raw)
+        self.store([row()], day=through)
+        rebuilt = self.window(through).checkpoint()
+        stale = decode(rebuilt)
+        stale["schemaVersion"] = 1
+        stale["olderLastQuotes"] = [[PLACE, "Wheat", str(DAY)]]
+        with patch.object(self.archive, "iter_complete_receipts", wraps=self.archive.iter_complete_receipts) as read:
+            replayed = self.window(through, pinned(encode(stale)))
+            self.assertIn(DAY, [call.args[0] for call in read.call_args_list])
+        self.assertEqual(replayed.checkpoint(), rebuilt)
 
     def test_repair_updates_carried_point_without_backdating(self):
         through = DAY + 2 * NEXT
@@ -333,11 +396,77 @@ class DailyMergeTests(unittest.TestCase):
         self.store([row()], day=through)
         old = self.window(through)
         old_key = (old_place, "Wheat")
-        self.assertEqual(old.older_last_quotes[old_key], DAY)
+        self.assertEqual(old.older_last_quotes()[old_key], DAY)
+        self.assertEqual(old.older_last_quotes(self.comparable_wheat)[old_key], DAY)
         self.store([row()], "historical", update=datetime(2026, 12, 2, 10, tzinfo=timezone.utc))
         repaired = self.window(through, pinned(old.checkpoint()))
-        self.assertNotIn(old_key, repaired.older_last_quotes)
+        self.assertNotIn(old_key, repaired.older_last_quotes())
+        self.assertNotIn(old_key, repaired.older_last_quotes(self.comparable_wheat))
+        self.assertEqual(repaired.older_last_quotes(self.comparable_wheat), {lot()[:2]: DAY})
         self.assertEqual(repaired.checkpoint(), self.window(through).checkpoint())
+
+    def test_older_quote_skips_newer_unreviewed_code_on_raw_and_checkpoint(self):
+        through = date(2026, 12, 30)
+        self.store([row()])
+        self.store([row(Commodity_Code=999)], "historical", day=DAY + NEXT)
+        self.store([row()], day=through)
+        raw = self.window(through)
+        key = lot()[:2]
+        with patch.object(self.archive, "iter_complete_receipts", side_effect=AssertionError("unexpected raw read")):
+            cached = self.window(through, pinned(raw.checkpoint()))
+        for window in (raw, cached):
+            self.assertEqual(window.older_last_quotes(), {key: DAY + NEXT})
+            self.assertEqual(window.older_last_quotes(self.comparable_wheat), {key: DAY})
+            self.assertEqual(
+                window.older_last_quotes(lambda observation: observation.provenance.source == "historical"),
+                {key: DAY + NEXT},
+            )
+
+    def test_older_quote_uses_newer_eligible_code_and_omits_ineligible_market(self):
+        through = date(2026, 12, 30)
+        unreviewed = (*PLACE[:2], "other mandi")
+        self.store([row(Commodity_Code=999), row(place=unreviewed, Commodity_Code=999)], "historical")
+        self.store([row(Commodity_Code=1)], "historical", day=DAY + NEXT)
+        self.store([row()], day=through)
+        raw = self.window(through)
+        for window in (raw, self.window(through, pinned(raw.checkpoint()))):
+            self.assertEqual(window.older_last_quotes(), {lot()[:2]: DAY + NEXT, (unreviewed, "Wheat"): DAY})
+            self.assertEqual(window.older_last_quotes(self.comparable_wheat), {lot()[:2]: DAY + NEXT})
+            self.assertEqual(window.older_last_quotes(lambda _: False), {})
+
+    def test_advanced_window_folds_leaving_day_with_its_provenance(self):
+        through = DAY + 30 * NEXT
+        self.store([row()])
+        self.store([row(Commodity_Code=999)], "historical", day=DAY + NEXT)
+        self.store([row()], day=through)
+        first = self.window(through)
+        self.assertEqual(first.older_last_quotes(), {lot()[:2]: DAY})
+        later = through + NEXT
+        self.store([row()], day=later)
+        raw = self.window(later)
+        advanced = self.window(later, pinned(first.checkpoint()))
+        self.assertEqual(advanced.checkpoint(), raw.checkpoint())
+        self.assertEqual(advanced.older_last_quotes(), {lot()[:2]: DAY + NEXT})
+        self.assertEqual(advanced.older_last_quotes(self.comparable_wheat), {lot()[:2]: DAY})
+
+    def test_older_quote_compacts_same_provenance_and_fails_closed_for_dated_rule(self):
+        through = date(2026, 12, 30)
+        self.store([row()])
+        self.store([row("different variety", price=2000)], day=DAY + NEXT)
+        self.store([row()], day=through)
+        raw = self.window(through)
+        for window in (raw, self.window(through, pinned(raw.checkpoint()))):
+            checked = []
+
+            def only_november_29(observation):
+                checked.append(observation.quote_date)
+                return observation.quote_date == DAY
+
+            self.assertEqual(window.older_last_quotes(only_november_29), {})
+            self.assertEqual(checked, [DAY + NEXT])
+            for missing in ("prices", "fetched_at", "winner", "lot"):
+                with self.subTest(missing=missing), self.assertRaises(AttributeError):
+                    window.older_last_quotes(lambda observation: getattr(observation, missing))
 
     def test_v1_inventory_with_shadow_receipts_present(self):
         self.store([row(price=2000)], "historical")

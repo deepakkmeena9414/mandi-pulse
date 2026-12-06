@@ -2,7 +2,7 @@ Fixed all ten web findings for PR #7. The production build uses the offline 29 N
 
 All 144 tests, lint, typecheck and build passed. Cold first-route transfer was **149.0 KB in English** and **146.8 KB in Hindi**, including published data and excluding background service-worker precaching. Hindi uses compact Anek headings and native Devanagari body text to stay within budget.
 
-Saved 43 Chromium screenshots covering both themes at 430×932 and at 320×932 with A+ at 130%. Native iOS Safari and TalkBack remain unverified. [Screenshots and verification notes](~/Desktop/mandi-pulse-worktrees/simplify/web/evidence/ui-real-data/README.md)
+Saved 43 Chromium screenshots covering both themes at 430×932 and at 320×932 with A+ at 130%. Native iOS Safari and TalkBack remain unverified. [Screenshots and verification notes](../../web/evidence/ui-real-data/README.md)
 
 | Finding | Fix | Test | Status |
 |---|---|---|---|

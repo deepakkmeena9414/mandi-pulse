@@ -4,6 +4,7 @@
 import argparse
 import fcntl
 import json
+import os
 import re
 import sys
 import time
@@ -11,6 +12,7 @@ import unicodedata
 from collections import defaultdict
 from contextlib import contextmanager
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -27,9 +29,8 @@ from pipeline.geography import MARKET_REVIEW_LIMIT_KM, district_neighbours, have
 ENDPOINT = "https://nominatim.openstreetmap.org/search"
 POLICY = "https://operations.osmfoundation.org/policies/nominatim/"
 ATTRIBUTION = "© OpenStreetMap contributors"
-USER_AGENT = "MandiPulse/0.1 (open-source farmer price tool; contest prototype)"
-REQUEST_INTERVAL_SECONDS = 1.05
-STATE_CODES = {"Madhya Pradesh": "IN-MP", "Uttar Pradesh": "IN-UP", "Punjab": "IN-PB"}
+USER_AGENT = "geo-import-script/1.0"
+REQUEST_INTERVAL_SECONDS = 15.1
 DISTRICT_TYPES = {"state_district", "county", "district"}
 TOWN_TYPES = {"city", "town", "village", "hamlet", "suburb", "locality", "municipality", "city_district"}
 MARKET_NAME_WORDS = {
@@ -89,6 +90,9 @@ class Nominatim:
         return results, entry["fetchedOn"]
 
     def _fetch(self, url: str, query: str) -> dict:
+        contact = os.getenv("GEO_IMPORT_CONTACT", "").strip()
+        if not contact:
+            raise GeocodeError("Set GEO_IMPORT_CONTACT before an owner-run Nominatim request")
         if self.last_request_finished is not None:
             remaining = REQUEST_INTERVAL_SECONDS - (time.monotonic() - self.last_request_finished)
             if remaining > 0:
@@ -96,7 +100,8 @@ class Nominatim:
 
         self.requests += 1
         try:
-            with self.opener.open(Request(url, headers={"User-Agent": USER_AGENT}), timeout=25) as response:
+            with self.opener.open(Request(url, headers={"User-Agent": f"{USER_AGENT} ({contact})"}),
+                                  timeout=25) as response:
                 status, data = response.status, response.read()
         except HTTPError as error:
             with error:
@@ -202,11 +207,17 @@ def point(result: dict) -> list[float] | None:
     return [lon, lat] if -180 <= lon <= 180 and -90 <= lat <= 90 else None
 
 
+@lru_cache(maxsize=1)
+def pilot_state_codes() -> dict[str, str]:
+    codes = {row["id"]: row["adminCode"] for row in read_json(ROOT / "config/registry/states.json")}
+    return {row["sourceLabel"]: codes[row["id"]] for row in read_json(ROOT / "config/coverage.json")["states"]}
+
+
 def review_location(result: dict, state: str, district_anchor: list[float] | None = None) -> str | None:
     address = result.get("address") or {}
     if address.get("country_code") != "in":
         return "country_mismatch"
-    state_code = STATE_CODES.get(state)
+    state_code = pilot_state_codes().get(state)
     if state_code and address.get("ISO3166-2-lvl4", state_code) != state_code:
         return "state_mismatch"
     if address.get("state", "").casefold() != state.casefold():

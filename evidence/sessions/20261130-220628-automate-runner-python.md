@@ -1,4 +1,4 @@
-- The capture job now prefers `/opt/homebrew/bin/python3` and falls back to `python3` on `PATH`. It prints the selected version, fails with a clear message if Python is missing or older than 3.12, and adds the selected interpreter’s directory to `$GITHUB_PATH` for later steps. [capture.yml](~/Desktop/mandi-pulse/.github/workflows/capture.yml)
-- ADR 0007 now records that the capture runner uses system Python 3.12 or newer and GitHub-hosted CI still pins 3.12. [ADR 0007](~/Desktop/mandi-pulse/docs/adr/0007-india-capture-runner.md)
+- The capture job now prefers `/opt/homebrew/bin/python3` and falls back to `python3` on `PATH`. It prints the selected version, fails with a clear message if Python is missing or older than 3.12, and adds the selected interpreter’s directory to `$GITHUB_PATH` for later steps. [capture.yml](../../.github/workflows/capture.yml)
+- ADR 0007 now records that the capture runner uses system Python 3.12 or newer and GitHub-hosted CI still pins 3.12. [ADR 0007](../../docs/adr/0007-india-capture-runner.md)
 
 Local shell checks with stub interpreters covered Homebrew preference, PATH fallback, missing Python, and a failed version check. The hosted workflow was not run. No Git commands were used.
