@@ -1,0 +1,467 @@
+[
+  {
+    "category": "cereal",
+    "id": "bajra",
+    "names": {
+      "en": "Pearl millet",
+      "hi": "बाजरा"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Bajra(Pearl Millet/Cumbu)"
+      }
+    ]
+  },
+  {
+    "category": "pulse",
+    "id": "bengal-gram",
+    "names": {
+      "en": "Whole Bengal gram",
+      "hi": "साबुत चना"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Bengal Gram(Gram)(Whole)"
+      }
+    ]
+  },
+  {
+    "category": "vegetable",
+    "id": "carrot",
+    "names": {
+      "en": "Carrot",
+      "hi": "गाजर"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Carrot"
+      }
+    ]
+  },
+  {
+    "category": "fibre",
+    "id": "cotton",
+    "names": {
+      "en": "Cotton",
+      "hi": "कपास"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Cotton"
+      }
+    ]
+  },
+  {
+    "category": "spice",
+    "id": "ginger-green",
+    "names": {
+      "en": "Green ginger",
+      "hi": "हरी अदरक"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Ginger(Green)"
+      }
+    ]
+  },
+  {
+    "category": "cereal",
+    "id": "maize",
+    "names": {
+      "en": "Maize",
+      "hi": "मक्का"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Maize"
+      }
+    ]
+  },
+  {
+    "category": "oilseed",
+    "id": "mustard",
+    "names": {
+      "en": "Mustard",
+      "hi": "सरसों"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Mustard"
+      }
+    ]
+  },
+  {
+    "category": "vegetable",
+    "id": "onion",
+    "names": {
+      "en": "Onion",
+      "hi": "प्याज"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Onion"
+      }
+    ]
+  },
+  {
+    "category": "cereal",
+    "id": "paddy-basmati",
+    "names": {
+      "en": "Basmati paddy",
+      "hi": "बासमती धान"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Paddy(Basmati)"
+      }
+    ]
+  },
+  {
+    "category": "cereal",
+    "id": "paddy-common",
+    "names": {
+      "en": "Common paddy",
+      "hi": "साधारण धान"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Paddy(Common)"
+      }
+    ]
+  },
+  {
+    "category": "vegetable",
+    "id": "potato",
+    "names": {
+      "en": "Potato",
+      "hi": "आलू"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Potato"
+      }
+    ]
+  },
+  {
+    "category": "vegetable",
+    "id": "radish",
+    "names": {
+      "en": "Radish",
+      "hi": "मूली"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Raddish"
+      }
+    ]
+  },
+  {
+    "category": "oilseed",
+    "id": "soybean",
+    "names": {
+      "en": "Soybean",
+      "hi": "सोयाबीन"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Soyabean"
+      }
+    ]
+  },
+  {
+    "category": "vegetable",
+    "id": "tomato",
+    "names": {
+      "en": "Tomato",
+      "hi": "टमाटर"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Tomato"
+      }
+    ]
+  },
+  {
+    "category": "cereal",
+    "id": "wheat",
+    "names": {
+      "en": "Wheat",
+      "hi": "गेहूँ"
+    },
+    "sources": [
+      {
+        "code": null,
+        "decisions": [
+          {
+            "basis": "pending_review",
+            "evidence": "docs/01-understand.md",
+            "marketId": null,
+            "reason": "unit_unverified",
+            "reviewDate": "2026-12-06",
+            "stateIds": [
+              "mp",
+              "pb",
+              "up"
+            ]
+          }
+        ],
+        "effectiveFrom": "2026-11-29",
+        "effectiveUntil": null,
+        "feed": "daily",
+        "label": "Wheat"
+      }
+    ]
+  }
+]
