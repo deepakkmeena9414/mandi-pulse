@@ -40,9 +40,19 @@ export function watchLocalDataReset(restart: () => void) {
   }
 }
 
+function newGeneration() {
+  const browserCrypto = globalThis.crypto
+  if (typeof browserCrypto?.randomUUID === 'function') return browserCrypto.randomUUID()
+  if (typeof browserCrypto?.getRandomValues === 'function') {
+    const bytes = browserCrypto.getRandomValues(new Uint8Array(16))
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+}
+
 export async function withLocalDataReset(clear: () => Promise<void>) {
   const previous = localStorage.getItem(resetSignalKey)
-  const generation = crypto.randomUUID()
+  const generation = newGeneration()
   const pending = pendingPrefix + generation
   // Invalidate every open document before deleting data. Keep a non-personal
   // generation so a suspended tab can detect a reset before its event arrives.

@@ -42,7 +42,14 @@ it('clears only preferences and validated saved data, keeping the shell and regi
   expect(unregister).not.toHaveBeenCalled()
 })
 
-it('rejects settings from a stale document even before its storage event is delivered', async () => {
+it.each([
+  ['with randomUUID', () => globalThis.crypto, /^[a-f0-9-]{36}$/],
+  ['without randomUUID', () => ({ getRandomValues: crypto.getRandomValues.bind(crypto) }), /^[a-f0-9]{32}$/],
+  ['without either crypto method', () => ({}), /^[a-z0-9]+-[a-z0-9]*$/],
+] as const)('clears data and rejects stale writes before the storage event %s', async (_label, availableCrypto, markerPattern) => {
+  vi.stubGlobal('crypto', availableCrypto())
+  const { resetSignalKey } = await import('./local-data')
+  localStorage.setItem(resetSignalKey, 'previous-generation')
   const { loadSettings, saveSettings, settingsKey } = await import('./settings')
   const { clearLocalData } = await import('./reset-local-data')
   const oldSettings = { ...loadSettings(), districtId: 'hoshiarpur', cropId: 'radish',
@@ -50,6 +57,9 @@ it('rejects settings from a stale document even before its storage event is deli
   expect(saveSettings(oldSettings)).toBe(true)
   await clearLocalData()
 
+  const marker = localStorage.getItem(resetSignalKey)
+  expect(marker).not.toBe('previous-generation')
+  expect(marker).toMatch(markerPattern)
   expect(saveSettings({ ...oldSettings, textScale: 115 })).toBe(false)
   expect(localStorage.getItem(settingsKey)).toBeNull()
   vi.resetModules()
