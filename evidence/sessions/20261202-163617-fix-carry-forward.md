@@ -1,4 +1,4 @@
-**Ujjain soybean went from 0 to 14 rankable mandis** in the rebuilt 2 Dec release. Twelve quotes are dated 30 Nov and two are dated 29 Nov. The fix is verified locally on `fix/carry-forward-quotes` and awaits production deployment. [Public release pointer](https://deepakkmeena9414.github.io/mandi-pulse/data/v1/latest.json) · [Verification and screenshots](~/Desktop/mandi-pulse/web/evidence/carry-forward/README.md)
+**Ujjain soybean went from 0 to 14 rankable mandis** in the rebuilt 2 Dec release. Twelve quotes are dated 30 Nov and two are dated 29 Nov. The fix is verified locally on `fix/carry-forward-quotes` and awaits production deployment. [Public release pointer](https://deepakkmeena9414.github.io/mandi-pulse/data/v1/latest.json) · [Verification and screenshots](../../web/evidence/carry-forward/README.md)
 
 | Item | Fix | Test | Status |
 |---|---|---|---|
