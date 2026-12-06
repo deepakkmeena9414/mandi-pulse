@@ -16,6 +16,7 @@ from unittest.mock import patch
 from pipeline.codec import ROOT, encode, read_json
 from pipeline.coverage import COMPARABLE, PENDING, Coverage, Registry, load_coverage
 from scripts.explore import roster_census as census
+from scripts.geo.import_geography import frozen_registry
 
 
 def setUpModule():
@@ -129,7 +130,9 @@ class ReviewedRoster(unittest.TestCase):
             if s["id"] not in {"mp", "pb", "up"}:
                 self.assertIsNone(s["fee"]["feePct"])
         labels = {(r["feed"], r["state"], r["state_id"]) for r in self.scopes}
-        bindings = read_json(census.REGISTRY / "aliases.json")
+        baseline = frozen_registry()
+        self.registry.validate_successor(baseline)
+        bindings = [row for row in baseline._alias_log if row.get("kind") == "state"]
         self.assertCountEqual([(a["feed"], a["sourceTuple"][0], a["entityId"]) for a in bindings], labels)
         for alias in bindings:
             feed, label = alias["feed"], alias["sourceTuple"][0]
@@ -140,6 +143,17 @@ class ReviewedRoster(unittest.TestCase):
                 self.assertEqual(self.registry.resolve_state(label, feed=feed, on=date.fromisoformat(day)).entity_id,
                                  alias["entityId"])
         self.assertEqual(set(states) - {sid for _, _, sid in labels}, {"ar", "dh", "jh", "la", "ld", "mz", "sk"})
+        expected = {(feed, label, state) for _, label, state in labels for feed in ("daily", "historical")}
+        active = [row for row in read_json(census.REGISTRY / "aliases.json") if row.get("kind") == "state"]
+        for day in census.DAYS:
+            self.assertCountEqual(
+                [(a["feed"], a["sourceTuple"][0], a["entityId"]) for a in active
+                 if a["effectiveFrom"] <= day and (a["effectiveUntil"] is None or day < a["effectiveUntil"])],
+                expected,
+            )
+            for feed, label, state in expected:
+                self.assertEqual(self.registry.resolve_state(label, feed=feed, on=date.fromisoformat(day)).entity_id,
+                                 state)
         self.assertTrue({("historical", raw, sid) for raw, sid in [
             ("Keralam", "kl"), ("Chattisgarh", "cg"), ("Pondicherry", "py"),
             ("NCT of Delhi", "dl"), ("Andaman and Nicobar", "an")]} <= labels)

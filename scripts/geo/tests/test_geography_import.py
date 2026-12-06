@@ -2,6 +2,7 @@
 
 import io
 import shutil
+import sys
 import tempfile
 import unittest
 from email.message import Message
@@ -14,9 +15,9 @@ from pipeline.archive import write_json
 from pipeline.codec import ROOT, digest, encode, read_json
 from pipeline.coverage import Registry
 from pipeline.geography import district_neighbours
-from scripts.geo import build_names, enrichment, geocode
+from scripts.geo import build_names, enrichment, geocode, import_geography
 from scripts.geo.import_geography import (
-    Importer, MarketName, PilotEvidence, completed_queries, handoff_digest,
+    Importer, MarketName, PilotEvidence, completed_queries, frozen_registry, handoff_digest,
 )
 from scripts.geo.inventory import AUDIT_INPUTS, INVENTORY, build
 
@@ -100,21 +101,33 @@ class ImportTests(OfflineCase):
         save(self.frozen, enrichment.DISTRICT_QUERY, *((district,) if district else ()))
         save(self.frozen, self.settlement_query, *markets)
 
-    def test_wikidata_anchor_and_exact_settlement_with_hindi(self):
+    def approve_anchor(self, source=DISTRICT, identifier="test-county"):
+        self.importer.overrides[source] = {
+            "coordinates": [76, 24], "stateId": "mp", "districtId": identifier,
+            "evidence": "Synthetic reviewed point", "date": DAY, "entityId": "reviewed-anchor",
+            "precision": "district_anchor", "names": {},
+        }
+
+    def test_wikidata_candidates_keep_identity_and_hindi(self):
         self.cache()
         output = self.importer.run()
         district, = output["districts"]
         market, = output["markets"]
-        self.assertEqual(district["anchor"]["entityId"], "Q10")
-        self.assertEqual(district["anchor"]["coordinates"], [76, 24])
-        self.assertEqual(district["anchor"]["codes"]["lgd"], ["101"])
+        self.assertEqual(district["candidate"]["entityId"], "Q10")
+        self.assertEqual(district["candidate"]["codes"]["lgd"], ["101"])
         self.assertEqual(district["names"]["hi"]["text"], "परीक्षण")
         self.assertEqual(district["names"]["hi"]["source"], "wikidata")
         self.assertTrue(district["names"]["hi"]["needsReview"])
-        self.assertEqual(market["anchor"]["precision"], "locality")
-        self.assertEqual(market["anchor"]["entityId"], "Q30")
+        self.assertEqual(market["candidate"]["precision"], "locality")
+        self.assertEqual(market["candidate"]["entityId"], "Q30")
+        self.assertEqual(market["names"]["hi"]["text"], "परीक्षण नगर")
         self.assertEqual(market["displayDistrictId"], "test-county")
         self.assertTrue(all(market[key] is None for key in ("gate", "channel", "feePct", "rightToTrade")))
+        self.assertEqual(output["wikidataSettlementCounts"]["candidate"], 1)
+
+        self.approve_anchor()
+        output = self.importer.run()
+        self.assertEqual(output["markets"][0]["anchor"]["entityId"], "Q30")
         self.assertEqual(output["wikidataSettlementCounts"]["located"], 1)
 
     def test_district_missing_and_lgd_conflict(self):
@@ -130,6 +143,7 @@ class ImportTests(OfflineCase):
                 self.assertIsNone(output["markets"][0]["anchor"])
 
     def test_settlement_homonym_mismatch_and_range(self):
+        self.approve_anchor()
         cases = (
             ((SETTLEMENT_ROW, {**SETTLEMENT_ROW, "item": "Q31", "point": None}), "settlement_homonym"),
             (({**SETTLEMENT_ROW, "state": "Q21"},), "state_mismatch"),
@@ -145,11 +159,11 @@ class ImportTests(OfflineCase):
                 result = self.importer.run()["markets"][0]
                 self.assertEqual(result["reasonCode"], reason)
                 self.assertIsNone(result["anchor"])
-                self.assertEqual(result["districtFallback"]["entityId"], "Q10")
+                self.assertEqual(result["districtFallback"]["entityId"], "reviewed-anchor")
 
     def test_override_then_cache_then_wikidata(self):
         self.cache()
-        self.assertEqual(self.importer.run()["districts"][0]["anchor"]["source"], "wikidata")
+        self.assertEqual(self.importer.run()["districts"][0]["candidate"]["source"], "wikidata")
         response = {"lat": "24", "lon": "76.2", "name": "Test county", "osm_type": "relation", "osm_id": 1,
                     "address": {"country_code": "in", "state": STATE}, "place_rank": 10,
                     "category": "boundary", "type": "administrative", "addresstype": "county"}
@@ -198,6 +212,7 @@ class ImportTests(OfflineCase):
         self.assertEqual(online["markets"][0]["reasonCode"], "wikidata_settlement_not_found")
 
     def test_owner_fallback_requires_wikidata_evidence_and_replays_offline(self):
+        self.approve_anchor()
         transport = Mock()
         self.importer.allowlist[MARKET] = {"evidence": "synthetic owner approval"}
         save(self.frozen, enrichment.DISTRICT_QUERY, DISTRICT_ROW)
@@ -341,6 +356,7 @@ class ImportTests(OfflineCase):
         self.assertIsNone(self.importer.run()["markets"][0]["anchor"])
 
     def test_market_descriptors_preserve_source_and_review_place_qualifiers(self):
+        self.approve_anchor()
         spellings = {
             "Test Town Market (Uzhavar Sandhai )": "Uzhavar Sandhai ",
             "Test Town APMC (F&V)": "F&V",
@@ -377,6 +393,7 @@ class ImportTests(OfflineCase):
             markets.append({**self.inventory["markets"][0], "sourceTuple": (*district, "Test Town APMC")})
             rows.append({**DISTRICT_ROW, "en": district[1], "item": f"Q10{number}"})
             identity = f"fixture-{number}"
+            self.approve_anchor(district, identity)
             entities.append({"id": identity, "stateId": "mp", "names": {"en": district[1], "hi": None},
                              "succession": None})
             aliases.append({**aliases[0], "id": f"alias-{number}", "kind": "district",
@@ -400,7 +417,7 @@ class ImportTests(OfflineCase):
 
     def test_pilot_accuracy_preserves_reviewed_point_and_reports_outlier(self):
         source = (STATE, "Indore", "Indore APMC")
-        self.importer.registry = Registry(ROOT / "config/registry")
+        self.importer.registry = self.mp40_registry()
         self.inventory["districts"][0]["sourceTuple"] = source[:2]
         self.inventory["markets"][0]["sourceTuple"] = source
         self.cache(district={**DISTRICT_ROW, "en": "Indore district", "point": "Point(75.868 22.72)"})
@@ -418,10 +435,32 @@ class ImportTests(OfflineCase):
         self.assertEqual(outlier["wikidataEntityId"], "Q30")
         self.assertEqual(outlier["distanceKm"], accuracy["maxKm"])
 
+    def test_default_geography_command_replays_frozen_mp40_registry(self):
+        output = self.scratch / "handoff.json"
+        with patch.object(sys, "argv", ["scripts.geo.import_geography", "--output", str(output)]):
+            import_geography.main()
+        result = read_json(output)
+        evidence = read_json(ROOT / "data/geo/import-evidence-2026-12-06.json")
+        self.assertEqual(handoff_digest(result), evidence["offlineHandoffSha256"])
+        self.assertEqual(result["registryRevision"], self.mp40_registry().revision)
+        district = next(row for row in result["districts"] if row["sourceTuple"] == ["Tamil Nadu", "Coimbatore"])
+        self.assertIsNone(district["anchor"])
+
+    def test_registry_district_binding_cannot_promote_candidate_point(self):
+        self.cache()
+        output = self.importer.run()
+        district, = output["districts"]
+        market, = output["markets"]
+        self.assertEqual(district["entityId"], "test-county")
+        self.assertIsNone(district["anchor"])
+        self.assertEqual(district["candidate"]["entityId"], "Q10")
+        self.assertIsNone(market["anchor"])
+        self.assertIsNone(market["districtFallback"])
+
     def test_frozen_national_district_capture_replays_without_work_cache(self):
         self.importer.frozen = ROOT / "data/geo/wikidata"
         self.importer.inventory = read_json(INVENTORY)
-        self.importer.registry = Registry(ROOT / "config/registry")
+        self.importer.registry = self.mp40_registry()
         result = self.importer.run()
         self.assertIsNotNone(result["wikidataDistrictCapture"])
         self.assertGreater(result["wikidataDistrictCounts"]["Tamil Nadu"]["candidate"], 0)
@@ -434,9 +473,21 @@ class ImportTests(OfflineCase):
         self.assertTrue(all(market["anchor"] is None and market["districtFallback"] is None
                             for market in result["markets"] if "dependsOnDistrictCandidate" in market))
 
+    def mp40_registry(self):
+        staging = self.scratch / "mp40-registry"
+        (staging / "census").mkdir(parents=True)
+        shutil.copyfile(ROOT / "config/registry/census/owner-review.csv", staging / "census/owner-review.csv")
+        frozen = frozen_registry()
+        for name in ("states", "commodities", "districts", "markets"):
+            write_json(staging / f"{name}.json", list(getattr(frozen, name).values()))
+        write_json(staging / "aliases.json", frozen._alias_log)
+        registry = Registry(staging)
+        self.assertEqual(registry.revision, "b3f25b1d7f887fc8547b06b088fbf4c6072f858b038e9aada0bf1872b92cba47")
+        return registry
+
     def test_frozen_pin_ignores_unrelated_registry_changes(self):
-        registry_dir = self.scratch / "national-registry"
-        shutil.copytree(ROOT / "config/registry", registry_dir)
+        self.mp40_registry()
+        registry_dir = self.scratch / "mp40-registry"
         self.importer.frozen = ROOT / "data/geo/wikidata"
         self.importer.inventory = read_json(INVENTORY)
         self.importer.registry = Registry(registry_dir)
@@ -492,7 +543,8 @@ class ImportTests(OfflineCase):
         self.importer.registry = Registry(registry_dir)
         changed = self.importer.run()
         self.assertNotEqual(original["matchingSha256"], changed["matchingSha256"])
-        self.assertEqual(changed["districts"][0]["anchor"]["entityId"], "Q11")
+        self.assertEqual(changed["districts"][0]["candidate"]["entityId"], "Q11")
+        self.assertIsNone(changed["districts"][0]["anchor"])
         self.assertNotEqual(handoff_digest(original), handoff_digest(changed))
 
         # The reviewed anchor masks the changed Wikidata match in the published rows.
