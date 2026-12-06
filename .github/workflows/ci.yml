@@ -23,6 +23,8 @@ jobs:
         run: |
           python3 -m unittest discover -s pipeline/tests
           python3 -m unittest discover -s scripts/ci
+      - name: Check the capture workflow
+        run: ruby scripts/ci/check_capture_workflow.rb
 
   web:
     runs-on: ubuntu-latest

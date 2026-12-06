@@ -1,0 +1,146 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Mumbai data.gov.in capture proxy for Mandi Pulse
+
+Parameters:
+  CaptureProxyReservedConcurrency:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    Description: Reserved concurrent executions for the proxy. Use zero to omit the reservation.
+  ExistingGitHubOidcProviderArn:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^arn:aws:iam::[0-9]{12}:oidc-provider/token\.actions\.githubusercontent\.com$'
+    Description: Existing same-account GitHub Actions OIDC provider. Leave empty to create one.
+
+Conditions:
+  ReserveCaptureProxyConcurrency:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: CaptureProxyReservedConcurrency
+          - '0'
+  CreateGitHubOidcProvider:
+    Fn::Equals:
+      - Ref: ExistingGitHubOidcProviderArn
+      - ''
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateGitHubOidcProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+
+  CaptureProxyLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName:
+        Fn::Sub: '/aws/lambda/${AWS::StackName}'
+      RetentionInDays: 14
+
+  CaptureProxyExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: WriteCaptureProxyLogs
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  Fn::Sub: 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${CaptureProxyLogGroup}:log-stream:*'
+
+  CaptureProxy:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName:
+        Ref: AWS::StackName
+      Runtime: python3.13
+      Handler: index.handler
+      Architectures:
+        - arm64
+      MemorySize: 128
+      Timeout: 24
+      ReservedConcurrentExecutions:
+        Fn::If:
+          - ReserveCaptureProxyConcurrency
+          - Ref: CaptureProxyReservedConcurrency
+          - Ref: AWS::NoValue
+      Role:
+        Fn::GetAtt: [CaptureProxyExecutionRole, Arn]
+      LoggingConfig:
+        LogFormat: JSON
+        SystemLogLevel: WARN
+        LogGroup:
+          Ref: CaptureProxyLogGroup
+      Code:
+        ZipFile: |
+          # deploy.sh inserts capture_proxy/handler.py here.
+
+  CaptureProxyUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      AuthType: AWS_IAM
+      InvokeMode: BUFFERED
+      TargetFunctionArn:
+        Fn::GetAtt: [CaptureProxy, Arn]
+
+  GitHubCaptureRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated:
+                Fn::If:
+                  - CreateGitHubOidcProvider
+                  - Ref: GitHubOidcProvider
+                  - Ref: ExistingGitHubOidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                'token.actions.githubusercontent.com:aud': sts.amazonaws.com
+                # This repository uses GitHub's immutable owner and repository IDs.
+                'token.actions.githubusercontent.com:sub': 'repo:deepakkmeena9414@103299612/mandi-pulse@1476795363:ref:refs/heads/main'
+      Policies:
+        - PolicyName: InvokeCaptureProxyUrl
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunctionUrl
+                Resource:
+                  Fn::GetAtt: [CaptureProxy, Arn]
+                Condition:
+                  StringEquals:
+                    'lambda:FunctionUrlAuthType': AWS_IAM
+              # New Function URLs also require InvokeFunction. This condition confines it to the URL.
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource:
+                  Fn::GetAtt: [CaptureProxy, Arn]
+                Condition:
+                  Bool:
+                    'lambda:InvokedViaFunctionUrl': 'true'
+
+Outputs:
+  CaptureProxyUrl:
+    Value:
+      Fn::GetAtt: [CaptureProxyUrl, FunctionUrl]
+  GitHubCaptureRoleArn:
+    Value:
+      Fn::GetAtt: [GitHubCaptureRole, Arn]

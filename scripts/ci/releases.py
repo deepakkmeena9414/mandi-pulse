@@ -18,8 +18,9 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from pipeline.archive import Archive, Receipt, write_json
 from pipeline.codec import IST, ROOT, decode, digest, parse_iso_date, read_json, utc_now
+from pipeline.collect import CaptureError
 from pipeline.coverage import Coverage
-from pipeline.publish import publish
+from pipeline.publish import publish, record_failure
 
 VERSION = Path("data/v1")
 HASH = r"[0-9a-f]{64}"
@@ -115,6 +116,7 @@ class Releases:
             raise ValueError("Requested bundle is unavailable")
 
     def restore_archive(self, archive: Path, site: Path, target: date) -> None:
+        archive.mkdir(parents=True, exist_ok=True)
         last = parse_iso_date(read_json(site / VERSION / "latest.json")["arrivalDate"])
         latest = max(last, target)
         days = {latest - timedelta(days=offset) for offset in range(30)} | {target}
@@ -318,6 +320,9 @@ def main() -> None:
     recovery.add_argument("archive", type=Path)
     recovery.add_argument("site", type=Path)
     recovery.add_argument("date", type=parse_iso_date)
+    aws_failure = commands.add_parser("record-aws-failure")
+    aws_failure.add_argument("site", type=Path)
+    aws_failure.add_argument("date", type=parse_iso_date)
     deployment = commands.add_parser("prepare-deployment")
     deployment.add_argument("site", type=Path)
     deployment.add_argument("pages_url")
@@ -329,6 +334,10 @@ def main() -> None:
     try:
         if args.command == "recover":
             recover(args.archive, args.site, args.date)
+            return
+        if args.command == "record-aws-failure":
+            record_failure(args.site, Coverage(ROOT), utc_now(), args.date,
+                           CaptureError("aws_role_assumption_failed"), record_historical_attempt=True)
             return
         releases = Releases()
         if args.command == "get-bundle":
