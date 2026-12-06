@@ -10,6 +10,7 @@ from math import isfinite
 from ..geography import NEIGHBOUR_LIMIT_KM, haversine_km
 from ..codec import IST, decode, parse_iso_date, parse_timestamp
 from .history import ByteTotals, CHECKSUM, ID, LABEL_WHITESPACE
+from .state_index import unpack_state_index
 
 KIB = 1024
 MIB = KIB * KIB
@@ -238,17 +239,24 @@ class _References:
 
     def gross(self, state: str, source_labels: set, comparison_markets: set):
         index = f"gross/{state}/index.json"
-        crops = self.read(index, stateId=state)["crops"]
-        _check(crops, index, "empty gross index")
+        document = self.read(index, stateId=state)
+        crops, roster = document["crops"], document["marketIds"]
+        _check(crops and roster and len(set(roster)) == len(roster) and
+               all(ID.fullmatch(key) for key in roster), index, "invalid gross index market dictionary")
+        used = set()
         for crop, item in _unique(crops, lambda crop: crop["id"], index).items():
             _check(ID.fullmatch(crop) and ID.fullmatch(item["category"]) and item["parts"], index, "invalid gross crop")
             lots = set()
             for part_id, part in _unique(item["parts"], lambda part: part["id"], index).items():
                 path = f"gross/{state}/{crop}/{part_id}.json"
                 _check(ID.fullmatch(part_id), path, "invalid part ID")
+                refs = part["marketRefs"]
+                _check(refs and all(type(ref) is int and 0 <= ref < len(roster) for ref in refs)
+                       and len(set(refs)) == len(refs), index, "invalid gross index market reference")
+                used.update(refs)
                 data = self.read(path, stateId=state, cropId=crop, partId=part_id)
                 markets = _unique(data["markets"], lambda market: market["id"], path)
-                _check(markets and markets.keys() == set(part["marketIds"]) and len(markets) == len(part["marketIds"])
+                _check(markets and markets.keys() == {roster[ref] for ref in refs}
                        and not (markets.keys() & comparison_markets),
                        path, "gross part market roster mismatch")
                 for market in markets.values():
@@ -262,6 +270,7 @@ class _References:
                 _check({lot[0] for lot in rows} == markets.keys() and not lots.intersection(rows),
                        path, "missing market or repeated gross lot")
                 lots.update(rows)
+        _check(len(used) == len(roster), index, "unreferenced gross index market")
 
     def state_prices(self, state_id: str, state: dict):
         path = f"states/{state_id}.json"
@@ -381,7 +390,7 @@ class _References:
                    for state in self.catalogue.values()), "catalogue.json", "invalid national roster")
         for state_id in self.catalogue:
             path = f"states/{state_id}.json"
-            state = self.read(path, stateId=state_id)
+            state = unpack_state_index(self.read(path, stateId=state_id), roster_limit=FILE_LIMITS["states"][0])
             self.states[state_id] = state
             for district_id in _unique(state["districts"], lambda item: item["id"], path):
                 _check(ID.fullmatch(district_id) and district_id not in self.registry_district_owner,

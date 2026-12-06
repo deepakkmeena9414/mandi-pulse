@@ -9,9 +9,16 @@ from pathlib import Path
 
 from ..codec import digest, read_json
 from ..coverage import COMPARABLE, Registry, Resolution
-from ..geography import MARKET_REVIEW_LIMIT_KM, NEIGHBOUR_LIMIT_KM, district_route, haversine_km
+from ..geography import MARKET_REVIEW_LIMIT_KM, NEIGHBOUR_LIMIT_KM, ROAD_DISTANCE_FACTOR, district_route, haversine_km
 from ..observations import Decision, MergedWindow, OlderObservation
 from .history import ID, HistoryMarket, Pair
+
+GATE_PRECISION = "surveyed_gate"
+ENDPOINT_METHODS = {GATE_PRECISION: "field_verified", "locality": "osm_town", "market_site": "osm_market"}
+ENDPOINT_LABELS = {"field_verified": "field-surveyed market gate", "osm_town": "town centre",
+                   "osm_market": "market site", "district_fallback": "destination district centre fallback"}
+ENDPOINT_SOURCES = {"wikidata": "Wikidata", "nominatim": "OpenStreetMap via Nominatim", "osm": "OpenStreetMap",
+                    "reviewed_override": "reviewed coordinates"}
 
 
 def names(entity: dict) -> dict:
@@ -102,7 +109,8 @@ class Projection:
         if result.entity_id is None:
             district_id = self.registry.resolve_district(source[:2], feed=feed, on=day).entity_id
             pending_id = result.pending.entity_id if result.pending else None
-            market_id = pending_id or f"{state_id}-source-{digest(source)[:24]}"
+            # A registered ID can become effective later in the same replay.
+            market_id = f"{state_id}-provisional-{digest((pending_id, source, district_id))[:24]}"
             return Market(market_id, state_id, source, {"en": source[2], "hi": source[2]},
                           district_id, None, "district_unknown" if district_id is None else "channel_unverified")
         market_id = result.entity_id
@@ -297,7 +305,7 @@ class Projection:
     def district_market(self, market: Market) -> dict:
         geo = self.config.market_geo.get(market.id, {})
         gate = geo.get("gate")
-        verified = gate is not None and gate["precision"] == "field_verified"
+        verified = gate is not None and gate["precision"] == GATE_PRECISION
         return {"id": market.id, "names": market.names, "sourceTuple": market.source,
                 "displayDistrictId": market.district_id, "channel": market.channel,
                 "searchAliases": sorted({source[2] for source in self.aliases["market", market.id]} - {market.source[2]}),
@@ -311,13 +319,18 @@ class Projection:
         destination = self.anchors[market.district_id]
         geo = self.config.market_geo.get(market.id, {})
         gate = geo.get("gate")
-        endpoint = gate if gate and gate["precision"] == "field_verified" else geo.get("anchor")
-        methods = {"field_verified": "field_verified", "locality": "osm_town", "market_site": "osm_market"}
-        method = methods.get(endpoint["precision"]) if endpoint else None
+        endpoint = gate if gate and gate["precision"] == GATE_PRECISION else geo.get("anchor")
+        method = ENDPOINT_METHODS.get(endpoint["precision"]) if endpoint else None
         if (not method or (method != "field_verified" and
                            haversine_km(destination["coordinates"], endpoint["coordinates"]) > MARKET_REVIEW_LIMIT_KM)):
             endpoint, method = destination, "district_fallback"
         route = district_route({"anchor": origin["coordinates"], "fetchedOn": origin["date"]},
                                {"id": market.id, "routePoint": endpoint["coordinates"],
                                 "routePointFetchedOn": endpoint["date"], "method": method})
-        return {"source": None, "reason": None, **route}
+        if route["method"] == "unknown":
+            return {"source": None, **route}
+        provider = ENDPOINT_SOURCES.get(endpoint.get("source"))
+        label = ENDPOINT_LABELS[method]
+        if provider:
+            label = f"{label} ({provider})"
+        return {**route, "source": f"Great-circle distance × {ROAD_DISTANCE_FACTOR} to {label}", "reason": None}

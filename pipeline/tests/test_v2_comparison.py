@@ -2,8 +2,12 @@
 
 from collections import Counter
 from copy import deepcopy
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+import gzip
+from hashlib import sha256
+import os
 from pathlib import Path
 import socket
 from tempfile import TemporaryDirectory
@@ -11,14 +15,16 @@ import unittest
 from unittest.mock import patch
 
 from pipeline.archive import Archive
-from pipeline.codec import ROOT, decode, encode, read_json, timestamp
+from pipeline.codec import ROOT, decode, digest, encode, parse_timestamp, read_json, timestamp
 from pipeline.collect import Capture, Probe
-from pipeline.coverage import Registry
+from pipeline.coverage import Coverage, Registry
+from pipeline.geography import estimated_road_km
 from pipeline.observations import replay_window
 from pipeline.publish import publish_v2
-from pipeline.v2.comparison import AttemptHealth, FeedCheck, build_bundle, write_bundle
+from pipeline.v2.comparison import AttemptHealth, FeedCheck, build_bundle, stable_health_for, write_bundle
 from pipeline.v2.projection import PublishingConfig
-from pipeline.v2.validation import BundleError, FILE_LIMITS, LATEST, HEALTH, validate_bundle
+from pipeline.v2.state_index import pack_state_index, unpack_state_index
+from pipeline.v2.validation import BundleError, FILE_LIMITS, LATEST, HEALTH, gzip_bytes, measure, validate_bundle
 
 
 FIXTURES = ROOT / "data/fixtures/v2"
@@ -35,11 +41,13 @@ def setUpModule():
         unittest.addModuleCleanup(guard.stop)
 
 
-def source_receipt(archive, day, feed, rows, *, seed=False):
-    seen = day + timedelta(days=feed == "historical")
-    checked = datetime(seen.year, seen.month, seen.day, 10, tzinfo=ZONE)
+def source_receipt(archive, day, feed, rows, *, seed=False, checked=None):
+    if checked is None:
+        seen = day + timedelta(days=feed == "historical")
+        checked = datetime(seen.year, seen.month, seen.day, 10, tzinfo=ZONE)
     probe = Probe(feed, day, len(rows), timestamp(checked), None, "1", day)
-    return archive.store_source(Capture(day, checked, checked, rows, 1, seed, probe)).receipt_sha256
+    pages = (len(rows) + 999) // 1000
+    return archive.store_source(Capture(day, checked, checked, rows, pages, seed, probe)).receipt_sha256
 
 
 def fixture_registry(path):
@@ -160,6 +168,80 @@ def reverse_window(window):
     window.days = dict(reversed(list(window.days.items())))
 
 
+class RealReplayTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.registry = Registry(ROOT / "config/registry")
+        cls.config = PublishingConfig.load(ROOT, cls.registry)
+        cls.audit = ROOT / "pipeline/.tmp/audit"
+
+    def audit_input(self, name, checksum):
+        path = self.audit / name
+        if not path.is_file():
+            self.skipTest(f"Optional full-volume input {name} is absent")
+        raw = path.read_bytes()
+        self.assertEqual(sha256(raw).hexdigest(), checksum)
+        return raw
+
+    def replay(self, through, sources):
+        with TemporaryDirectory() as directory:
+            archive = Archive(Path(directory))
+            inventory = {through - timedelta(days=age): [] for age in range(30)}
+            for day, feed, data in sources:
+                if feed == "seed":
+                    clock = parse_timestamp(data["metadata"]["fetched_at"])
+                    capture = Capture(day, clock, None, data["records"], data["metadata"]["request_count"], seed=True)
+                    receipt = archive.store(capture, Coverage(ROOT)).receipt_sha256
+                else:
+                    rows = data["records"] if isinstance(data, dict) else data
+                    receipt = source_receipt(archive, day, feed, rows)
+                inventory[day].append(receipt)
+            window = replay_window(archive, through, self.registry, execution_day=THROUGH, inventory=inventory)
+            health = AttemptHealth(datetime.combine(through, datetime.min.time(), ZONE), "pending")
+            return build_bundle(window, self.registry, self.config, health)
+
+    def check_gross_replay(self, through, sources):
+        pointer, files = self.replay(through, sources)
+        path = pointer["basePath"] + "gross/tn/index.json"
+        self.assertLessEqual(len(files[path]), 65_536, "Tamil Nadu gross index decoded byte gate")
+        validate_bundle(files)
+
+    def test_sunday_seed_gross_byte_gate(self):
+        day = date(2026, 11, 29)
+        self.check_gross_replay(day, [(day, "seed", read_json(ROOT / "data/snapshots/2026-11-29.json"))])
+
+    def test_four_december_gross_byte_gate(self):
+        day = date(2026, 12, 4)
+        raw = self.audit_input("hist-2026-12-04.json", "f0d6d06badbe8deba86a580ebc6d48003148e1ccaeb8fbbe9612f33eeb2f202b")
+        self.check_gross_replay(day, [(day, "historical", decode(raw))])
+
+    def test_real_rolling_comparisons_fit_hindi_cold_gate(self):
+        measured_shell = os.environ.get("V2_HINDI_COLD_SHELL_BYTES")
+        if measured_shell is None:
+            self.skipTest("Full cold acceptance needs measured Hindi shell and active-font bytes")
+        shell_bytes = int(measured_shell)
+        self.assertGreater(shell_bytes, 0)
+        nov_29, dec_4 = date(2026, 11, 29), date(2026, 12, 4)
+        older = self.audit_input("hist-2026-11-29.json", "755521bb2c90c772b486ab501e3a1eb8a7f84ce5ade23fd8bbe801cb533fca3d")
+        friday = self.audit_input("hist-2026-12-04.json", "f0d6d06badbe8deba86a580ebc6d48003148e1ccaeb8fbbe9612f33eeb2f202b")
+        latest = self.audit_input("daily-2026-12-06-1515ist.json.gz", "5506611c18ebaa6f88b40614f3a1d858c0623117bd5d24a333d6a53ffe8794cd")
+        pointer, files = self.replay(THROUGH, [(nov_29, "historical", decode(older)),
+                                               (dec_4, "historical", decode(friday)),
+                                               (THROUGH, "daily", decode(gzip.decompress(latest)))])
+        base = pointer["basePath"]
+        report = measure(files)
+        journeys = []
+        for path, raw in files.items():
+            if path.startswith(base + "districts/"):
+                district = decode(raw)
+                journeys.extend(report.first_comparison(base, district["stateId"], district["districtId"], crop["cropId"])
+                                for crop in district["availability"] if crop["fresh"] + crop["carried"])
+        self.assertTrue(journeys)
+        peak = max(journeys, key=lambda journey: journey.sizes.gzip_bytes)
+        self.assertLessEqual(shell_bytes + peak.sizes.gzip_bytes, 150_000,
+                             f"{peak.state_id}/{peak.district_id}/{peak.crop_id} Hindi cold comparison")
+
+
 class ComparisonPublisherTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -175,7 +257,110 @@ class ComparisonPublisherTests(unittest.TestCase):
         cls.base = cls.pointer["basePath"]
 
     def shard(self, path):
-        return decode(self.files[self.base + path])
+        value = decode(self.files[self.base + path])
+        if path.startswith("states/"):
+            return unpack_state_index(value, roster_limit=FILE_LIMITS["states"][0])
+        return value
+
+    def test_pending_market_transition_keeps_both_scopes(self):
+        _, config = fixture_registry(self.root / "transition")
+        for alias in config.aliases[:]:
+            if alias["kind"] == "market" and alias["sourceTuple"][-1] == "Dewas mandi":
+                alias["effectiveFrom"] = "2026-12-05"
+                config.aliases.append({**alias, "id": alias["id"] + "-pending", "decision": "pending",
+                                       "effectiveFrom": FIRST, "effectiveUntil": "2026-12-05"})
+        (self.root / "transition/aliases.json").write_bytes(encode(config.aliases))
+        registry = Registry(self.root / "transition")
+        window = fixture_window(self.root / "transition-archive", registry)
+        pointer, files = build_bundle(window, registry, config, self.health)
+        base = pointer["basePath"]
+        validate_bundle(files)
+        gross = decode(files[base + "gross/mp/soybean/001.json"])
+        pending, = gross["markets"]
+        self.assertNotEqual(pending["id"], "mp-dewas-main")
+        self.assertEqual((pending["channel"], pending["reason"]), (None, "channel_unverified"))
+        row, = gross["rows"]
+        self.assertEqual((row[0], row[4], gross["receipts"][row[6]]["date"]),
+                         (pending["id"], Decimal("4000.25"), "2026-11-29"))
+        quotes = decode(files[base + "quotes/mp/soybean.json"])
+        self.assertIn("mp-dewas-main", {row[0] for row in quotes["rows"]})
+        self.assertNotIn(pending["id"], {row[0] for row in quotes["rows"]})
+
+    def test_unbound_market_cannot_take_a_dated_registered_source_id(self):
+        path = self.root / "source-id"
+        _, config = fixture_registry(path)
+        registered = "mp-source-" + digest(("Madhya Pradesh", "Dewas", "Dewas mandi"))[:24]
+        for alias in config.aliases:
+            if alias["entityId"] == "mp-dewas-main":
+                alias.update(entityId=registered, effectiveFrom="2026-12-05")
+        (path / "aliases.json").write_bytes(encode(config.aliases))
+        markets = read_json(path / "markets.json")
+        next(market for market in markets if market["id"] == "mp-dewas-main")["id"] = registered
+        (path / "markets.json").write_bytes(encode(markets))
+        registry = Registry(path)
+        window = fixture_window(self.root / "source-id-archive", registry)
+        pointer, files = build_bundle(window, registry, config, self.health)
+        base = pointer["basePath"]
+        gross = decode(files[base + "gross/mp/soybean/001.json"])
+        self.assertNotEqual(gross["rows"][0][0], registered)
+        self.assertIn(registered, {row[0] for row in decode(files[base + "quotes/mp/soybean.json"])["rows"]})
+
+    def test_surveyed_gate_fills_market_and_routes(self):
+        config = deepcopy(self.config)
+        geo = config.market_geo["mp-dewas-main"]
+        # The surveyed gate takes precedence over the existing locality anchor.
+        geo["gate"] = {"precision": "surveyed_gate", "coordinates": [76, 23],
+                       "date": "2026-12-06", "source": "reviewed_override"}
+        pointer, files = build_bundle(self.window, self.registry, config, self.health)
+        district = decode(files[pointer["basePath"] + "districts/mp-dewas.json"])
+        market = next(item for item in district["markets"] if item["id"] == "mp-dewas-main")
+        route = next(item for item in district["routes"] if item["marketId"] == market["id"])
+        self.assertEqual((market["gate"], market["verifiedOn"]), ([76, 23], "2026-12-06"))
+        self.assertEqual((route["destinationMethod"], route["asOf"]), ("field_verified", "2026-12-06"))
+        self.assertEqual(route["oneWayKm"], estimated_road_km(district["anchor"], market["gate"]))
+        validate_bundle(files)
+
+    def test_attempt_only_keeps_every_immutable_byte(self):
+        failed = replace(self.health, status="failed")
+        pointer, files = build_bundle(self.window, self.registry, self.config, failed)
+        self.assertEqual(pointer["releaseId"], self.pointer["releaseId"])
+        self.assertEqual({path: body for path, body in files.items() if path != HEALTH},
+                         {path: body for path, body in self.files.items() if path != HEALTH})
+        stable = decode(files[HEALTH])
+        self.assertEqual(stable["dueSlot"]["status"], "failed")
+        self.assertEqual(stable["lastComplete"]["releaseId"], self.pointer["releaseId"])
+        self.assertEqual(stable, stable_health_for(self.pointer, self.shard("health.json"), failed))
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            stable_health_for({**self.pointer, "releaseId": "f" * 64}, self.shard("health.json"), failed)
+        validate_bundle(files)
+
+    def test_earlier_correction_keeps_expected_final_feed_check(self):
+        archive = Archive(self.root / "correction-archive")
+        earlier, final = date(2026, 12, 4), date(2026, 12, 5)
+
+        def row(day):
+            return {"State": "Madhya Pradesh", "District": "Dewas", "Market": "Dewas mandi",
+                    "Commodity": "Maize", "Commodity_Code": 1, "Arrival_Date": day.strftime("%d/%m/%Y"),
+                    "Variety": "Local", "Grade": "FAQ", "Min_Price": 2200, "Modal_Price": 2300, "Max_Price": 2400}
+
+        inventory = {final - timedelta(days=age): [] for age in range(30)}
+        inventory[earlier] = [source_receipt(archive, earlier, "historical", [row(earlier)],
+                                            checked=datetime(2026, 12, 6, 11, tzinfo=ZONE))]
+        inventory[final] = [source_receipt(archive, final, "historical", [row(final)])]
+        window = replay_window(archive, final, self.registry, execution_day=THROUGH, inventory=inventory)
+        _, files = build_bundle(window, self.registry, self.config, replace(self.health, feeds=()))
+        self.assertEqual([(item["source"], item["targetDate"], item["status"]) for item in decode(files[HEALTH])["feeds"]],
+                         [("historical", "2026-12-04", "ok"), ("historical", "2026-12-05", "ok")])
+
+    def test_route_credits_the_endpoint_source(self):
+        config = deepcopy(self.config)
+        config.market_geo["mp-dewas-main"]["anchor"]["source"] = "wikidata"
+        pointer, files = build_bundle(self.window, self.registry, config, self.health)
+        district = decode(files[pointer["basePath"] + "districts/mp-ujjain.json"])
+        route = next(item for item in district["routes"] if item["marketId"] == "mp-dewas-main")
+        self.assertEqual(route["destinationMethod"], "osm_town")
+        self.assertIn("Wikidata", route["source"])
+        self.assertNotIn("OpenStreetMap", route["source"])
 
     def test_shape_against_shared_wire_fixtures_and_bounds(self):
         comparisons = {
@@ -220,10 +405,18 @@ class ComparisonPublisherTests(unittest.TestCase):
                 compare_shape(self.shard(file), read_json(WIRE / golden), file)
         compare_shape(decode(self.files[LATEST]), read_json(FIXTURES / LATEST), LATEST)
         compare_shape(decode(self.files[HEALTH]), read_json(FIXTURES / HEALTH), HEALTH)
+        expanded = read_json(WIRE / "states/mp.json")
+        expanded["marketIds"].sort()
+        packed = read_json(FIXTURES / "state-index-mp-packed.json")
+        self.assertEqual({**expanded, **pack_state_index(expanded["districts"], expanded["marketIds"], expanded["crops"])},
+                         packed)
+        self.assertEqual(unpack_state_index(packed, roster_limit=FILE_LIMITS["states"][0]), expanded)
+        self.assertLess(gzip_bytes(encode(packed)), gzip_bytes(encode(expanded)))
         validate_bundle(self.files)
         for path, mutate in (
             ("quotes/mp/soybean.json", lambda shard: shard["rows"][0].__setitem__(6, len(shard["receipts"]))),
             ("history/mp/soybean/001.json", lambda shard: shard["lots"][0]["points"][0].__setitem__(0, 30)),
+            ("gross/mp/index.json", lambda shard: shard["crops"][0]["parts"][0]["marketRefs"].__setitem__(0, -1)),
         ):
             with self.subTest(bounds=path):
                 invalid = dict(self.files)
@@ -267,9 +460,10 @@ class ComparisonPublisherTests(unittest.TestCase):
         self.assertEqual(len(self.shard("catalogue.json")["states"]), 36)
         self.assertEqual(self.shard("states/ld.json")["crops"], [])
         self.assertEqual(self.shard("health/ld.json")["reportingMarkets"], 0)
-        index = self.shard("gross/mp/index.json")["crops"]
-        crop = next(item for item in index if item["id"] == "tur")
-        self.assertEqual(crop["parts"], [{"id": "001", "marketIds": ["mp-source-only"]}])
+        index = self.shard("gross/mp/index.json")
+        crop = next(item for item in index["crops"] if item["id"] == "tur")
+        self.assertEqual([{"id": part["id"], "marketIds": [index["marketIds"][ref] for ref in part["marketRefs"]]}
+                          for part in crop["parts"]], [{"id": "001", "marketIds": ["mp-source-only"]}])
         part = self.shard("gross/mp/tur/001.json")
         item, = part["markets"]
         self.assertEqual((item["districtId"], item["reason"], item["channel"]), (None, "district_unknown", "wholesale"))

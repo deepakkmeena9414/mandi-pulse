@@ -2,18 +2,19 @@
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
 
-from ..codec import digest, encode, parse_timestamp, timestamp
+from ..codec import IST, digest, encode, parse_iso_date, parse_timestamp, timestamp
 from ..coverage import Registry
 from ..observations import Decision, MergedWindow
 from .history import HistoryMarket, Pair, pack_history
 from .projection import Projection, PublishingConfig, names
+from .state_index import pack_state_index
 from .validation import BundleReport, gzip_bytes, measure, validate_bundle
 
 DRAFT_ID = sha256(b"mandi-pulse v2 draft").hexdigest()
@@ -120,26 +121,45 @@ def _normalized_window(window: MergedWindow) -> MergedWindow:
     return replace(window, days=days)
 
 
-def _feed_summary(window: MergedWindow, health: AttemptHealth) -> list[dict]:
+def _replay_checks(window: MergedWindow, *, include_awaiting: bool = False) -> list[dict]:
     latest = {}
     for day, merged in window.days.items():
         for receipt_id, item in merged.receipts.items():
             receipt = item.receipt
             role = merged.roles[receipt_id]
-            if receipt.is_seed or role in ("inactive_seed", "replaced_historical"):
+            if receipt.is_seed or (role != "applicable" and not (include_awaiting and role == "awaiting_refresh")):
                 continue
             check = FeedCheck(receipt.source, day, receipt.fetched_at,
                               "awaiting_final" if role == "awaiting_refresh" else "ok")
-            previous = latest.get(receipt.source)
-            if previous is None or check.checked_at > previous.checked_at:
-                latest[receipt.source] = check
-    checks = {(check.source, check.target): check for check in latest.values()}
-    for check in health.feeds:
-        key = check.source, check.target
-        previous = checks.get(key)
-        if previous is None or check.checked_at >= previous.checked_at:
+            key = check.source, check.target
+            order = check.checked_at, receipt.version_order
+            if key not in latest or order > latest[key][0]:
+                latest[key] = order, check
+    return [check.record() for _, (_, check) in sorted(latest.items())]
+
+
+def stable_health_for(pointer: dict, snapshot: dict, health: AttemptHealth, *, replay_checks: tuple[dict, ...] = ()) -> dict:
+    """Build mutable health against an existing immutable price revision and its health snapshot."""
+    if health.scheduled_at.utcoffset() is None:
+        raise ValueError("The due slot needs an explicit time zone")
+    last_complete = {key: pointer[key] for key in ("releaseId", "arrivalDate", "fetchedAt")}
+    if snapshot["releaseId"] != pointer["releaseId"] or snapshot["lastComplete"] != last_complete:
+        raise ValueError("Health snapshot does not match the price pointer")
+    through = max(parse_iso_date(pointer["arrivalDate"]), health.scheduled_at.astimezone(IST).date())
+    first = str(through - timedelta(days=29))
+    checks = {}
+    for check in (*snapshot["feeds"], *replay_checks, *(item.record() for item in health.feeds)):
+        target = check["targetDate"]
+        key = check["source"], target
+        if first <= target <= str(through) and (key not in checks or
+                parse_timestamp(check["checkedAt"]) >= parse_timestamp(checks[key]["checkedAt"])):
             checks[key] = check
-    return [check.record() for _, check in sorted(checks.items())]
+    return {
+        "schemaVersion": 2, "lastComplete": last_complete,
+        "dueSlot": {"scheduledAt": timestamp(health.scheduled_at), "status": health.status},
+        "feeds": [check for _, check in sorted(checks.items())],
+        "incidents": sorted(set(snapshot["incidents"]).union(health.incidents)),
+    }
 
 
 def _district_files(projection: Projection, current: dict[Pair, list], latest: dict) -> dict[str, dict]:
@@ -222,15 +242,22 @@ def _indexes(projection: Projection, quotes: dict, gross: dict, history: dict, p
             health_crops.append({"cropId": crop_id, "reportingMarkets": len(promoted_market_ids.get(pair, ())),
                                  "rows": promoted.get(pair, 0)})
         crops.sort(key=lambda crop: (-crop["reportingMarkets"], crop["id"]))
-        files[f"states/{state_id}.json"] = _shard(stateId=state_id, districts=by_state[state_id],
-                                                  marketIds=sorted(roster[state_id]), crops=crops)
+        files[f"states/{state_id}.json"] = _shard(
+            stateId=state_id, **pack_state_index(by_state[state_id], sorted(roster[state_id]), crops),
+        )
         files[f"health/{state_id}.json"] = _shard(
             stateId=state_id, reportingMarkets=len(projection.promoted_markets[state_id]), crops=health_crops,
             exclusions=[{"sourceLabel": label, "reason": reason, "rows": count}
                         for (label, reason), count in sorted(projection.exclusions[state_id].items())],
         )
         if state_id in gross:
-            files[f"gross/{state_id}/index.json"] = _shard(stateId=state_id, crops=gross[state_id])
+            crops = gross[state_id]
+            parts = [part for crop in crops for part in crop["parts"]]
+            market_ids = sorted({market_id for part in parts for market_id in part["marketIds"]})
+            positions = {market_id: index for index, market_id in enumerate(market_ids)}
+            for part in parts:
+                part["marketRefs"] = [positions[key] for key in part.pop("marketIds")]
+            files[f"gross/{state_id}/index.json"] = _shard(stateId=state_id, marketIds=market_ids, crops=crops)
     return files
 
 
@@ -331,19 +358,19 @@ def build_bundle(window: MergedWindow, registry: Registry, config: PublishingCon
     base = f"data/v2/r/{DRAFT_ID}/"
     manifest = _shard(configRevision=registry.revision, arrivalDate=str(window.through), fetchedAt=fetched_at,
                       basePath=base, cataloguePath=base + "catalogue.json", days=days)
-    incidents = set(health.incidents)
+    incidents = set()
     if collisions:
         incidents.add("projected_lot_conflict")
     if projection.unknown_state:
         incidents.add("unmapped_report_state")
-    stable_health = {
-        "schemaVersion": 2, "lastComplete": {key: manifest[key] for key in ("releaseId", "arrivalDate", "fetchedAt")},
-        "dueSlot": {"scheduledAt": timestamp(health.scheduled_at), "status": health.status},
-        "feeds": _feed_summary(window, health), "incidents": sorted(incidents),
-    }
-    documents["health.json"] = _shard(**stable_health, days=days,
-                                       reportingStates=sum(bool(ids) for ids in projection.promoted_markets.values()),
-                                       reportingMarkets=sum(map(len, projection.promoted_markets.values())))
+    # The immutable fallback reports captured data. Only stable health can confirm a due-slot attempt.
+    documents["health.json"] = _shard(
+        lastComplete={key: manifest[key] for key in ("releaseId", "arrivalDate", "fetchedAt")},
+        dueSlot={"scheduledAt": fetched_at, "status": "pending"},
+        feeds=_replay_checks(window), incidents=sorted(incidents), days=days,
+        reportingStates=sum(bool(ids) for ids in projection.promoted_markets.values()),
+        reportingMarkets=sum(map(len, projection.promoted_markets.values())),
+    )
     documents["manifest.json"] = manifest
     files.update({path: encode(body) for path, body in documents.items()})
     release_id = digest({path: sha256(raw).hexdigest() for path, raw in files.items()})
@@ -352,7 +379,11 @@ def build_bundle(window: MergedWindow, registry: Registry, config: PublishingCon
     finalized = {path: raw.replace(marker, replacement) for path, raw in files.items()}
     base_path = f"data/v2/r/{release_id}/"
     manifest.update(releaseId=release_id, basePath=base_path, cataloguePath=base_path + "catalogue.json")
-    stable_health["lastComplete"]["releaseId"] = release_id
+    snapshot = documents["health.json"]
+    snapshot["releaseId"] = release_id
+    snapshot["lastComplete"]["releaseId"] = release_id
+    stable_health = stable_health_for(manifest, snapshot, health,
+                                      replay_checks=tuple(_replay_checks(window, include_awaiting=True)))
     finalized["manifest.json"] = encode(manifest)
     return manifest, {"data/v2/latest.json": finalized["manifest.json"], "data/v2/health.json": encode(stable_health),
                       **{base_path + path: raw for path, raw in finalized.items()}}

@@ -41,22 +41,31 @@ export function historyPart(value: unknown, pointer: V2Manifest, index: V2State,
 
 export function grossIndex(value: unknown, pointer: V2Manifest, stateId: string) {
   const result = shard<V2GrossIndex>(value, pointer, {
-    ...owner(stateId), crops: list(shape({ ...crop, parts: list(shape({ id, marketIds: list(id) })) })),
+    ...owner(stateId), marketIds: list(id), crops: list(shape({ ...crop, parts: list(shape({ id, marketRefs: list(count) })) })),
   })
   unique(result.crops, ({ id }) => id)
-  requireValid(result.crops.length)
+  unique(result.marketIds, (marketId) => marketId)
+  requireValid(result.crops.length && result.marketIds.length)
+  const used = new Set<number>()
   for (const item of result.crops) {
-    requireValid(item.parts.length && item.parts.every(({ marketIds }) => marketIds.length > 0 &&
-      new Set(marketIds).size === marketIds.length))
+    requireValid(item.parts.length)
     unique(item.parts, ({ id }) => id)
+    for (const { marketRefs } of item.parts) {
+      requireValid(marketRefs.length > 0 && new Set(marketRefs).size === marketRefs.length)
+      for (const ref of marketRefs) {
+        requireValid(ref < result.marketIds.length)
+        used.add(ref)
+      }
+    }
   }
+  requireValid(used.size === result.marketIds.length)
   return result
 }
 
 export function grossPart(value: unknown, pointer: V2Manifest, state: V2Catalogue['states'][number], cropId: string,
-  part: V2GrossIndex['crops'][number]['parts'][number]) {
+  partId: string, marketIds: ReadonlySet<string>) {
   const result = shard<V2GrossPart>(value, pointer, {
-    ...pair(state.id, cropId), partId: literal(part.id), receipts: list(shape(receiptFields)), rows: list(quoteRow),
+    ...pair(state.id, cropId), partId: literal(partId), receipts: list(shape(receiptFields)), rows: list(quoteRow),
     markets: list(shape({
       ...identity, sourceTuple: tuple(string, string, string), districtId: nullable(id),
       channel: nullable(literal('wholesale', 'other')),
@@ -64,7 +73,6 @@ export function grossPart(value: unknown, pointer: V2Manifest, state: V2Catalogu
     })),
   })
   unique(result.markets, ({ id }) => id)
-  const marketIds = new Set(part.marketIds)
   requireValid(result.markets.length === marketIds.size && result.markets.every((market) => marketIds.has(market.id) &&
     state.sourceLabels.includes(market.sourceTuple[0]) && (market.districtId === null) === (market.reason === 'district_unknown')))
   const rows = observations(result, pointer, marketIds)
