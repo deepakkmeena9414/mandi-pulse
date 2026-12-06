@@ -15,6 +15,8 @@
 
 ## Triggers and permissions
 
+Deploy the separate Mumbai IST dispatcher with all schedules disabled. Follow the owner activation sequence and verify both targets before enabling Scheduler. [IST dispatcher runbook](../infra/aws/dispatcher/README.md#deploy-and-activate)
+
 | Workflow | Triggers | Token permissions |
 |---|---|---|
 | CI | Pull requests and pushes to `main` | `contents: read` |
