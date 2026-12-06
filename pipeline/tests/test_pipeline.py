@@ -1,4 +1,5 @@
 import gzip
+from hashlib import sha256
 import io
 import math
 import os
@@ -17,7 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from pipeline import archive, collect, publish
 from pipeline.__main__ import main, run
-from pipeline.codec import IST, ROOT, decode, encode, read_json
+from pipeline.codec import IST, ROOT, decode, digest, encode, read_json
 from pipeline.collect import CaptureError, collect_pages, read_capture
 from pipeline.coverage import Coverage
 from pipeline.geography import estimated_road_km
@@ -687,6 +688,10 @@ class PublishTests(unittest.TestCase):
 
     def test_sunday_golden_reproduces_understand(self):
         manifest = run(DAY, ROOT / "data/snapshots/2026-11-29.json", self.archive, self.site)
+        inventory = {p.relative_to(self.site).as_posix(): sha256(p.read_bytes()).hexdigest()
+                     for p in self.site.rglob("*") if p.is_file()}
+        self.assertEqual(len(inventory), 2558)
+        self.assertEqual(digest(inventory), "879376c4fc203f302c81dccaaa46b8b27048991501e34351ab0c9e34e0ab166d")
         health = read_json(self.stable / "health.json")
         self.assertEqual((health["quality"]["raw"], health["quality"]["screened"]), (7995, 7967))
         self.assertEqual(health["quality"]["reasons"], {"modal_below_100": 28})
