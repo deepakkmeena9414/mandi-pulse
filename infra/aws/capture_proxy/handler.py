@@ -96,14 +96,19 @@ def _proxy(event: dict, started: float) -> dict:
                 # HTTPSConnection returns redirects as-is and never follows a Location header.
                 if not 200 <= upstream.status <= 599:
                     return _error(502, "invalid_upstream_status")
-                body = _read_body(upstream, started + UPSTREAM_TIMEOUT)
-                if key.encode("ascii") in body:
-                    return _error(502, "credential_in_upstream_response")
                 headers = {}
                 retry_after = upstream.getheader("Retry-After")
                 if retry_after and len(retry_after) <= 128 and retry_after.isascii() \
                         and retry_after.isprintable() and key not in retry_after:
                     headers["retry-after"] = retry_after
+                try:
+                    body = _read_body(upstream, started + UPSTREAM_TIMEOUT)
+                except (HTTPException, OSError, ValueError):
+                    if upstream.status != 429:
+                        raise
+                    return _error(429, "upstream_body_unavailable", headers)
+                if key.encode("ascii") in body:
+                    return _error(502, "credential_in_upstream_response")
                 content_type = upstream.getheader("Content-Type")
                 if content_type and len(content_type) <= 128 and content_type.isascii() \
                         and content_type.isprintable() and key not in content_type:

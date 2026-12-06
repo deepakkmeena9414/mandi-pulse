@@ -352,6 +352,64 @@ class ReleaseTests(unittest.TestCase):
             unpack(bundle, self.root / "site")
         self.assertFalse((self.root / "outside.json").exists())
 
+    def test_role_assumption_failure_saves_health_before_failing_the_run(self):
+        active = self.publish_bundle(500, fetched_at="2026-11-29T16:00:00Z")
+        runner = self.root / "runner"
+        site, archive, prior = (runner / name for name in ("site", "archive", "prior"))
+        target = date(2026, 12, 31)
+        storage = Releases()
+        storage.get_bundle(site, "")
+        shutil.copytree(site, prior)
+        storage.restore_archive(archive, site, target)
+        self.assertEqual(list(archive.iterdir()), [])  # No raw assets in the restored date window.
+
+        workflow = (ROOT / ".github/workflows/capture.yml").read_text(encoding="utf-8")
+        failure_step = workflow.split("        id: aws_failure\n", 1)[1].split("\n      - name:", 1)[0]
+        failure_script = dedent(failure_step.split("        run: |\n", 1)[1])
+        # Simulate the failed AWS step by running its failure branch. Allow only the offline CLI.
+        guard = '''python3() {
+            [[ "$1 $2 $3" == "-m scripts.ci.releases record-aws-failure" ]] || return 99
+            command python3 "$@"
+        }
+        '''
+        recorded = subprocess.run(
+            ["bash", "-ec", guard + failure_script], cwd=ROOT,
+            env={**os.environ, "SITE_DIR": str(site), "PRIOR_DIR": str(prior), "CAPTURE_DATE": str(target)},
+            capture_output=True, text=True,
+        )
+        self.assertEqual(recorded.returncode, 0, recorded.stderr)
+        storage.save(archive, site, prior, "bundle-2026-12-501-1.zip")
+
+        deployed = self.root / "deployed"
+        Releases().get_bundle(deployed, "")
+        self.assertEqual((deployed / VERSION / "latest.json").read_bytes(),
+                         (prior / VERSION / "latest.json").read_bytes())
+        health = read_json(deployed / VERSION / "health.json")
+        self.assertEqual((health["status"], health["reason"], health["targetDate"]),
+                         ("failed", "aws_role_assumption_failed", str(target)))
+        self.assertEqual(health["lastComplete"]["releaseId"], active["releaseId"])
+        self.assertEqual((health["expectedRows"], health["receivedRows"]), (None, 0))
+        self.assertIn(str(target), health["missingDates"])
+        report_script = workflow.split("        id: result\n", 1)[1].split("        run: ", 1)[1].strip()
+        self.assertEqual(subprocess.run(["bash", "-ec", report_script]).returncode, 1)
+
+    def test_role_assumption_failure_for_a_past_target_preserves_newer_gaps(self):
+        self.publish_bundle(502, fetched_at="2026-11-29T16:00:00Z")
+        site, archive = self.root / "site", self.root / "archive"
+        Releases().get_bundle(site, "")
+        later_target = date(2026, 11, 30)
+        with self.assertRaisesRegex(CaptureError, "no_rows"):
+            run(later_target, FIXTURES / "empty-capture.json", archive, site)
+        health_file = site / VERSION / "health.json"
+        previous = read_json(health_file)
+        with patch("sys.argv", ["releases", "record-aws-failure", str(site), str(DAY)]):
+            main()
+        health = read_json(health_file)
+        self.assertEqual((health["status"], health["reason"], health["targetDate"]),
+                         ("failed", "aws_role_assumption_failed", str(DAY)))
+        self.assertIn(str(later_target), health["missingDates"])
+        self.assertEqual(health["missingDates"], previous["missingDates"])
+
 
 class DeployWorkflowTests(unittest.TestCase):
     def test_pages_checkout_stays_on_queued_workflow_sha(self):

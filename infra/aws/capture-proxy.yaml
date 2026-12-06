@@ -2,6 +2,11 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: Mumbai data.gov.in capture proxy for Mandi Pulse
 
 Parameters:
+  CaptureProxyReservedConcurrency:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    Description: Reserved concurrent executions for the proxy. Use zero to omit the reservation.
   ExistingGitHubOidcProviderArn:
     Type: String
     Default: ''
@@ -9,6 +14,11 @@ Parameters:
     Description: Existing same-account GitHub Actions OIDC provider. Leave empty to create one.
 
 Conditions:
+  ReserveCaptureProxyConcurrency:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: CaptureProxyReservedConcurrency
+          - '0'
   CreateGitHubOidcProvider:
     Fn::Equals:
       - Ref: ExistingGitHubOidcProviderArn
@@ -63,7 +73,11 @@ Resources:
         - arm64
       MemorySize: 128
       Timeout: 24
-      ReservedConcurrentExecutions: 2
+      ReservedConcurrentExecutions:
+        Fn::If:
+          - ReserveCaptureProxyConcurrency
+          - Ref: CaptureProxyReservedConcurrency
+          - Ref: AWS::NoValue
       Role:
         Fn::GetAtt: [CaptureProxyExecutionRole, Arn]
       LoggingConfig:

@@ -128,6 +128,20 @@ class HandlerTests(unittest.TestCase):
                                  {"content-type": "text/plain", "cache-control": "no-store", "retry-after": "45"})
         self.assertEqual(self.connection.request.call_count, 3)
 
+    def test_truncated_rate_limit_response_keeps_status_and_safe_retry_after(self):
+        for retry_after, expected in (("90", "90"), (f"90 {KEY}", None), ("90\r\nX-Extra: value", None)):
+            with self.subTest(retry_after=retry_after):
+                partial_body = KEY.encode("ascii")
+                self.connection.getresponse.return_value = upstream_response(
+                    partial_body, 429, {"Retry-After": retry_after, "Content-Type": "text/plain"},
+                    length=len(partial_body) + 10,
+                )
+                response, body = self.call(event())
+                self.assertEqual(response["statusCode"], 429)
+                self.assertEqual(response["headers"].get("retry-after"), expected)
+                self.assertEqual(response["headers"]["content-type"], "application/json")
+                self.assertEqual(json.loads(body), {"error": "upstream_body_unavailable"})
+
     def test_rejects_echoed_key_and_suppresses_upstream_exception_text(self):
         self.connection.getresponse.return_value = upstream_response(KEY.encode("ascii"), 403)
         response, body = self.call(event())

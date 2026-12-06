@@ -63,9 +63,24 @@ if [[ -n "$provider_arn" ]]; then
   fi
 fi
 
+unreserved_concurrency="$(aws lambda get-account-settings --region "$region" \
+  --query 'AccountLimit.UnreservedConcurrentExecutions' --output text)"
+if [[ ! "$unreserved_concurrency" =~ ^(0|[1-9][0-9]*)$ ]]; then
+  echo "Could not read the unreserved Lambda concurrency for $region." >&2
+  exit 1
+fi
+
+reserved_concurrency=0
+if (( unreserved_concurrency >= 102 )); then
+  reserved_concurrency=2
+else
+  echo "Skipping reserved Lambda concurrency in $region ($unreserved_concurrency unreserved, 102 required to reserve two)."
+fi
+
 aws cloudformation deploy --region "$region" --stack-name "$stack" \
   --template-file "$work_dir/capture-proxy.yaml" --capabilities CAPABILITY_IAM \
   --parameter-overrides "ExistingGitHubOidcProviderArn=$provider_arn" \
+    "CaptureProxyReservedConcurrency=$reserved_concurrency" \
   --no-fail-on-empty-changeset
 
 aws cloudformation describe-stacks --region "$region" --stack-name "$stack" \

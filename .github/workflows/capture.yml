@@ -70,6 +70,7 @@ jobs:
       - name: Assume the AWS capture role
         id: aws
         if: inputs.recover != true
+        continue-on-error: true
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ vars.AWS_CAPTURE_ROLE_ARN }}
@@ -78,9 +79,17 @@ jobs:
           role-duration-seconds: 1800
           output-credentials: true
           output-env-credentials: false
+      - name: Record AWS role assumption failure
+        id: aws_failure
+        if: steps.aws.outcome == 'failure'
+        env:
+          CAPTURE_DATE: ${{ steps.target.outputs.date }}
+        run: |
+          python3 -m scripts.ci.releases record-aws-failure "$SITE_DIR" "$CAPTURE_DATE"
+          cmp "$PRIOR_DIR/data/v1/latest.json" "$SITE_DIR/data/v1/latest.json"
       - name: Collect, screen, archive and publish
         id: collect
-        if: inputs.recover != true
+        if: inputs.recover != true && steps.aws.outcome == 'success'
         env:
           # Actions masks repository secrets in logs. An unset secret yields an empty environment value.
           DATA_GOV_IN_API_KEY: ${{ secrets.DATA_GOV_IN_API_KEY }}
@@ -109,7 +118,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 -m scripts.ci.releases save "$ARCHIVE_DIR" "$SITE_DIR" "$PRIOR_DIR"
       - name: Report the collection result
-        if: steps.collect.outputs.status == '1'
-        env:
-          STATUS: ${{ steps.collect.outputs.status }}
-        run: exit "$STATUS"
+        id: result
+        if: steps.aws.outcome == 'failure' || steps.collect.outputs.status == '1'
+        run: exit 1

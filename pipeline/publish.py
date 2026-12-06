@@ -451,7 +451,7 @@ def publish(archive: Archive, site: Path, config: Coverage, attempted_at: dateti
 
 
 def record_failure(site: Path, config: Coverage, attempted_at: datetime,
-                   target: date, error: CaptureError) -> None:
+                   target: date, error: CaptureError, *, record_historical_attempt: bool = False) -> None:
     stable = site / "data/v1"
     report = {
         "lastComplete": None, "quality": None, "coverage": [],
@@ -459,7 +459,7 @@ def record_failure(site: Path, config: Coverage, attempted_at: datetime,
     }
     manifest = _read_optional(stable / "latest.json")
     previous = _resolve_health(site, manifest)
-    if previous and _attempt_order(previous) > (target, attempted_at):
+    if previous and not record_historical_attempt and _attempt_order(previous) > (target, attempted_at):
         return
     if manifest is not None:
         complete = read_json(site / manifest["basePath"] / "health.json")
@@ -467,6 +467,10 @@ def record_failure(site: Path, config: Coverage, attempted_at: datetime,
         if "carriedForwardQuotes" in complete:
             report["carriedForwardQuotes"] = complete["carriedForwardQuotes"]
         report["missingDates"] = _attempt_gaps(complete["missingDates"], manifest["arrivalDate"], target)
+        if (record_historical_attempt and previous
+                and any(day > target.isoformat() for day in previous["missingDates"])):
+            # Keep the newer gap window when recording a failed historical dispatch.
+            report["missingDates"] = previous["missingDates"]
     health = {
         **_attempt_health(attempted_at, target, error.status, str(error), error.expected,
                           error.received, timestamp(error.updated) if error.updated else None, config),

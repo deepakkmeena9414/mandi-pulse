@@ -6,11 +6,9 @@ The function accepts `GET /resource/9ef84268-d588-465a-a308-a864a43d0070` with `
 
 ## Deploy
 
-Use AWS CLI v2 with an authenticated deployment role in the target AWS account, Python 3, and an authenticated `gh` session with write access to Actions variables. The Mumbai Lambda quota must leave 100 unreserved executions after reserving two for this function. Review the account's available concurrency first. For a fresh stack, `UnreservedConcurrentExecutions` must be at least 102. New accounts can start with a lower quota. [AWS reserved concurrency](https://docs.aws.amazon.com/lambda/latest/api/API_PutFunctionConcurrency.html)
+Use AWS CLI v2 with an authenticated deployment role in the target AWS account, Python 3, and an authenticated `gh` session with write access to Actions variables. The deployer needs `lambda:GetAccountSettings`. On each deploy the script reads Mumbai's `UnreservedConcurrentExecutions` and reserves two only if at least 102 are available, leaving 100 unreserved. Below 102 it prints a note and passes zero, the template default, which omits the reservation. On a low-quota account with an account-wide limit of 10, that shared limit already caps parallel invocations. [AWS reserved concurrency](https://docs.aws.amazon.com/lambda/latest/api/API_PutFunctionConcurrency.html)
 
 ```sh
-aws lambda get-account-settings --region ap-south-1 \
-  --query AccountLimit.UnreservedConcurrentExecutions --output text
 bash infra/aws/deploy.sh
 
 repo=deepakkmeena9414/mandi-pulse
@@ -23,6 +21,8 @@ proxy_url="$(stack_output CaptureProxyUrl)"
 gh variable set AWS_CAPTURE_ROLE_ARN --repo "$repo" --body "$role_arn"
 gh variable set CAPTURE_PROXY_URL --repo "$repo" --body "$proxy_url"
 ```
+
+The quota check uses the current unreserved pool, which excludes existing reservations. If the pool is below 102 on a redeploy, the stack update removes any previous reservation for the proxy.
 
 Set `DATA_GOV_IN_API_KEY` as an Actions repository secret if it is missing. Keep it out of repository variables and AWS configuration. The pinned action obtains session credentials for the live collection step. Archive recovery uses the archived receipt and skips the role assumption. [Owner setup](../../docs/operations.md#owner-setup)
 
@@ -50,7 +50,7 @@ curl -fsS "$pages/latest.json" | jq '{releaseId, arrivalDate, fetchedAt, capture
 
 ## Costs
 
-Lambda's Always Free allowance is 1 million requests and 400,000 GB-seconds per month. At about 20 invocations per day, a 31-day month is about 620 requests and 1,860 GB-seconds at 128 MB and 24 seconds per request. The function uses reserved concurrency with no capacity charge and runs on demand. The stack uses inline code and Lambda-managed egress, so it needs no VM, S3 bucket, API Gateway, NAT gateway or static IP. [Lambda pricing](https://aws.amazon.com/lambda/pricing/) · [Reserved concurrency](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html)
+Lambda's Always Free allowance covers the expected 20 invocations per day within the account's available monthly allowance of 1 million requests and 400,000 GB-seconds. A 31-day month is about 620 requests and 1,860 GB-seconds at 128 MB and 24 seconds per request. The function runs on demand, and any reserved concurrency has no capacity charge. The stack uses inline code and Lambda-managed egress, so it needs no VM, S3 bucket, API Gateway, NAT gateway or static IP. [Lambda pricing](https://aws.amazon.com/lambda/pricing/) · [Reserved concurrency](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html)
 
 CloudWatch Logs and outbound transfer have separate account-wide allowances. At 620 invocations, responses at the raw cap would send under 3 GB per month. Logs retain 14 days and record status, duration and bytes. Expected incremental cost is ₹0 within the account's available allowances. For ongoing operation, check the account plan. AWS's introductory Free account plan expires after six months or when the credits run out. Always Free allowances apply on the Paid plan and usage beyond shared allowances can incur charges. [CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/) · [Data transfer pricing](https://aws.amazon.com/ec2/pricing/on-demand/#Data_Transfer) · [AWS account plans](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)
 
