@@ -1,0 +1,41 @@
+[
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "mp",
+    "evidence": "data/snapshots/2026-11-29.json",
+    "feed": "daily",
+    "id": "daily-mp",
+    "kind": "state",
+    "sourceTuple": [
+      "Madhya Pradesh"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "pb",
+    "evidence": "data/snapshots/2026-11-29.json",
+    "feed": "daily",
+    "id": "daily-pb",
+    "kind": "state",
+    "sourceTuple": [
+      "Punjab"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "up",
+    "evidence": "data/snapshots/2026-11-29.json",
+    "feed": "daily",
+    "id": "daily-up",
+    "kind": "state",
+    "sourceTuple": [
+      "Uttar Pradesh"
+    ]
+  }
+]

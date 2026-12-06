@@ -4,31 +4,34 @@ Help a farmer compare the estimated net proceeds for the same lot at nearby mand
 
 ## Stage and layout
 
-Plan-stage repository. The exploration scripts and saved observations run today. Implementation directories contain scoped guidance. The PWA, scheduled publisher, bot, tests and deployment are planned.
+The three-state comparison PWA is live on GitHub Pages. The pipeline, archive, capture workflow, deployment, watchdog and offline tests are implemented. The nationwide expansion is in Plan. The Telegram delivery service, field-verified trip advice and automated mobile release gates are pending.
 
 | Path | Responsibility |
 |---|---|
-| docs/01-understand.md, data/samples/, data/snapshots/ | Source findings, request samples, raw captures and geography |
+| docs/01-understand.md, data/samples/, data/snapshots/ | Source findings, request samples and dated exploratory captures |
 | scripts/explore/ | Python standard-library fetcher and offline profiler |
-| docs/02-plan.md, docs/adr/, docs/design-system.md, docs/backlog.md | Product contract, choices, visual rules and issues |
-| pipeline/ | Planned Python ingest, cleaning, archive and publishing |
-| web/ | Planned Vite, React, TypeScript, Tailwind and lazy uPlot PWA |
-| config/ (planned) | Coverage, exact source labels, verified geography, vehicle and fee data |
-| EVIDENCE.md, evidence/ | Lifecycle index, run ledger and session artifacts |
-| .codex/agents/ | Custom Codex subagent roles (test-writer, reviewer, data-quality, ux-polish) |
+| docs/02-plan.md, docs/03-nationwide-plan.md, docs/adr/, docs/design-system.md, docs/backlog.md | Pilot and nationwide contracts, decisions, visual rules and issues |
+| pipeline/ | Dated daily-resource collection, screening, immutable archive, v1 publication and offline tests |
+| web/ | Vite, React, TypeScript and Tailwind PWA, on-device trip maths, lazy detail/history chart, validated offline bundles and Vitest suite |
+| config/, scripts/geo/, data/geo/cache/ | Exact coverage, bilingual names, fees, vehicles, geography registry and cached geocoding evidence |
+| .github/workflows/, scripts/ci/, infra/aws/ | Hosted CI, GitHub Releases, Pages deployment, capture and freshness issues, IAM-authenticated Mumbai proxy |
+| docs/operations.md, EVIDENCE.md, evidence/ | Operator runbook, lifecycle index, run ledger and session artifacts |
+| .codex/agents/ | Configured Codex subagent roles (test-writer, reviewer, data-quality, ux-polish) |
 
 ## Commands from the repo root
 
 | Status | Command | Effect |
 |---|---|---|
-| Available, offline | `python3 scripts/explore/profile.py data/snapshots/2026-11-29.json --geography data/snapshots/2026-11-29-district-adjacency.json` | Prints full profile. Read-only. |
-| Available, offline | `python3 scripts/explore/profile.py` | Rebuilds data/samples/combined.csv from sample pages and prints sample profile. |
-| Available, live collection only | `python3 scripts/explore/fetch_snapshot.py` | Reads DATA_GOV_IN_API_KEY from local .env, requests the current IST date and writes dated JSON/CSV. Re-running overwrites that day’s exploratory files. |
-| Available, offline | `python3 -m unittest discover -s pipeline/tests`, `python3 -m unittest discover -s scripts/ci` | Pipeline unit, golden and publication tests |
-| Available, offline | `python3 -m pipeline run --date 2026-11-29 --offline data/snapshots/2026-11-29.json --seed --archive-dir pipeline/.tmp/seed/archive --output-dir pipeline/.tmp/seed/site` | Builds a labelled seed bundle from the saved snapshot. |
-| Available, after `npm ci` in `web/` | `npm --prefix web run dev`, `npm --prefix web run build` | Local PWA and production bundle |
-| Available, after `npm ci` in `web/` | `npm --prefix web run lint`, `npm --prefix web run typecheck`, `npm --prefix web test` | Lint, type and offline unit checks |
-| Planned, unavailable | `npm --prefix web run e2e`, `npm --prefix web run audit:mobile` | Playwright/axe and Lighthouse gates |
+| Offline, read-only | `python3 scripts/explore/profile.py data/snapshots/2026-11-29.json --geography data/snapshots/2026-11-29-district-adjacency.json` | Prints the full saved profile. |
+| Offline | `python3 scripts/explore/profile.py` | Rebuilds data/samples/combined.csv and prints its profile. |
+| Live exploratory collection | `python3 scripts/explore/fetch_snapshot.py` | Uses the local key and writes dated JSON/CSV. Re-running overwrites that day’s exploratory files. |
+| Live production collection | `python3 -m pipeline run` | Collects today in IST, archives and publishes locally. Hosted capture supplies the key and temporary AWS proxy credentials. See docs/operations.md. |
+| Offline replay | `python3 -m pipeline run --date 2026-11-29 --offline data/snapshots/2026-11-29.json --seed --archive-dir pipeline/.tmp/seed/archive --output-dir pipeline/.tmp/seed/site` | Builds a labelled seed bundle outside the production archive. |
+| Offline checks | `python3 -m unittest discover -s pipeline/tests`, `python3 -m unittest discover -s scripts/ci`, `ruby scripts/ci/check_capture_workflow.rb` | Tests the pipeline, release handling, operations and workflow contract. |
+| Offline template render | `bash infra/aws/deploy.sh --render` | Prints the Mumbai proxy template. |
+| Web setup | `npm --prefix web ci` | Installs locked dependencies for local development and the checks below. |
+| Web development and build | `npm --prefix web run dev`, `npm --prefix web run build` | Serves the app or writes the Pages shell to web/dist. See web/AGENTS.md to stage local price data. |
+| Offline web checks after setup | `npm --prefix web run lint`, `npm --prefix web run typecheck`, `npm --prefix web test` | ESLint, strict TypeScript and Vitest. Browser and handset evidence is in web/evidence/. Package scripts for e2e and audit:mobile are pending. |
 
 ## Engineering and data rules
 
