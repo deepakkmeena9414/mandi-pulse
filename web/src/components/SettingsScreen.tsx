@@ -19,6 +19,7 @@ export function SettingsScreen({ settings, update, t }: {
     <div className="settings-links">
       <a className="button" href="#/onboarding">{t.onboarding}</a>
       <a className="button" href="#/health">{t.health}</a>
+      <a className="button" href="#/about">{t.about}</a>
     </div>
     <section className="state-panel stack compact">
       <h2>{t.install}</h2>

@@ -215,7 +215,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .sparkline path { stroke: var(--gd); stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: draw-line 1.2s var(--ease) both; }
 .data-note { padding-block-start: 10px; }
 .source-info { display: inline-flex; min-height: 48px; align-items: center; flex-wrap: wrap; gap: 0 8px; text-align: start; }
-.source-info > span:last-child { display: inline-flex; align-items: center; gap: 4px; color: var(--gd); text-decoration: underline; text-underline-offset: 3px; }
+.source-info > :is(a, button) { display: inline-flex; align-items: center; gap: 4px; min-height: 48px; color: var(--gd); text-decoration: underline; text-underline-offset: 3px; }
 .calculation-info { margin-block-start: 10px; }
 .language-menu { margin-block-start: 10px; }
 @keyframes draw-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }

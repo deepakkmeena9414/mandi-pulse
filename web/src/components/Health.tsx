@@ -62,6 +62,7 @@ export function Health({ currentDate, offline, language, format, t, onCatalogue 
   return <article className="health stack">
     <header>
       <h1 ref={heading} tabIndex={-1}>{t.health}</h1>
+      <a className="button" href="#/about">{t.about}</a>
     </header>
     {snapshot === null && <p className="state-panel" role="status">{t.loading}</p>}
     {snapshot === 'error' && <section className="state-panel" role="alert">

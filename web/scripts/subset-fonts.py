@@ -47,7 +47,7 @@ def make_subset(font, family, filename, codepoints, weight, glyph_ids=None):
 def hindi_heading_glyphs():
     # Only titles and the wordmark use this face. Body copy and catalogue names use system fonts.
     copy = (WEB / "src/i18n/hi.ts").read_text(encoding="utf8")
-    keys = ("brand", "todayHeadline", "nearestBest", "savedHeadline", "mapTitle", "alertTitle", "health", "chooseLanguage",
+    keys = ("brand", "todayHeadline", "nearestBest", "savedHeadline", "mapTitle", "alertTitle", "health", "about", "chooseLanguage",
             "chooseCrop", "chooseDistrict", "screenError", "howCalculated", "mandiTitle")
     texts = [re.search(rf"\b{key}:\s*(['\"])(.*?)\1", copy)[2] for key in keys]
     words = set(re.findall(r"[\u0900-\u097f\u200c\u200d]+", " ".join(texts)))
