@@ -1,0 +1,8 @@
+{
+  "timezone": "Asia/Kolkata",
+  "primaryIST": ["06:15", "15:15", "21:15"],
+  "fallbackDelayMinutes": 60,
+  "futureToleranceSeconds": 5,
+  "legacyCronUTC": "45 1,11 * * *",
+  "additionalFallbackCronsUTC": ["45 10 * * *", "45 16 * * *"]
+}

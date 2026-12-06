@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import os
 import sys
 from contextlib import ExitStack
 from dataclasses import replace
@@ -9,7 +10,7 @@ from datetime import date
 from pathlib import Path
 
 from .archive import Archive
-from .codec import IST, ROOT, parse_iso_date, utc_now
+from .codec import IST, ROOT, parse_iso_date, parse_timestamp, utc_now
 from .collect import CaptureError, LivePages, collect_pages, load_key, read_capture
 from .coverage import Coverage
 from .publish import publish, record_failure
@@ -58,6 +59,36 @@ def run(target: date, offline: Path | None, archive_path: Path, site: Path, *, s
         raise failure from None
 
 
+def _slot_command(args) -> int:
+    from .slot import STORE_ERRORS, Schedule, finish_slot, prepare_slot, route
+
+    try:
+        if args.command == "slot-prepare":
+            if os.environ["GITHUB_REF"] != "refs/heads/main":
+                raise ValueError("Capture dispatch requires main")
+            schedule = Schedule()
+            event = os.environ["GITHUB_EVENT_NAME"]
+            marker = os.environ.get("SCHEDULED_SLOT_IST", "")
+            mode = route(os.environ.get("REQUESTED_MODE", ""), os.environ.get("DEFAULT_CAPTURE_MODE", ""),
+                         event, os.environ.get("CAPTURE_CRON", ""), marker, os.environ.get("REQUESTED_DATE", ""),
+                         os.environ.get("RECOVER") == "true", schedule)
+            role = False
+            if mode == "slot":
+                job = f"{int(os.environ['GITHUB_RUN_ID'])}-{int(os.environ['GITHUB_RUN_ATTEMPT'])}"
+                mode, role = prepare_slot(args.ticket, started=parse_timestamp(os.environ["CAPTURE_STARTED_AT"]),
+                                          marker=marker, fallback=event == "schedule", job=job, schedule=schedule)
+            with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+                output.write(f"mode={mode}\nrole={str(role).lower()}\n")
+            return 0
+        return finish_slot(args.ticket, args.archive_dir, args.output_dir, args.prior_dir,
+                           transport_failure=args.transport_failure)
+    except (CaptureError, *STORE_ERRORS):
+        # Storage or validation errors may contain unsanitized repository responses or local paths.
+        print("Slot capture stopped: invalid dispatch, unreadable allowance or unavailable capture storage.",
+              file=sys.stderr)
+        return 2
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="command", required=True)
@@ -67,7 +98,17 @@ def main() -> int:
     command.add_argument("--seed", action="store_true", help="Label the offline capture as seed data")
     command.add_argument("--archive-dir", type=Path, default=ROOT / "data/archive")
     command.add_argument("--output-dir", type=Path, default=ROOT / "pipeline/dist")
+    prepare = subcommands.add_parser("slot-prepare", help="Validate the trigger and reserve slot allowance")
+    prepare.add_argument("--ticket", type=Path, required=True)
+    slot = subcommands.add_parser("slot-run", help="Run and commit a reserved two-feed slot")
+    slot.add_argument("--ticket", type=Path, required=True)
+    slot.add_argument("--archive-dir", type=Path, required=True)
+    slot.add_argument("--output-dir", type=Path, required=True)
+    slot.add_argument("--prior-dir", type=Path, required=True)
+    slot.add_argument("--transport-failure", choices=("aws_role_assumption_failed", "proxy_allowance_exhausted"))
     args = parser.parse_args()
+    if args.command != "run":
+        return _slot_command(args)
     if args.seed and args.offline is None:
         command.error("--seed requires --offline")
     target = args.date or utc_now().astimezone(IST).date()

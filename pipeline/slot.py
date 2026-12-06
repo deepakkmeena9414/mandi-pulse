@@ -1,0 +1,805 @@
+"""Serialized, budgeted two-feed capture and shadow replay."""
+
+import fcntl
+import gzip
+import os
+import re
+import subprocess
+import time
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Callable
+from urllib.error import HTTPError
+
+from infra.aws.capture_proxy.handler import MAX_BODY_BYTES
+from scripts.ci.releases import VERSION, Releases, pages
+
+from .archive import Archive, Receipt, atomic_write, write_json
+from .codec import IST, ROOT, decode, digest, encode, parse_iso_date, parse_timestamp, read_json, timestamp, utc_now
+from .collect import LIMIT, MAX_PAGES, MAX_REQUESTS, SOURCES, Capture, CaptureError, LivePages, Probe, SourceId, load_key
+from .coverage import Coverage, Registry
+from .observations import CHECKPOINT_VERSION, MERGE_REVISION, MergedDay, MergedWindow, merge_day, replay_window
+from .publish import publish, record_failure
+
+DAY = timedelta(days=1)
+JOB_CALLS = 160
+DAILY_CALLS = 480
+FETCH_SECONDS = 24 * 60
+MONTHLY_BYTES = 17_000_000_000  # Suspend at 85% of the initial 20 GB response allowance.
+TAG = re.compile(r"capture-control-\d{4}-\d{2}")
+HASH = r"[0-9a-f]{64}"
+SNAPSHOT = re.compile(rf"journal-(\d{{8}})-({HASH})\.json")
+CHECKPOINT = re.compile(rf"checkpoint-({HASH})\.json")
+GOOD = {"ok", "unchanged"}
+STORE_ERRORS = (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError)
+
+
+def ist_day(clock: datetime) -> date:
+    return clock.astimezone(IST).date()
+
+
+class Schedule:
+    def __init__(self):
+        config = read_json(ROOT / "config/capture-schedule.json")
+        if config["timezone"] != "Asia/Kolkata":
+            raise ValueError("Invalid capture time zone")
+        self.times = tuple(datetime.strptime(value, "%H:%M").time() for value in config["primaryIST"])
+        self.delay = timedelta(minutes=config["fallbackDelayMinutes"])
+        self.tolerance = timedelta(seconds=config["futureToleranceSeconds"])
+        self.legacy_cron = config["legacyCronUTC"]
+        self.fallback_crons = config["additionalFallbackCronsUTC"]
+
+    def instants(self, day: date) -> list[datetime]:
+        return [datetime.combine(day, clock, IST) for clock in self.times]
+
+    def slot(self, started: datetime, marker: str, *, fallback: bool) -> datetime:
+        if marker:
+            slot = parse_timestamp(marker).astimezone(IST)
+            if (slot.isoformat(timespec="seconds") != marker or slot not in self.instants(slot.date())
+                    or slot > started + self.tolerance):
+                raise ValueError("Unknown or future capture slot")
+            return slot
+        delay = self.delay if fallback else timedelta()
+        day = ist_day(started)
+        return max(slot for d in (day - DAY, day) for slot in self.instants(d) if slot + delay <= started)
+
+    def next(self, clock: datetime) -> str:
+        day = ist_day(clock)
+        return timestamp(min(slot for d in (day, day + DAY) for slot in self.instants(d) if slot > clock))
+
+
+class ControlReleases(Releases):
+    """Reuse immutable Release transfers with a separate monthly control asset namespace."""
+
+    def __init__(self):
+        self.repo = os.environ["GITHUB_REPOSITORY"]
+        self.endpoint = f"repos/{self.repo}/releases"
+        self.releases = {row["tag_name"]: row["id"] for row in pages(self.endpoint)
+                         if not row["draft"] and TAG.fullmatch(row["tag_name"])}
+        self.asset_lists = {}
+
+
+class Journal:
+    """An immutable hashed snapshot per reservation and completed commit."""
+
+    def __init__(self, storage: Releases, workspace: Path):
+        self.storage = storage
+        self.workspace = workspace
+        self.state = {
+            "schemaVersion": 1, "sequence": 0, "usage": {}, "reservations": {}, "slots": {},
+            "attempts": {"daily": {}, "historical": {}}, "history": {}, "forced": {},
+            "inventory": {}, "promotedDate": None, "checkpoint": None, "latestSlot": None, "mergedDay": None,
+        }
+        for tag in sorted(storage.releases, reverse=True):
+            assets = storage.assets(tag)
+            snapshots = [(int(match[1]), match[2], asset) for name, asset in assets.items()
+                         if (match := SNAPSHOT.fullmatch(name))]
+            if any(name.startswith("journal-") and not SNAPSHOT.fullmatch(name) for name in assets):
+                raise ValueError("Invalid slot journal name")
+            if not snapshots:
+                # A Release can exist before its first successful upload.
+                continue
+            sequences = sorted(item[0] for item in snapshots)
+            if sequences != list(range(sequences[0], sequences[-1] + 1)):
+                raise ValueError("Incomplete slot journal sequence")
+            sequence, sha, asset = max(snapshots, key=lambda item: item[0])
+            body = self.read_asset(asset, sha)
+            state = decode(body)
+            if (not isinstance(state, dict) or state.keys() != self.state.keys()
+                    or state["schemaVersion"] != 1 or state["sequence"] != sequence
+                    or any(not isinstance(state[key], dict) for key in (
+                        "usage", "reservations", "slots", "attempts", "history", "forced", "inventory"
+                    ))):
+                raise ValueError("Invalid slot journal schema")
+            self.state = state
+            break
+
+    def read_asset(self, asset: dict, sha: str) -> bytes:
+        if asset["state"] != "uploaded":
+            raise ValueError("Uncommitted control Release asset")
+        with TemporaryDirectory(dir=self.workspace) as directory:
+            path = Path(directory) / "asset"
+            self.storage.download(asset, path)
+            body = path.read_bytes()
+        if sha256(body).hexdigest() != sha:
+            raise ValueError("Control asset checksum mismatch")
+        return body
+
+    def save(self, day: date) -> None:
+        self.state["sequence"] += 1
+        name = f"journal-{self.state['sequence']:08d}-{digest(self.state)}.json"
+        self.upload(day, name, self.state)
+
+    def upload(self, day: date, name: str, body) -> None:
+        with TemporaryDirectory(dir=self.workspace) as directory:
+            path = Path(directory) / name
+            if isinstance(body, bytes):
+                atomic_write(path, body)
+            else:
+                write_json(path, body)
+            self.storage.upload(f"capture-control-{day:%Y-%m}", [path])
+
+    def reserve(self, job: str, slot: str, started: datetime) -> dict[str, int]:
+        day = ist_day(started)
+        if job in self.state["reservations"]:
+            raise ValueError("Existing job reservation")
+        usage = self.state["usage"]
+        reserved = {}
+        days = sorted({day, ist_day(started + timedelta(minutes=30))})
+        for candidate in days:
+            month = candidate.strftime("%Y-%m")
+            charged = 0
+            for key, count in usage.items():
+                parse_iso_date(key)
+                if type(count) is not int or not 0 <= count <= DAILY_CALLS:
+                    raise ValueError("Unreadable proxy allowance")
+                if key[:7] == month:
+                    charged += count
+            key = str(candidate)
+            calls = min(JOB_CALLS, DAILY_CALLS - usage.get(key, 0),
+                        MONTHLY_BYTES // MAX_BODY_BYTES - charged)
+            reserved[key] = max(0, calls)
+            usage[key] = usage.get(key, 0) + reserved[key]
+        self.state["reservations"][job] = {"slot": slot, "allowance": reserved, "startedAt": timestamp(started)}
+        self.save(day)
+        return reserved
+
+    def settle(self, job: str, calls: dict[str, int]) -> None:
+        reservation = self.state["reservations"].pop(job)["allowance"]
+        for day, allowance in reservation.items():
+            used = calls.get(day, 0)
+            if not 0 <= used <= allowance:
+                raise ValueError("Usage exceeded reservation")
+            self.state["usage"][day] -= allowance - used
+
+    def checkpoint(self) -> tuple[str, bytes] | None:
+        entry = self.state["checkpoint"]
+        if entry is None:
+            return None
+        tag, name = entry
+        if not TAG.fullmatch(tag) or not (match := CHECKPOINT.fullmatch(name)):
+            raise ValueError("Invalid checkpoint reference")
+        return match[1], self.read_asset(self.storage.assets(tag)[name], match[1])
+
+
+@dataclass
+class FetchBudget:
+    allowance: dict[str, int]
+    deadline: float
+    now: Callable[[], datetime] = utc_now
+    monotonic: Callable[[], float] = time.monotonic
+    calls: dict[str, int] = field(default_factory=dict)
+    requests: dict[tuple[SourceId, date], int] = field(default_factory=dict)
+    pages: dict[tuple[SourceId, date], int] = field(default_factory=dict)
+
+    def check(self, source: SourceId, target: date, deadline: float, *, full: bool = False) -> str:
+        day = ist_day(self.now())
+        if source == "daily" and target != day:
+            raise CaptureError("daily_midnight_rollover")
+        if self.monotonic() >= deadline:
+            raise CaptureError("fetch_time_budget_exceeded")
+        key = str(day)
+        if sum(self.calls.values()) >= JOB_CALLS:
+            raise CaptureError("job_call_budget_exceeded")
+        if self.calls.get(key, 0) >= self.allowance.get(key, 0):
+            raise CaptureError("proxy_allowance_exhausted")
+        if self.requests.get((source, target), 0) >= MAX_REQUESTS:
+            raise CaptureError("request_budget_exceeded")
+        if full and self.pages.get((source, target), 0) >= MAX_PAGES:
+            raise CaptureError("oversize_capture", status="partial")
+        return key
+
+
+class SlotPages(LivePages):
+    """Meter the existing transport at its request and retry boundaries."""
+
+    def __init__(self, key: str, target: date, source: SourceId, budget: FetchBudget, deadline: float):
+        self.budget = budget
+        self.deadline = deadline
+        self.last_status = None
+        super().__init__(key, target, source)
+        if self.proxy is None:
+            raise CaptureError("missing_capture_proxy_url")
+        self.transport = self.opener
+        self.opener = self
+        self.full_page = False
+
+    @property
+    def next_request(self) -> float:
+        return self._next_request
+
+    @next_request.setter
+    def next_request(self, value: float) -> None:
+        if value >= self.deadline:
+            reason = "rate_limited" if self.last_status == 429 else "fetch_time_budget_exceeded"
+            raise CaptureError(reason)
+        self._next_request = value
+
+    def _fetch(self, offset: int, limit: int) -> dict:
+        self.full_page = limit == LIMIT
+        self.budget.check(self.source, self.target, self.deadline, full=self.full_page)
+        if self.next_request >= self.deadline:
+            raise CaptureError("fetch_time_budget_exceeded")
+        return super()._fetch(offset, limit)
+
+    def open(self, request, *, timeout):
+        budget = self.budget
+        key = budget.check(self.source, self.target, self.deadline, full=self.full_page)
+        pair = self.source, self.target
+        budget.calls[key] = budget.calls.get(key, 0) + 1
+        budget.requests[pair] = budget.requests.get(pair, 0) + 1
+        self.last_status = None
+        try:
+            response = self.transport.open(request, timeout=min(timeout, self.deadline - budget.monotonic()))
+        except HTTPError as error:
+            self.last_status = error.code
+            raise
+        if self.full_page and response.status == 200:
+            budget.pages[pair] = budget.pages.get(pair, 0) + 1
+        return response
+
+
+def is_final(receipt: Receipt) -> bool:
+    return (receipt.source == "historical" and not receipt.is_seed
+            and all(ist_day(clock) > receipt.day for clock in receipt.version_order[:2]))
+
+
+def reporting_markets(rows: list[dict], source: SourceId) -> int:
+    places = set()
+    for record in rows:
+        fields = SOURCES[source].adapt(record)
+        place = tuple(fields[field] for field in ("state", "district", "market"))
+        if all(isinstance(value, str) and value.strip() for value in place):
+            places.add(place)
+    return len(places)
+
+
+class Coordinator:
+    def __init__(self, archive: Archive, state: dict, schedule: Schedule, slot: datetime, budget: FetchBudget,
+                 transport: Callable[[SourceId, date, float], LivePages], *, started: datetime):
+        self.archive = archive
+        self.state = state
+        self.schedule = schedule
+        self.slot = slot
+        self.budget = budget
+        self.transport = transport
+        self.started = started
+        self.day = ist_day(started)
+        self.key = slot.isoformat(timespec="seconds")
+        self.due: dict[tuple[SourceId, date], dict] = {}
+        self.archive_repairs: list[dict] = []
+        self.touched: set[date] = set()
+        self.verified: dict[date, list[Receipt]] = {}
+        self.promoted = parse_iso_date(state["promotedDate"]) if state["promotedDate"] else None
+
+    def receipts(self, day: date) -> list[Receipt]:
+        if day not in self.verified:
+            self.verified[day] = self.archive.complete_receipts(day)
+        return self.verified[day]
+
+    def admit(self, receipt: Receipt) -> None:
+        day = receipt.day
+        refs = self.state["inventory"].setdefault(str(day), [])
+        if receipt.receipt_sha256 not in refs:
+            refs.append(receipt.receipt_sha256)
+            refs.sort()
+            self.touched.add(day)
+
+    def stored(self, day: date) -> list[Receipt]:
+        refs = self.state["inventory"].get(str(day), [])
+        return [item for item in self.receipts(day) if item.receipt_sha256 in refs]
+
+    def collapse(self, candidate: Receipt, records: list[dict]) -> bool:
+        comparable = [item for item in self.stored(candidate.day) if is_final(item)
+                      and item.receipt_sha256 != candidate.receipt_sha256]
+        if self.promoted is not None and not comparable:
+            # Compare nearby admitted finals once a baseline exists.
+            for days_ago in range(1, 4):
+                neighbour = candidate.day - days_ago * DAY
+                if str(neighbour) in self.state["inventory"]:
+                    comparable = [item for item in self.stored(neighbour) if is_final(item)]
+                    if comparable:
+                        break
+        if not comparable and candidate.total == 1:
+            return True
+        if comparable:
+            baseline = max(comparable, key=lambda item: item.version_order)
+        else:
+            baseline = next((item for item in self.receipts(candidate.day)
+                             if item.source == "daily" and not item.is_seed and item.total >= 1000), None)
+        return baseline is not None and (
+            candidate.total * 10 < baseline.total * 3
+            or reporting_markets(records, "historical") * 10
+            < reporting_markets(baseline.read_records(), baseline.source) * 3
+        )
+
+    def attempt(self, source: SourceId, day: date, *, deadline: float, force: bool = False,
+                purpose: str = "due", transport_failure: str | None = None) -> dict:
+        started = self.budget.now()
+        calls_before = self.budget.requests.get((source, day), 0)
+        result = {"sourceId": source, "targetDate": str(day), "slot": self.key, "purpose": purpose,
+                  "startedAt": timestamp(started), "status": "failed", "reason": None,
+                  "expectedRows": None, "receivedRows": 0, "sourceUpdatedAt": None,
+                  "receiptSha256": None, "fullVerification": force}
+        probe: Probe | None = None
+        receipt = None
+        try:
+            if transport_failure:
+                raise CaptureError(transport_failure)
+            self.budget.check(source, day, deadline)
+            transport = self.transport(source, day, deadline)
+            probe = transport.probe()
+            if source == "daily" and ist_day(self.budget.now()) != day:
+                raise CaptureError("daily_midnight_rollover")
+            if not probe.total:
+                raise CaptureError("no_rows", status="empty", expected=0)
+            if probe.total > MAX_PAGES * LIMIT:
+                raise CaptureError("oversize_capture", status="partial")
+            if source == "historical" and day >= ist_day(started):
+                raise CaptureError("late_historical_refresh", status="awaiting_final")
+
+            previous = self.state["attempts"][source].get(str(day), {})
+            verify = force or previous.get("reason") == "historical_collapse_hold"
+            checked = None if verify else self.archive.check_unchanged(probe, self.budget.now())
+            if checked is None:
+                capture = transport.collect(probe, now=self.budget.now)
+                if source == "daily" and ist_day(capture.fetched_at) != day:
+                    raise CaptureError("daily_midnight_rollover")
+                receipt = self.archive.store_source(capture)
+                self.verified.pop(day, None)
+                result["status"] = "ok"
+            else:
+                receipt = checked.receipt
+                result["status"] = "unchanged"
+            result.update(expectedRows=receipt.total, receivedRows=receipt.total,
+                          sourceUpdatedAt=receipt.metadata["updated_date"], receiptSha256=receipt.receipt_sha256)
+            if source == "historical":
+                if not is_final(receipt) or day >= self.day:
+                    raise CaptureError("late_historical_refresh", status="awaiting_final")
+                admitted = receipt.receipt_sha256 in self.state["inventory"].get(str(day), [])
+                if not admitted and self.collapse(receipt, receipt.read_records()):
+                    raise CaptureError("historical_collapse_hold", status="held")
+            if purpose != "archive":
+                self.admit(receipt)
+                for daily in self.receipts(day):
+                    if daily.source == "daily" and not daily.is_seed:
+                        self.admit(daily)
+        except CaptureError as error:
+            reason = str(error)
+            if reason in {"page_cap_or_budget", "page_budget_exceeded"}:
+                reason = "oversize_capture"
+            if self.budget.now().astimezone(IST).date() != day and source == "daily" and not transport_failure:
+                reason = "daily_midnight_rollover"
+            result.update(status=error.status, reason=reason)
+            if result["sourceUpdatedAt"] is None:
+                result.update(expectedRows=error.expected if error.expected is not None else (
+                    probe.total if probe else None), receivedRows=error.received,
+                    sourceUpdatedAt=timestamp(error.updated) if error.updated else (
+                        probe.updated_date if probe else None))
+
+        finished = self.budget.now()
+        result.update(attemptedAt=timestamp(finished), nextAttemptAt=self.schedule.next(max(finished, self.slot)),
+                      requestCount=self.budget.requests.get((source, day), 0) - calls_before)
+        if purpose == "due":
+            self.due[source, day] = result
+            previous = self.state["attempts"][source].get(str(day))
+            if not previous or parse_timestamp(previous["attemptedAt"]) <= finished:
+                self.state["attempts"][source][str(day)] = result
+        elif purpose == "history":
+            self.state["history"][str(day)] = result
+        else:
+            self.archive_repairs.append(result)
+        return result
+
+    def due_work(self, *, transport_failure: str | None = None) -> None:
+        deadline = self.budget.deadline
+        historical_deadline = min(deadline, self.budget.monotonic() + 8 * 60)
+
+        def historical(target: date, stop: float) -> dict:
+            forced_offset = 1 + self.day.toordinal() % 3
+            forced = target == self.day - forced_offset * DAY and str(self.day) not in self.state["forced"]
+            result = self.attempt("historical", target, deadline=stop, force=forced,
+                                  transport_failure=transport_failure)
+            if forced and result["status"] in GOOD:
+                self.state["forced"][str(self.day)] = str(target)
+            return result
+
+        while True:
+            historical(self.day - DAY, historical_deadline)
+            if not transport_failure:
+                actual = ist_day(self.budget.now())
+                if actual != self.day:
+                    self.day = actual
+                    continue
+            today = self.attempt("daily", self.day, deadline=deadline, transport_failure=transport_failure)
+            if today["reason"] != "daily_midnight_rollover":
+                break
+            self.day = ist_day(self.budget.now())
+
+        for offset in (2, 3):
+            target = self.day - offset * DAY
+            if ("historical", target) not in self.due:
+                historical(target, deadline)
+
+        yesterday = self.due["historical", self.day - DAY]
+        for attempt in (yesterday, today):
+            if attempt["status"] in GOOD:
+                candidate = parse_iso_date(attempt["targetDate"])
+                self.promoted = max(self.promoted or candidate, candidate)
+        self.state["promotedDate"] = str(self.promoted) if self.promoted else None
+
+        missed = self.slot.date()
+        if missed < self.day and ("historical", missed) not in self.due and not transport_failure:
+            # Very late delivery can preserve a receipt without changing the serving window.
+            window_start = (self.promoted or self.day) - 29 * DAY
+            purpose = "due" if missed >= window_start else "archive"
+            self.attempt("historical", missed, deadline=deadline, purpose=purpose)
+
+    def warm_history(self, *, fetch: bool = True) -> dict:
+        if self.promoted is None:
+            return {"throughDate": None, "observedDays": 0, "pendingDates": [], "lastVerifiedAt": None}
+        dates = [self.promoted - n * DAY for n in range(30)]
+        history = self.state["history"]
+        pending = []
+        for target in dates:
+            key = str(target)
+            if key in self.state["inventory"] or target >= self.day:
+                continue
+            for receipt in self.receipts(target):
+                if receipt.is_seed:
+                    continue
+                if receipt.source == "daily" or (is_final(receipt) and not self.collapse(receipt, receipt.read_records())):
+                    self.admit(receipt)
+            if key in self.state["inventory"]:
+                history[key] = {"status": "reused", "attemptedAt": timestamp(self.budget.now())}
+            elif ("historical", target) not in self.due:
+                pending.append(target)
+        if fetch:
+            pending.sort(key=lambda target: history.get(str(target), {}).get("attemptedAt", ""))
+            for target in pending[:2]:
+                try:
+                    self.budget.check("historical", target, self.budget.deadline)
+                except CaptureError:
+                    break
+                self.attempt("historical", target, deadline=self.budget.deadline, purpose="history")
+        missing = [str(day) for day in dates if str(day) not in self.state["inventory"]]
+        verified = [history[str(day)]["attemptedAt"] for day in dates if str(day) in history
+                    and history[str(day)]["status"] in GOOD | {"reused", "empty"}]
+        verified.extend(attempt["attemptedAt"] for attempt in self.due.values()
+                        if attempt["status"] in GOOD and attempt["targetDate"] in self.state["inventory"])
+        previous = self.state["slots"].get(self.state["latestSlot"], {}).get("history", {})
+        if previous.get("lastVerifiedAt"):
+            verified.append(previous["lastVerifiedAt"])
+        return {"throughDate": str(self.promoted), "observedDays": 30 - len(missing), "pendingDates": missing,
+                "lastVerifiedAt": max(verified, default=None)}
+
+    def slot_health(self, history: dict) -> dict:
+        today = self.due["daily", self.day]
+        early_empty = (self.slot.time() == self.schedule.times[0] and self.slot.date() == self.day
+                       and today["status"] == "empty")
+        def satisfied(attempt: dict) -> bool:
+            if attempt["status"] in GOOD:
+                return True
+            if attempt is today:
+                return early_empty
+            if attempt["sourceId"] == "daily" and attempt["reason"] == "daily_midnight_rollover":
+                return True
+            day = parse_iso_date(attempt["targetDate"])
+            return self.day - day in (2 * DAY, 3 * DAY) and attempt["status"] == "empty"
+
+        health = {"slot": self.key, "startedAt": timestamp(self.started), "executionDate": str(self.day),
+                  "finishedAt": timestamp(self.budget.now()), "nextAttemptAt": today["nextAttemptAt"],
+                  "status": "satisfied" if all(satisfied(a) for a in [*self.due.values(), *self.archive_repairs])
+                  else "incomplete",
+                  "attempts": list(self.due.values()), "archiveRepairs": self.archive_repairs, "history": history,
+                  "proxyCalls": dict(self.budget.calls)}
+        self.state["slots"][self.key] = health
+        latest = self.state["latestSlot"]
+        if latest is None or parse_timestamp(latest) <= self.slot:
+            self.state["latestSlot"] = self.key
+        return health
+
+
+class PilotProjection(Archive):
+    """Supply temporary v1 projections to the unchanged pilot publisher."""
+
+    def __init__(self, original: Archive, path: Path):
+        super().__init__(path)
+        self.original = original
+        self.projected: dict[date, Receipt] = {}
+
+    def add(self, merged: MergedDay, coverage: Coverage) -> Receipt:
+        selected = merged.historical or max(
+            (ref for ref in merged.roles if merged.roles[ref] == "applicable"),
+            key=lambda ref: merged.receipts[ref].receipt.version_order)
+        receipt = merged.receipts[selected].receipt
+        rows = []
+        for decision in merged.lots.values():
+            state, district, market, crop, variety, grade = decision.winner.key
+            low, modal, high = decision.prices or (None, None, None)
+            rows.append({"state": state, "district": district, "market": market, "commodity": crop,
+                         "variety": variety, "grade": grade, "arrival_date": merged.day.strftime("%d/%m/%Y"),
+                         "min_price": low, "modal_price": modal, "max_price": high})
+        if not rows:
+            adapter = SOURCES[receipt.source]
+            rows = [adapter.adapt(row) for row in receipt.read_records()]
+        capture = Capture(merged.day, receipt.fetched_at, receipt.version_order[0], rows,
+                          receipt.metadata["requestCount"])
+        projected = self.store(capture, coverage)
+        self.projected[merged.day] = projected
+        return projected
+
+    def receipts(self, window_days: int) -> dict[date, list[Receipt]]:
+        through = max(self.projected)
+        original = {day: receipts for day, receipts in self.original.receipts(window_days).items() if day < through}
+        return original | {day: [receipt] for day, receipt in self.projected.items()}
+
+
+def restore_inputs(storage: Releases, coordinator: Coordinator, site: Path, *, cached_before: date) -> None:
+    archive = coordinator.archive.path
+    current = coordinator.day
+    # A yesterday promotion ends its 30-day window one day before today's window.
+    served_day = parse_iso_date(read_json(site / VERSION / "latest.json")["arrivalDate"])
+    if served_day < current:
+        storage.restore_archive(archive, site, current - DAY)
+    storage.restore_archive(archive, site, current)
+    oldest = (coordinator.promoted or current) - 29 * DAY
+    if coordinator.promoted and coordinator.promoted < current - DAY:
+        storage.restore_archive(archive, site, coordinator.promoted)
+    missed = coordinator.slot.date()
+    if missed < current - 29 * DAY and missed < oldest:
+        storage.restore_archive(archive, site, missed)
+
+    for day, refs in coordinator.state["inventory"].items():
+        # The verified checkpoint covers unchanged older last-quote context.
+        if day < str(cached_before):
+            continue
+        captures = archive / day / "captures"
+        if any(not (captures / f"{ref}.json").is_file() for ref in refs):
+            storage.restore_archive(archive, site, parse_iso_date(day))
+
+
+def seed_from_pilot(coordinator: Coordinator, site: Path) -> None:
+    manifest = read_json(site / VERSION / "latest.json")
+    day = parse_iso_date(manifest["arrivalDate"])
+    if (manifest.get("captureKind") == "seed" or day > coordinator.day
+            or (coordinator.promoted is not None and day <= coordinator.promoted)):
+        return
+    for receipt in coordinator.receipts(day):
+        if (receipt.schema_version == 1 and not receipt.is_seed
+                and receipt.metadata["recordsSha256"] == manifest["captureSha256"]
+                and receipt.metadata["fetchedAt"] == manifest["fetchedAt"]):
+            coordinator.admit(receipt)
+            coordinator.promoted = day
+            coordinator.state["promotedDate"] = str(day)
+            break
+
+
+def shadow_publish_v2_hook(journal: Journal, day: date, merged: MergedDay, window: MergedWindow) -> None:
+    """Store shadow artifacts in Releases. MP-42 supplies the public v2 publisher here."""
+    checkpoint = window.checkpoint()
+    checkpoint_name = f"checkpoint-{sha256(checkpoint).hexdigest()}.json"
+    body = encode(merged.record())
+    merged_name = f"merged-{sha256(body).hexdigest()}.json.gz"
+    journal.upload(day, checkpoint_name, checkpoint)
+    journal.upload(day, merged_name, gzip.compress(body, mtime=0))
+    tag = f"capture-control-{day:%Y-%m}"
+    journal.state["checkpoint"] = [tag, checkpoint_name]
+    journal.state["mergedDay"] = [tag, merged_name]
+
+
+def checkpoint_prefix(checkpoint: tuple[str, bytes] | None, state: dict, registry: Registry) -> date:
+    if checkpoint is None:
+        return date.min
+    value = decode(checkpoint[1])
+    if (not isinstance(value, dict) or value.get("schemaVersion") != CHECKPOINT_VERSION
+            or value.get("algorithmRevision") != MERGE_REVISION or value.get("configRevision") != registry.revision):
+        return date.min
+    first = parse_iso_date(value["throughDate"]) - 29 * DAY
+    prefix = {day: refs for day, refs in state["inventory"].items() if day < str(first)}
+    return first if value["olderInventory"] == prefix else date.min
+
+
+def replay(coordinator: Coordinator, registry: Registry,
+           checkpoint: tuple[str, bytes] | None) -> tuple[MergedDay, MergedWindow] | None:
+    through = coordinator.promoted
+    if through is None:
+        return None
+    inventory = {parse_iso_date(key): refs for key, refs in coordinator.state["inventory"].items()
+                 if parse_iso_date(key) <= through}
+    for offset in range(30):
+        inventory.setdefault(through - offset * DAY, [])
+    merged = merge_day(coordinator.archive, through, registry, execution_day=coordinator.day,
+                       receipt_ids=inventory[through])
+    window = replay_window(coordinator.archive, through, registry, execution_day=coordinator.day,
+                           inventory=inventory, checkpoint=checkpoint)
+    return merged, window
+
+
+def publish_pilot(coordinator: Coordinator, site: Path, slot_health: dict,
+                  shadow: tuple[MergedDay, MergedWindow] | None) -> None:
+    coverage = Coverage(ROOT)
+    today = coordinator.due["daily", coordinator.day]
+    attempted = parse_timestamp(today["attemptedAt"])
+    prior = read_json(site / VERSION / "latest.json")
+    active_day = parse_iso_date(prior["arrivalDate"])
+    good_live = {day for (_, day), result in coordinator.due.items() if result["status"] in GOOD}
+    if shadow and coordinator.promoted in good_live and coordinator.promoted >= active_day:
+        merged, window = shadow
+        # Write only when a live check established the active candidate, never on backfill alone.
+        with TemporaryDirectory(dir=site.parent) as directory:
+            projection = PilotProjection(coordinator.archive, Path(directory))
+            selected = projection.add(merged, coverage)
+            for day in sorted(coordinator.touched & good_live):
+                if day != merged.day and day in window.days and window.days[day].status:
+                    projection.add(window.days[day], coverage)
+            publish(projection, site, coverage, attempted, selected)
+    if today["status"] not in GOOD:
+        updated = today["sourceUpdatedAt"]
+        record_failure(site, coverage, attempted, coordinator.day,
+                       CaptureError(today["reason"], status=today["status"], expected=today["expectedRows"],
+                                    received=today["receivedRows"], updated=parse_timestamp(updated) if updated else None))
+    path = site / VERSION / "health.json"
+    health = read_json(path)
+    if today["status"] in GOOD and parse_timestamp(health["attemptedAt"]) <= attempted:
+        health.update(targetDate=today["targetDate"], attemptedAt=today["attemptedAt"], status="ok", reason=None,
+                      expectedRows=today["expectedRows"], receivedRows=today["receivedRows"],
+                      sourceUpdatedAt=today["sourceUpdatedAt"], nextAttemptAt=today["nextAttemptAt"])
+    elif health["attemptedAt"] == today["attemptedAt"]:
+        health["nextAttemptAt"] = today["nextAttemptAt"]
+    latest = coordinator.state["latestSlot"]
+    health.update(slotHealth=coordinator.state["slots"][latest], captureHistory=slot_health["history"],
+                  sourceAttempts={source: {day: item for day, item in attempts.items()
+                                           if parse_iso_date(day) >= coordinator.day - 3 * DAY}
+                                  for source, attempts in coordinator.state["attempts"].items()})
+    write_json(path, health)
+
+
+def route(mode: str, default: str, event: str, cron: str, marker: str, date_input: str, recover: bool,
+          schedule: Schedule) -> str:
+    if mode not in {"", "auto", "daily", "slot"} or default not in {"", "daily", "slot"}:
+        raise ValueError("Unknown capture mode")
+    if event == "schedule":
+        if cron not in [schedule.legacy_cron, *schedule.fallback_crons]:
+            raise ValueError("Unknown capture cron")
+        if default == "slot":
+            return "slot"
+        return "daily" if cron == schedule.legacy_cron else "skip"
+    if event != "workflow_dispatch":
+        raise ValueError("Unknown capture trigger")
+    if (marker and mode == "daily") or ((marker or mode == "slot") and (date_input or recover)):
+        raise ValueError("Slot calls use the execution date")
+    return "slot" if marker or mode == "slot" else "daily"
+
+
+class ReleaseArchive(Archive):
+    """Checkpoint complete captures before the runner can lose its workspace."""
+
+    def __init__(self, path: Path, storage: Releases):
+        super().__init__(path)
+        self.storage = storage
+
+    def store_source(self, capture: Capture, *, page_size: int = LIMIT) -> Receipt:
+        receipt = super().store_source(capture, page_size=page_size)
+        day = receipt.day
+        tag = f"data-archive-{day:%Y-%m}"
+        with TemporaryDirectory(dir=self.path) as directory:
+            staging = Path(directory)
+            raw = staging / f"{day}-{receipt.raw_path.name}"
+            os.link(receipt.raw_path, raw)
+            self.storage.upload(tag, [raw])
+            path = staging / f"{day}-capture-{receipt.receipt_sha256}.json"
+            write_json(path, receipt.metadata)
+            self.storage.upload(tag, [path])
+        return receipt
+
+
+def prepare_slot(ticket: Path, *, started: datetime, marker: str, fallback: bool, job: str,
+                 schedule: Schedule, storage: Releases | None = None) -> tuple[str, bool]:
+    slot = schedule.slot(started, marker, fallback=fallback)
+    key = slot.isoformat(timespec="seconds")
+    ticket.parent.mkdir(parents=True, exist_ok=True)
+    journal = Journal(storage if storage is not None else ControlReleases(), ticket.parent)
+    if journal.state["slots"].get(key, {}).get("status") == "satisfied":
+        return "skip", False
+    allowance = journal.reserve(job, key, started)
+    write_json(ticket, {"job": job, "slot": key, "startedAt": timestamp(started)})
+    return "slot", any(allowance.values())
+
+
+def finish_slot(ticket: Path, archive_path: Path, site: Path, prior: Path, *, transport_failure: str | None,
+                now: Callable[[], datetime] = utc_now) -> int:
+    if archive_path.resolve().is_relative_to(site.resolve()):
+        raise ValueError("Archive directory must be outside Pages")
+    request = read_json(ticket)
+    started = parse_timestamp(request["startedAt"])
+    elapsed = max(0, (now() - started).total_seconds())
+    deadline = time.monotonic() + min(FETCH_SECONDS, max(0, 27 * 60 - elapsed))
+    archive_path.mkdir(parents=True, exist_ok=True)
+    with (archive_path / ".run.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        journal = Journal(ControlReleases(), ticket.parent)
+        reservation = journal.state["reservations"][request["job"]]
+        if reservation["slot"] != request["slot"] or reservation["startedAt"] != request["startedAt"]:
+            raise ValueError("Slot reservation mismatch")
+        # A workflow rerun receives a new run-attempt reservation. A consumed local
+        # ticket cannot spend its reservation a second time after an interrupted process.
+        ticket.unlink()
+        budget = FetchBudget(reservation["allowance"], deadline, now=now)
+
+        def transport(source: SourceId, day: date, stop: float) -> LivePages:
+            return SlotPages(load_key(ROOT), day, source, budget, stop)
+
+        schedule = Schedule()
+        slot = parse_timestamp(request["slot"]).astimezone(IST)
+        storage = Releases()
+        coordinator = Coordinator(ReleaseArchive(archive_path, storage), journal.state, schedule, slot, budget,
+                                  transport, started=started)
+        registry = Registry(ROOT / "config/registry")
+        try:
+            checkpoint = journal.checkpoint()
+            cached_before = checkpoint_prefix(checkpoint, journal.state, registry)
+        except STORE_ERRORS:
+            # An unavailable derived checkpoint can be rebuilt from verified raw inputs.
+            checkpoint, cached_before = None, date.min
+        restore_inputs(storage, coordinator, site, cached_before=cached_before)
+        seed_from_pilot(coordinator, site)
+        coordinator.due_work(transport_failure=transport_failure)
+        history = coordinator.warm_history(fetch=transport_failure is None)
+        health = coordinator.slot_health(history)
+        shadow = replay(coordinator, registry, checkpoint)
+        publish_pilot(coordinator, site, health, shadow)
+        day = ist_day(now())
+        month = day.strftime("%Y-%m")
+        storage.save(archive_path, site, prior, f"bundle-{month}-{request['job']}.zip")
+        if shadow:
+            shadow_publish_v2_hook(journal, day, *shadow)
+        journal.settle(request["job"], budget.calls)
+        prune_health(journal.state, day)
+        journal.save(day)
+    return int(health["status"] != "satisfied")
+
+
+def prune_health(state: dict, day: date) -> None:
+    first = str(day - 35 * DAY)
+    for slot, health in list(state["slots"].items()):
+        started = health.get("startedAt")
+        if slot != state["latestSlot"] and started and ist_day(parse_timestamp(started)) < day - 35 * DAY:
+            if health["status"] == "satisfied":
+                state["slots"][slot] = {"status": "satisfied"}
+            else:
+                del state["slots"][slot]
+    for key in ("history", "forced", "usage"):
+        for stamp in list(state[key]):
+            if stamp[:10] < first:
+                del state[key][stamp]
+    for attempts in state["attempts"].values():
+        for stamp in list(attempts):
+            if stamp < first:
+                del attempts[stamp]
+    for job, reservation in list(state["reservations"].items()):
+        if ist_day(parse_timestamp(reservation["startedAt"])) < day - 35 * DAY:
+            del state["reservations"][job]
