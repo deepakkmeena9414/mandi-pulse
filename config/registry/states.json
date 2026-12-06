@@ -8,6 +8,7 @@
     },
     "id": "mp",
     "kind": "state",
+    "lgdCode": null,
     "names": {
       "en": "Madhya Pradesh",
       "hi": "मध्य प्रदेश"
@@ -22,6 +23,7 @@
     },
     "id": "pb",
     "kind": "state",
+    "lgdCode": null,
     "names": {
       "en": "Punjab",
       "hi": "पंजाब"
@@ -36,6 +38,7 @@
     },
     "id": "up",
     "kind": "state",
+    "lgdCode": null,
     "names": {
       "en": "Uttar Pradesh",
       "hi": "उत्तर प्रदेश"

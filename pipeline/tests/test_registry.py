@@ -36,9 +36,10 @@ class RegistryTests(unittest.TestCase):
         additions = read_json(SEED / "fixtures/scoped-registry.json")
         self.rows = {name: read_json(SEED / f"{name}.json") + extra for name, extra in additions.items()}
 
-    def load(self):
+    def load(self, *, ensure_ascii=False):
         for name, rows in self.rows.items():
-            (self.directory / f"{name}.json").write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+            (self.directory / f"{name}.json").write_text(json.dumps(rows, ensure_ascii=ensure_ascii),
+                                                         encoding="utf-8")
         return Registry(self.directory)
 
     def invalid(self, code):
@@ -124,6 +125,41 @@ class RegistryTests(unittest.TestCase):
             self.assertEqual(result.entity_id, "mp-maihar-" + label)
             self.assertEqual(reg.markets[result.entity_id]["succession"]["predecessorIds"], [MAIHAR])
 
+    def test_market_succession_requires_predecessor_alias_closure(self):
+        events = self.rows["aliases"]
+        retirement = next(row for row in events if row.get("retires") == "market-renamed")
+        events.remove(retirement)
+        successor = self.rows["markets"][2]["succession"]
+        for kind, parents in (("split", [MAIHAR]), ("changed_premises", [MAIHAR]),
+                              ("merge", [MAIHAR, "mp-pending-1"])):
+            with self.subTest(kind=kind), patch.dict(successor, kind=kind, predecessorIds=parents):
+                self.invalid("predecessor_alias_open")
+        events.append(retirement)
+        with patch.dict(successor, kind="merge", predecessorIds=[MAIHAR, "mp-pending-1"]):
+            self.invalid("predecessor_alias_open")
+
+    def test_market_succession_closes_all_feeds_on_move_day(self):
+        events = self.rows["aliases"]
+        events.extend([
+            dict(self.alias("daily-mp"), id="historical-mp", feed="historical"),
+            dict(self.alias("market-renamed"), id="historical-maihar", feed="historical"),
+        ])
+        retirement = dict(retires="historical-maihar", effectiveUntil="2026-12-06", evidence="Synthetic move")
+        events.append(retirement)
+        self.invalid("predecessor_alias_open")
+        retirement["effectiveUntil"] = "2026-12-05"
+        reg = self.load()
+        before, move = date(2026, 12, 4), date(2026, 12, 5)
+        for feed in ("daily", "historical"):
+            self.assertEqual(reg.resolve_market((*PREFIX, "Renamed APMC"), feed=feed, on=before).entity_id, MAIHAR)
+            self.assertEqual(reg.resolve_market((*PREFIX, "Renamed APMC"), feed=feed, on=move).reason_code,
+                             "unknown_market")
+        self.assertEqual(reg.market_fee(MAIHAR, on=before)["feePct"], 0)
+        self.assertIsNone(reg.market_fee(MAIHAR, on=move)["feePct"])
+        for day, comparable in ((before, True), (move, False)):
+            result = reg.resolve_commodity("Market only", state_id="mp", market_id=MAIHAR, feed="daily", on=day)
+            self.assertEqual(result.comparable, comparable)
+
     def test_overlapping_aliases(self):
         self.rows["aliases"].append(dict(self.alias("daily-mp"), id="duplicate", effectiveFrom="2026-12-01"))
         self.invalid("overlapping_alias")
@@ -149,8 +185,98 @@ class RegistryTests(unittest.TestCase):
         self.assertIsNone(ambiguous.entity_id)
         self.assertEqual((ambiguous.pending.entity_id, ambiguous.reason_code), ("mp-pending-1", "ambiguous_market"))
         self.assertEqual(reg.pending, {unknown.pending, ambiguous.pending})
-        self.alias("pending-one")["entityId"] = MAIHAR
+        self.alias("pending-one").update(entityId=MAIHAR, effectiveUntil="2026-12-05")
         self.invalid("pending_identity_reused")
+
+    def test_pending_id_cannot_be_shared_by_distinct_tuples(self):
+        events = self.rows["aliases"]
+        original = self.alias("pending-one")
+        other = dict(original, id="pending-two", sourceTuple=[*PREFIX, "Another unresolved"])
+        events.append(other)
+        self.invalid("pending_identity_reused")
+        original["effectiveUntil"] = "2026-12-01"
+        other["effectiveFrom"] = "2026-12-01"
+        self.invalid("pending_identity_reused")
+        confirmed = dict(original, id="confirmed-one", decision="identity",
+                         effectiveFrom="2026-12-01", effectiveUntil=None)
+        events.insert(-1, confirmed)
+        other["decision"] = "rename"
+        reg = self.load()
+        self.assertEqual(reg.resolve_market(tuple(other["sourceTuple"]), feed="daily",
+                                            on=date(2026, 12, 1)).entity_id, original["entityId"])
+
+    def test_same_pending_tuple_can_use_one_id_in_both_feeds(self):
+        original = self.alias("pending-one")
+        self.rows["aliases"].extend([
+            dict(self.alias("daily-mp"), id="historical-mp", feed="historical"),
+            dict(original, id="historical-pending", feed="historical"),
+        ])
+        reg = self.load()
+        for feed in ("daily", "historical"):
+            result = reg.resolve_market(tuple(original["sourceTuple"]), feed=feed, on=DAY)
+            self.assertIsNone(result.entity_id)
+            self.assertEqual(result.pending.entity_id, original["entityId"])
+        self.alias("historical-pending")["sourceTuple"] = [*PREFIX, "Other spelling"]
+        self.invalid("pending_identity_reused")
+
+    def test_pending_place_preserves_only_the_exact_dated_reviewed_state(self):
+        self.rows["states"].append(dict(self.rows["states"][0], id="synthetic", adminCode="IN-ZZ"))
+        self.rows["aliases"].append(dict(self.alias("daily-mp"), id="pending-state", decision="pending",
+                                         sourceTuple=["Synthetic state"], entityId="synthetic"))
+        self.rows["districts"].append(dict(self.rows["districts"][0], id="mp-pending-district"))
+        self.rows["aliases"].append(dict(self.alias("district-maihar"), id="pending-district",
+                                         decision="pending", entityId="mp-pending-district",
+                                         sourceTuple=[PREFIX[0], "Unresolved"]))
+        reg = self.load()
+        for resolve, source, reason in (
+            (reg.resolve_market, (*PREFIX, "Unresolved"), "ambiguous_market"),
+            (reg.resolve_market, (*PREFIX, "Unseen"), "unknown_market"),
+            (reg.resolve_district, (PREFIX[0], "Unresolved"), "ambiguous_district"),
+            (reg.resolve_district, (PREFIX[0], "Unseen"), "unknown_district"),
+        ):
+            with self.subTest(source=source):
+                result = resolve(source, **CONTEXT)
+                self.assertIsNone(result.entity_id)
+                self.assertEqual((result.reason_code, result.pending.state_id), (reason, "mp"))
+                self.assertIsNone(resolve(source, feed="historical", on=DAY).pending.state_id)
+                self.assertIsNone(resolve(source, feed="daily", on=date(2026, 11, 28)).pending.state_id)
+                for label in ("madhya pradesh", "Synthetic state"):
+                    self.assertIsNone(resolve((label, *source[1:]), **CONTEXT).pending.state_id)
+        self.assertFalse(any(record.kind == "state" for record in reg.pending))
+
+    def test_unencodable_registry_text_reports_affected_file(self):
+        pending = self.alias("pending-one")
+        for row, field, value, filename in (
+            (pending, "sourceTuple", [*PREFIX, "\ud800"], "aliases.json"),
+            (self.rows["states"][0], "locales", {"\udfff": {}}, "states.json"),
+        ):
+            with self.subTest(file=filename), patch.dict(row, {field: value}):
+                with self.assertRaises(RegistryError) as caught:
+                    self.load(ensure_ascii=True)
+                self.assertEqual(caught.exception.code, "unencodable_registry_text")
+                self.assertIn(filename, str(caught.exception))
+
+    def test_lgd_codes_are_optional_and_unique_within_each_table(self):
+        states, districts = self.rows["states"], self.rows["districts"]
+        states[0]["lgdCode"] = states[1]["lgdCode"] = None
+        districts.append(dict(districts[0], id="other-district", stateId="pb", lgdCode=None))
+        reg = self.load()
+        self.assertIsNone(reg.states[states[0]["id"]]["lgdCode"])
+        self.assertIsNone(reg.districts["other-district"]["lgdCode"])
+        states[0]["lgdCode"] = districts[0]["lgdCode"] = 23
+        reg = self.load()
+        self.assertEqual(reg.states[states[0]["id"]]["adminCode"], "IN-MP")
+        self.assertEqual(reg.states[states[0]["id"]]["lgdCode"], 23)
+        self.assertEqual(reg.districts[districts[0]["id"]]["lgdCode"], 23)
+        for table in (states, districts):
+            with self.subTest(entity=table[1]["id"]), patch.dict(table[1], lgdCode=23):
+                self.invalid("duplicate_lgd_code")
+
+    def test_lgd_code_requires_a_positive_json_integer(self):
+        for row in (self.rows["states"][0], self.rows["districts"][0]):
+            for code in (0, -1, True, "23", 23.0, []):
+                with self.subTest(entity=row["id"], code=code), patch.dict(row, lgdCode=code):
+                    self.invalid("invalid_lgd_code")
 
     def test_code_never_joins_labels(self):
         reg = self.load()

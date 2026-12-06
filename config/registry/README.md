@@ -4,9 +4,9 @@ These five UTF-8 JSON arrays form one registry revision. Store object keys in al
 
 | File | One row represents | Seed |
 |---|---|---|
-| `states.json` | A state or union territory, its administrative code, names and default farmer fee | Three pilot states |
+| `states.json` | A state or union territory, its ISO and LGD codes, names and default farmer fee | Three pilot states |
 | `commodities.json` | A commodity, its exact feed labels and their scoped unit decisions | Fifteen daily-feed pilot identities |
-| `districts.json` | A district ID, its state, display names and succession | Empty |
+| `districts.json` | A district ID, its state, LGD code, display names and succession | Empty |
 | `markets.json` | A market ID, its state, display district, channel and succession, with an optional fee override | Empty |
 | `aliases.json` | A dated binding from an exact source tuple to a state, district or market, or an event closing an open binding | Three daily-feed state bindings |
 
@@ -33,6 +33,7 @@ Unless marked optional, every listed key is required. Only fields whose entries 
 |---|---|
 | `kind` | Enum string, `state` or `ut`. A roster entry can exist without a reporting alias. |
 | `adminCode` | Unique ISO 3166-2 administrative code in `IN-XX` form. |
+| `lgdCode` (optional) | Local Government Directory code for a state or UT. Use a positive JSON integer, unique among states and UTs. Omission or null means awaiting verification. |
 | `fee` | State default fee object. On a market the whole field is optional. A supplied object always overrides the state, including an explicit unknown percentage. |
 | `fee.feePct` | JSON number from 0 to 100 inclusive, or null for unknown. Percent of gross payable by the farmer. Zero is a verified zero deduction. |
 | `fee.feeSource` | Dated rule's source string, or a note explaining an unknown. Null means no recorded source. Numeric percentages require a source. |
@@ -60,6 +61,7 @@ A state-wide and a market-specific decision for the same label cannot both cover
 | Place field | Type and meaning |
 |---|---|
 | `stateId` | State ID for this district or market. |
+| `lgdCode` (optional, district only) | Local Government Directory district code. Use a positive JSON integer, unique among districts across all states. Omission or null means awaiting verification. |
 | `displayDistrictId` (market only) | District ID in the same state, or null until the display district is identified. The verbatim district is component 2 of the bound source tuple. Keep it even when a reviewed display correction points elsewhere. |
 | `channel` (market only) | `wholesale`, `other` or null for unreviewed/source-only. |
 | `succession` | Object on the successor, or null for no predecessor event. Allocate separate IDs for split, merge and changed premises. A rename uses an alias to the existing ID. |
@@ -67,6 +69,8 @@ A state-wide and a market-specific decision for the same label cannot both cover
 | `succession.predecessorIds` | Array of distinct existing IDs in the same entity table. One predecessor for a split child or changed premises, at least two for a merge. Keep old rows. |
 | `succession.effectiveFrom` | Date when succession took effect, strictly after any predecessor's succession. Successor aliases can begin on or after this date. |
 | `succession.evidence` | String identifying the succession decision. |
+
+MP-39 fills state and UT codes and MP-41 fills district codes from the Local Government Directory. State rows retain their separate ISO 3166-2 `adminCode`. [Local Government Directory](https://lgdirectory.gov.in/)
 
 ### Append-only aliases
 
@@ -81,6 +85,8 @@ A state-wide and a market-specific decision for the same label cannot both cover
 | `evidence` | String identifying the review decision or unresolved observation. |
 
 A closing event has exactly three fields. `retires` is the ID of an earlier open binding, `effectiveUntil` is its exclusive end date, and `evidence` is the source string supporting closure. All three are required and non-null. Append the closing event and the replacement binding together. A rename must reference an ID established by an earlier event effective by the rename date. New spellings may coexist when evidence supports both. A feed/tuple cannot have overlapping intervals, even for the same ID. A state string cannot refer to different states on the same day across feeds. Every place binding must have continuous reviewed state coverage for its full interval. A pending identity cannot share a confirmed identity in an overlapping interval.
+
+For a market split, merge or change of premises, close every predecessor alias in both feeds by the earliest succession date. The exclusive end may equal that date. Allocate separate IDs for distinct pending source tuples, including across feeds and nonoverlapping dates. The same exact tuple may share its pending ID across feeds. Close pending bindings before joining spellings under one ID through reviewed aliases.
 
 Validate a candidate against the previously accepted registry before accepting a roster update. This checks the event prefix, retention of every allocated entity ID and the historical ownership of dated commodity bindings. A single snapshot cannot prove append-only history. Pin the accepted revision and keep it available for the next comparison.
 
@@ -104,7 +110,7 @@ Registry.market_fee(market_id: str, *, on: date) -> dict
 
 A `Resolution` contains `entity_id`, `basis`, `reason_code`, `review` (the matched decision dictionary or None) and `pending`. Reviewed places return their ID. An unresolved place returns a pending record and no resolved ID. A known commodity can retain its ID even when withheld. Only `result.comparable` authorizes a row to enter the subsequent ₹/q price screens.
 
-`registry.pending` returns the run's distinct `PendingRecord` values as a frozenset. Each preserves `kind`, `feed`, arrival date `on`, raw `source_tuple`, `reason_code`, and the available `entity_id`, `state_id`, `market_id` and source `code`. A known pending place carries its allocated ID here. A new tuple has no allocated ID until an inventory update persists one. Repeated calls deduplicate identical records. Count row occurrences from individual results and sort distinct records when writing coverage. Excluded decisions have their own reason and evidence and stay available for coverage counts.
+`registry.pending` returns the run's distinct `PendingRecord` values as a frozenset. Each preserves `kind`, `feed`, arrival date `on`, raw `source_tuple`, `reason_code`, and the available `entity_id`, `state_id`, `market_id` and source `code`. A known pending place carries its allocated ID here. A new tuple has no allocated ID until an inventory update persists one. An unresolved district or market carries `state_id` only when its exact state label has a confirmed binding for the same feed and arrival day. Repeated calls deduplicate identical records. Count row occurrences from individual results and sort distinct records when writing coverage. Excluded decisions have their own reason and evidence and stay available for coverage counts.
 
 | Rejection | Machine-readable result |
 |---|---|
@@ -112,10 +118,14 @@ A `Resolution` contains `entity_id`, `basis`, `reason_code`, `review` (the match
 | Explicit pending place | `ambiguous_state`, `ambiguous_district`, `ambiguous_market` |
 | Known label with new code, missing review scope, pending unit, mismatched market context | `commodity_code_unreviewed`, `outside_reviewed_scope`, `unit_pending_review`, `invalid_market_context` |
 | Reviewed exclusion | `commodity_excluded`, with the domain reason in `review["reason"]` |
+| Predecessor market alias active on or after succession | `predecessor_alias_open` |
+| Shared ID for distinct pending tuples or overlapping pending and confirmed bindings | `pending_identity_reused` |
+| Unencodable decoded registry text | `unencodable_registry_text` with the affected filename in the error message |
+| Invalid or duplicate LGD code | `invalid_lgd_code`, `duplicate_lgd_code` |
 | Invalid registry, upgrade or API argument | `RegistryError.code`. For example, `duplicate_id`, `dangling_reference`, `overlapping_alias`, `conflicting_scopes`, `undated_fee`, `alias_history_rewritten`. Stop the candidate on these errors. |
 
 ### Downstream handoff
 
-- **MP-39** edits the state and commodity arrays, appends evidenced state aliases and supplies dated per-feed unit decisions. Run `candidate.validate_successor(previous)` before accepting the revision. Reconcile observed labels and codes with resolver outcomes.
-- **MP-40/41** resolve exact inventory tuples against that revision. Read `states[id]["adminCode"]` for administrative checks. Persist newly allocated place IDs, append bindings or closing events and record succession. Key geography and name evidence to those IDs. Retain reviewed display corrections and raw tuples independently.
+- **MP-39** edits the state and commodity arrays, supplies verified state LGD codes and dated per-feed unit decisions, and appends evidenced state aliases. Run `candidate.validate_successor(previous)` before accepting the revision. Reconcile observed labels and codes with resolver outcomes.
+- **MP-40/41** resolve exact inventory tuples against that revision. Read `states[id]["adminCode"]` for ISO checks and `row.get("lgdCode")` on state and district rows for LGD checks. Persist newly allocated place IDs, append bindings or closing events and record succession. Key geography and name evidence to those IDs. Retain reviewed display corrections and raw tuples independently.
 - **MP-42** resolves state and market using the observation's feed and day, then calls `resolve_commodity` with the resolved state and optional resolved market. Pass None for an unresolved state so the row is withheld and the commodity can still enter the review queue. Missing market context can satisfy only a broader reviewed unit scope. Use `comparable` for both comparison and history, retain literal lots, apply existing screens, and use `market_fee` for a registered market. Publish an unknown fee for an unresolved market. Expose rejection counts and names from resolutions and the pending queue. Geography and channel eligibility still govern local ranking.

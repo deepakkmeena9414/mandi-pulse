@@ -370,6 +370,18 @@ def _ref(index, key):
     return index[key]
 
 
+def _check_utf8(value):
+    if isinstance(value, str):
+        value.encode("utf-8")
+    elif isinstance(value, list):
+        for item in value:
+            _check_utf8(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _check_utf8(key)
+            _check_utf8(item)
+
+
 def _read_registry(path):
     def unique_keys(pairs):
         obj = {}
@@ -386,7 +398,22 @@ def _read_registry(path):
                           parse_constant=invalid_number)
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise RegistryError("unreadable_registry_file", path.name) from exc
+    try:
+        _check_utf8(rows)
+    except UnicodeEncodeError as exc:
+        raise RegistryError("unencodable_registry_text", path.name) from exc
     return _array(rows, path.name)
+
+
+def _check_lgd_codes(rows):
+    codes = set()
+    for row in rows:
+        code = row.get("lgdCode")
+        if code is None:
+            continue
+        _require(type(code) is int and code > 0, "invalid_lgd_code", row["id"])
+        _require(code not in codes, "duplicate_lgd_code", row["id"])
+        codes.add(code)
 
 
 # RFC 5646 syntax. Registration and translations are reviewed with the locale evidence.
@@ -503,9 +530,9 @@ class Registry:
         self._pending: set[PendingRecord] = set()
         self._aliases = defaultdict(list)
         self._sources = defaultdict(list)
-        self.states = self._entities(files["states"], "kind adminCode fee")
+        self.states = self._entities(files["states"], "kind adminCode fee", "lgdCode")
         self.commodities = self._entities(files["commodities"], "category sources")
-        self.districts = self._entities(files["districts"], "stateId succession", place=True)
+        self.districts = self._entities(files["districts"], "stateId succession", "lgdCode", place=True)
         self.markets = self._entities(files["markets"], "stateId displayDistrictId channel succession",
                                       "fee", place=True)
         self._tables = {"state": self.states, "district": self.districts, "market": self.markets}
@@ -517,8 +544,10 @@ class Registry:
             _require(code not in codes, "duplicate_admin_code", code)
             codes.add(code)
             _registry_fee(state["fee"])
+        _check_lgd_codes(self.states.values())
+        _check_lgd_codes(self.districts.values())
         self._places(self.districts)
-        self._places(self.markets)
+        market_end_dates = self._places(self.markets)
         for market in self.markets.values():
             if market["displayDistrictId"] is not None:
                 district = _ref(self.districts, market["displayDistrictId"])
@@ -528,7 +557,7 @@ class Registry:
                 _registry_fee(market["fee"])
                 _require(market["channel"] == "wholesale" or market["fee"]["feePct"] is None,
                          "unverified_market_fee", market["id"])
-        self._load_aliases()
+        self._load_aliases(market_end_dates)
         for crop in self.commodities.values():
             self._commodity(crop)
 
@@ -544,6 +573,7 @@ class Registry:
         return index
 
     def _places(self, places):
+        end_dates = {}
         for place in places.values():
             _ref(self.states, place["stateId"])
             succession = place["succession"]
@@ -560,11 +590,13 @@ class Registry:
                 if predecessor_event is not None:
                     _fields(predecessor_event, "kind effectiveFrom predecessorIds evidence")
                     _require(_date(predecessor_event["effectiveFrom"]) < day, "invalid_succession_order", parent)
+                end_dates[parent] = min(day, end_dates.get(parent, day))
             _require(len(set(parents)) == len(parents) and
                      (len(parents) >= 2 if succession["kind"] == "merge" else len(parents) == 1),
                      "invalid_predecessors", place["id"])
+        return end_dates
 
-    def _load_aliases(self):
+    def _load_aliases(self, market_end_dates):
         bindings = {}
         for row in self._alias_log:
             if isinstance(row, dict) and "retires" in row:
@@ -582,6 +614,7 @@ class Registry:
 
         self._confirmed = defaultdict(list)
         entity_windows = defaultdict(list)
+        pending_sources = {}
         state_labels = defaultdict(list)
         for row in bindings.values():
             kind = _string(row["kind"], "kind")
@@ -595,6 +628,9 @@ class Registry:
             if target.get("succession"):
                 _require(_date(target["succession"]["effectiveFrom"]) <= window.start,
                          "alias_before_succession", row["id"])
+            if kind == "market" and (end := market_end_dates.get(target["id"])) is not None:
+                _require(window.until is not None and window.until <= end,
+                         "predecessor_alias_open", row["id"])
             slot = self._aliases[kind, feed, source]
             _require(not any(a.window.overlaps(window) for a in slot), "overlapping_alias", row["id"])
             alias = _Alias(target["id"], window, row["decision"])
@@ -602,6 +638,9 @@ class Registry:
             if alias.decision != "pending":
                 self._confirmed[kind, feed, alias.entity_id].append(window)
             identity = (kind, alias.entity_id)
+            if alias.decision == "pending":
+                _require(pending_sources.setdefault(identity, source) == source,
+                         "pending_identity_reused", row["id"])
             if alias.decision == "rename":
                 _require(any(prior.decision != "pending" and prior.window.start <= window.start
                              for prior in entity_windows[identity]), "rename_without_identity", row["id"])
@@ -706,15 +745,25 @@ class Registry:
             return Resolution(entity_id, PENDING, reason, review, record)
         return Resolution(None, reason_code=reason, pending=record)
 
+    def _alias_on(self, kind, feed, source, on):
+        return next((alias for alias in self._aliases.get((kind, feed, source), ())
+                     if alias.window.contains(on)), None)
+
     def _place(self, kind, source, feed, on):
         _require(type(on) is date, "invalid_date", on)
         key = _tuple(source, TUPLE_LENGTH[kind])
-        for alias in self._aliases.get((kind, _feed(feed), key), ()):
-            if alias.window.contains(on):
-                if alias.decision == "pending":
-                    return self._withhold(kind, feed, on, key, "ambiguous_" + kind, alias.entity_id)
-                return Resolution(alias.entity_id)
-        return self._withhold(kind, feed, on, key, "unknown_" + kind)
+        alias = self._alias_on(kind, _feed(feed), key, on)
+        if alias and alias.decision != "pending":
+            return Resolution(alias.entity_id)
+
+        state_id = None
+        if kind != "state":
+            state = self._alias_on("state", feed, key[:1], on)
+            if state and state.decision != "pending":
+                state_id = state.entity_id
+        if alias:
+            return self._withhold(kind, feed, on, key, "ambiguous_" + kind, alias.entity_id, state_id=state_id)
+        return self._withhold(kind, feed, on, key, "unknown_" + kind, state_id=state_id)
 
     def resolve_state(self, label: str, *, feed: str, on: date) -> Resolution:
         return self._place("state", (label,), feed, on)
