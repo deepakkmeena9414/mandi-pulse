@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 import gzip
@@ -13,7 +13,7 @@ from typing import NamedTuple, TypedDict
 
 from ..codec import IST, decode, encode, parse_timestamp, timestamp
 from ..observations import Decision, MergedWindow
-from ..screen import Prices
+from ..screen import Prices, SourceLot
 
 WINDOW_DAYS = 30
 TARGET_GZIP_BYTES = 32 * 1024
@@ -49,6 +49,15 @@ class ReceiptEntry(TypedDict):
     source: str
 
 
+@dataclass(frozen=True)
+class HistoryCollision:
+    market: HistoryMarket
+    variety: str
+    grade: str
+    offset: int
+    source_keys: tuple[SourceLot, ...]
+
+
 class HistorySizeError(ValueError):
     """No usable candidate can be returned under the per-file bounds."""
 
@@ -58,6 +67,8 @@ class PackedHistory:
     release_id: str
     parts: dict[str, bytes]
     indexes: dict[Pair, PairIndex]
+    quarantined: tuple[HistoryCollision, ...] = ()
+    skipped_by_reason: dict[str, int] = field(default_factory=dict)
 
     def directory(self, state_id: str, crop_id: str) -> bytes:
         """Encode a history-only pair's index.json. An absent pair raises KeyError."""
@@ -85,12 +96,17 @@ class HistorySizeReport:
     total: ByteTotals
     by_pair: dict[Pair, ByteTotals]
     largest_parts: tuple[tuple[str, ByteTotals], ...]
+    skipped_by_reason: dict[str, int] = field(default_factory=dict)
 
 
 class _Point(NamedTuple):
     offset: int
     prices: Prices
     receipt_id: str
+
+
+_Groups = dict[Pair, dict[ExactLot, dict[int, _Point]]]
+_PublicationKey = tuple[Pair, ExactLot, int]
 
 
 @dataclass(frozen=True)
@@ -122,13 +138,20 @@ def _receipt(window: MergedWindow, decision: Decision, release_fetched_at: datet
 
 def _group(
     window: MergedWindow, project: Callable[[Decision], HistoryMarket | None], release_fetched_at: datetime,
-) -> tuple[dict[Pair, dict[ExactLot, list[_Point]]], dict[str, ReceiptEntry]]:
+) -> tuple[_Groups, dict[str, ReceiptEntry], tuple[HistoryCollision, ...], dict[str, int]]:
     first = window.through - timedelta(days=WINDOW_DAYS - 1)
-    groups: defaultdict[Pair, defaultdict[ExactLot, list[_Point]]] = defaultdict(lambda: defaultdict(list))
+    groups: _Groups = {}
     receipts: dict[str, ReceiptEntry] = {}
-    seen: set[tuple[Pair, ExactLot, int]] = set()
+    seen: dict[_PublicationKey, SourceLot] = {}
+    collisions: dict[_PublicationKey, list[SourceLot]] = {}
+    skipped: dict[str, int] = {}
     for (_, _, variety, grade), days in window.history().items():
         for day, decision in days.items():
+            if decision.source == "seed":
+                skipped["seed_example_only"] = skipped.get("seed_example_only", 0) + 1
+                continue
+            if decision.source not in ("daily", "historical"):
+                raise ValueError("History requires a promoted daily or historical observation")
             market = project(decision)
             if market is None:
                 continue
@@ -148,9 +171,6 @@ def _group(
             pair = market.state_id, market.crop_id
             lot = market.market_id, variety, grade
             key = pair, lot, offset
-            if key in seen:
-                raise ValueError(f"Multiple observations map to {pair}/{lot} at offset {offset}")
-            seen.add(key)
             receipt_id = decision.winner.receipt
             receipt = receipts.get(receipt_id)
             if receipt is None:
@@ -159,8 +179,27 @@ def _group(
                   or (receipt["fetchedAt"] != decision.fetched_at
                       and parse_timestamp(receipt["fetchedAt"]) != parse_timestamp(decision.fetched_at))):
                 raise ValueError("Conflicting history receipt metadata")
-            groups[pair][lot].append(_Point(offset, prices, receipt_id))
-    return groups, receipts
+            source_key = decision.winner.key
+            if key in collisions:
+                collisions[key].append(source_key)
+                continue
+            previous = seen.pop(key, None)
+            if previous is not None:
+                collisions[key] = [previous, source_key]
+                points = groups[pair][lot]
+                del points[offset]
+                if not points:
+                    del groups[pair][lot]
+                    if not groups[pair]:
+                        del groups[pair]
+                continue
+            seen[key] = source_key
+            groups.setdefault(pair, {}).setdefault(lot, {})[offset] = _Point(offset, prices, receipt_id)
+    quarantined = tuple(
+        HistoryCollision(HistoryMarket(*pair, market_id), variety, grade, offset, tuple(sorted(sources)))
+        for (pair, (market_id, variety, grade), offset), sources in sorted(collisions.items())
+    )
+    return groups, receipts, quarantined, skipped
 
 
 def _part_bytes(scope: dict, part_id: str, series: Sequence[_Series], receipts: dict[str, ReceiptEntry]) -> bytes:
@@ -213,11 +252,12 @@ def _pack_prefix(
 
 
 def _pack_pair(
-    release_id: str, pair: Pair, lots: dict[ExactLot, list[_Point]], receipts: dict[str, ReceiptEntry],
+    release_id: str, pair: Pair, lots: dict[ExactLot, dict[int, _Point]], receipts: dict[str, ReceiptEntry],
 ) -> tuple[dict[str, bytes], PairIndex]:
     scope = _scope(release_id, pair)
     path = f"history/{pair[0]}/{pair[1]}"
-    series = [_Series(lot, tuple(sorted(lots[lot], key=lambda point: point.offset))) for lot in sorted(lots)]
+    series = [_Series(lot, tuple(points[offset] for offset in sorted(points)))
+              for lot, points in sorted(lots.items())]
     markets = [list(items) for _, items in groupby(series, key=lambda item: item.lot[0])]
     files: dict[str, bytes] = {}
     refs: list[HistoryReference] = []
@@ -272,13 +312,13 @@ def pack_history(
     release_fetched_at = parse_timestamp(fetched_at)
     if release_fetched_at.astimezone(IST).date() < window.through:
         raise ValueError("History release fetched before its promoted date")
-    groups, receipts = _group(window, project, release_fetched_at)
+    groups, receipts, quarantined, skipped = _group(window, project, release_fetched_at)
     files: dict[str, bytes] = {}
     indexes: dict[Pair, PairIndex] = {}
     for pair, lots in sorted(groups.items()):
         parts, indexes[pair] = _pack_pair(release_id, pair, lots, receipts)
         files.update(parts)
-    return PackedHistory(release_id, files, indexes)
+    return PackedHistory(release_id, files, indexes, quarantined, skipped)
 
 
 def expand_part(raw: bytes, through: date) -> dict[ExactLot, dict[date, Prices | None]]:
@@ -294,8 +334,12 @@ def expand_part(raw: bytes, through: date) -> dict[ExactLot, dict[date, Prices |
     return result
 
 
-def size_report(files: Mapping[str, bytes]) -> HistorySizeReport:
-    """Measure parts and any supplied history directories at gzip level 6."""
+def size_report(files: Mapping[str, bytes] | PackedHistory) -> HistorySizeReport:
+    """Measure supplied files at gzip level 6, including skip counts when given a pack."""
+    skipped = {}
+    if isinstance(files, PackedHistory):
+        skipped = dict(files.skipped_by_reason)
+        files = files.parts
     total = ByteTotals()
     pairs = defaultdict(ByteTotals)
     parts = []
@@ -307,4 +351,4 @@ def size_report(files: Mapping[str, bytes]) -> HistorySizeReport:
         if filename != "index.json":
             parts.append((path, size))
     parts.sort(key=lambda item: (-item[1].gzip_bytes, item[0]))
-    return HistorySizeReport(total, dict(pairs), tuple(parts[:10]))
+    return HistorySizeReport(total, dict(pairs), tuple(parts[:10]), skipped)

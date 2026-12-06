@@ -79,6 +79,12 @@ The window contains the newest promoted IST arrival date and its 29 predecessors
 
 The older call's signature is `older_last_quotes(eligible: Callable[[OlderObservation], bool] | None = None) -> dict[MergedMarketCrop, date]`. All three calls accept `None` for any accepted price. The older view evaluates the newest date per provenance and omits that provenance if a dated rule rejects that date. MP-42 derives the latest known quote date from these three calls with the applicable eligibility predicates.
 
+### Packed exact-lot history
+
+ADR 0010 reserves legacy seeds for labelled first-run examples. The v2 receipt dictionary supports daily and historical receipts. The history packer skips selected seed observations before projection and counts them under `seed_example_only` in `size_report(packed).skipped_by_reason`. Any other source value fails the build.
+
+When multiple source keys map to the same published state, crop, market, variety, grade and day offset, the packer omits every point at that key and packs the remaining dates and lots. `PackedHistory.quarantined` contains one record per colliding key with its offset and all contributing source keys. Projected observations with invalid IDs, invalid prices or dates outside the history window still fail the build.
+
 ### Merged-day and checkpoint schemas
 
 | Record | Fields and interpretation |

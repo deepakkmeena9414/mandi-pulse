@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import patch
 
 from pipeline.archive import Archive
-from pipeline.codec import ROOT, decode, encode, read_json, timestamp
+from pipeline.codec import ROOT, decode, encode, parse_timestamp, read_json, timestamp
 from pipeline.collect import LIMIT, Capture, Probe, SOURCES
 from pipeline.coverage import Coverage, Registry
 from pipeline.observations import Decision, MergedDay, MergedWindow, Reference, replay_window
@@ -31,6 +31,12 @@ FETCHED = "2026-12-06T20:00:00Z"
 RELEASE = "a" * 64
 WIRE = ROOT / "data/fixtures/v2/data/v2/r" / RELEASE
 AUDIT = ROOT / "pipeline/tests/fixtures/mp36-audit-slice.json"
+FULL_AUDIT = {
+    (date(2026, 11, 29), "seed"): ROOT / "data/snapshots/2026-11-29.json",
+    (date(2026, 11, 29), "historical"): ROOT / "pipeline/.tmp/audit/hist-2026-11-29.json",
+    (date(2026, 12, 4), "historical"): ROOT / "pipeline/.tmp/audit/hist-2026-12-04.json",
+    (THROUGH, "daily"): ROOT / "pipeline/.tmp/audit/daily-2026-12-06-1515ist.json.gz",
+}
 
 
 def setUpModule():
@@ -129,20 +135,20 @@ def store(archive, day, source, rows, *, hour=10):
     return archive.store_source(Capture(day, fetched, update, rows, pages, False, probe)).receipt_sha256
 
 
-def audit_history(audit):
-    """Measure actual audit input through MP-36, projecting only the configured pilot scope."""
+def small_audit_projection(item, coverage):
+    source = item.winner.key[:3]
+    pair = coverage.pair(source[0], item.lot[1])
+    if pair is not None:
+        market = coverage.market(source, pair[0])
+        if pair[1] in coverage.serving_crops(pair[0], market["id"], {pair[1]}):
+            return HistoryMarket(*pair, market["id"])
+    return None
+
+
+def small_audit_history(audit):
+    """Retain the committed small audit's replay reconciliation."""
     registry = Registry(ROOT / "config/registry")
     coverage = Coverage(ROOT)
-
-    def pilot(item):
-        source = item.winner.key[:3]
-        pair = coverage.pair(source[0], item.lot[1])
-        if pair is not None:
-            market = coverage.market(source, pair[0])
-            if pair[1] in coverage.serving_crops(pair[0], market["id"], {pair[1]}):
-                return HistoryMarket(*pair, market["id"])
-        return None
-
     promoted = max(audit)
     through = date.fromisoformat(promoted)
     inventory = {through - timedelta(days=age): () for age in range(30)}
@@ -157,7 +163,7 @@ def audit_history(audit):
             str(day): sum(item.prices is not None for item in merged.lots.values())
             for day, merged in window.days.items() if merged.status is not None
         }
-        return pack(window, pilot), merged
+        return pack(window, lambda item: small_audit_projection(item, coverage)), merged
 
 
 class HistoryTests(unittest.TestCase):
@@ -316,13 +322,74 @@ class HistoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "release provenance"):
             pack(synthetic_window([item]), fetched_at="2026-12-06T09:59:00Z")
         with self.assertRaisesRegex(ValueError, "promoted daily or historical"):
-            pack(synthetic_window([replace(item, source="seed")]))
+            pack(synthetic_window([replace(item, source="unknown")]))
+        with self.assertRaisesRegex(ValueError, "promoted daily or historical"):
+            pack(synthetic_window([replace(item, source="unknown")]), lambda _: None)
         with self.assertRaisesRegex(ValueError, "finite price triples"):
             pack(synthetic_window([replace(item, prices=(False, 1234, 1300))]))
         self.assertFalse(pack(synthetic_window([item]), lambda _: None).parts)
-        other = replace(item, lot=(("market-2",), *item.lot[1:]))
-        with self.assertRaisesRegex(ValueError, "Multiple observations"):
-            pack(synthetic_window([item, other]))
+        with self.assertRaisesRegex(ValueError, "outside its window"):
+            pack(synthetic_window([replace(item, quote_date=FIRST - timedelta(days=1))]))
+        with self.assertRaisesRegex(ValueError, "Invalid history price range"):
+            pack(synthetic_window([replace(item, prices=(1250, 1234, 1300))]))
+
+    def test_seed_day_is_omitted_and_counted(self):
+        seed_day = date(2026, 11, 29)
+        prices = (1200, 1250, 1300)
+        seed = decision(seed_day, "mp", "wheat", "market-1", "Local", "FAQ", prices, source="seed")
+        daily = decision(THROUGH, "mp", "wheat", "market-1", "Local", "FAQ", prices)
+        result = pack(synthetic_window([seed, daily]))
+        path = "history/mp/wheat/001.json"
+        days = expand_part(result.parts[path], THROUGH)["market-1", "Local", "FAQ"]
+        self.assertIsNone(days[seed_day])
+        self.assertEqual(days[THROUGH], prices)
+        self.assertEqual([receipt["id"] for receipt in decode(result.parts[path])["receipts"]],
+                         [daily.winner.receipt])
+        self.assertEqual(size_report(result).skipped_by_reason, {"seed_example_only": 1})
+        seed_only = pack(synthetic_window([seed]))
+        self.assertEqual(seed_only.parts, {})
+        self.assertEqual(seed_only.indexes, {})
+        self.assertEqual(size_report(seed_only).skipped_by_reason, {"seed_example_only": 1})
+
+    def test_projection_collision_quarantines_only_the_exact_lot_offset(self):
+        prices = (1200, 1250, 1300)
+        collisions = [
+            decision(THROUGH, "mp", "wheat", market, "Local", "FAQ", prices,
+                     receipt=sha256(market.encode()).hexdigest())
+            for market in ("market-1", "market-2", "market-3")
+        ]
+        other_date = decision(DAYS[28], "mp", "wheat", "market-1", "Local", "FAQ", prices)
+        other_grade = decision(THROUGH, "mp", "wheat", "market-1", "Local", "Other", prices)
+        other_pair = decision(THROUGH, "up", "wheat", "market-4", "Local", "FAQ", prices)
+        empty_pair = [
+            decision(THROUGH, "up", "barley", market, "Local", "FAQ", prices)
+            for market in ("market-1", "market-2")
+        ]
+
+        def projection(item):
+            market = project(item)
+            return market._replace(market_id="shared")
+
+        for group in (collisions[:2], collisions):
+            with self.subTest(sources=len(group)):
+                items = [*group, other_date, other_grade, other_pair, *empty_pair]
+                result = pack(synthetic_window(items), projection)
+                self.assertEqual(result, pack(synthetic_window(reversed(items)), projection))
+                self.assertEqual(len(result.quarantined), 2)
+                collision, empty_collision = result.quarantined
+                self.assertEqual(collision.market, HistoryMarket("mp", "wheat", "shared"))
+                self.assertEqual((collision.variety, collision.grade, collision.offset), ("Local", "FAQ", 29))
+                self.assertEqual(collision.source_keys, tuple(item.winner.key for item in group))
+                self.assertEqual(empty_collision.source_keys, tuple(item.winner.key for item in empty_pair))
+                self.assertNotIn(("up", "barley"), result.indexes)
+                receipts = decode(result.parts["history/mp/wheat/001.json"])["receipts"]
+                self.assertEqual({receipt["id"] for receipt in receipts},
+                                 {other_date.winner.receipt, other_grade.winner.receipt})
+                self.assert_partition(result, {
+                    ("mp", "wheat", "shared", "Local", "FAQ"): dict.fromkeys(DAYS) | {DAYS[28]: prices},
+                    ("mp", "wheat", "shared", "Local", "Other"): dict.fromkeys(DAYS) | {THROUGH: prices},
+                    ("up", "wheat", "shared", "Local", "FAQ"): dict.fromkeys(DAYS) | {THROUGH: prices},
+                })
 
     def test_weekday_density_stays_within_revision_gates(self):
         result = pack(synthetic_window(capacity_fixture()))
@@ -343,12 +410,63 @@ class HistoryTests(unittest.TestCase):
         self.assertLessEqual(report.total.raw_bytes, 150 * 1024**2)
         self.assertLessEqual(report.total.gzip_bytes, 40 * 1024**2)
 
-    def test_real_mp36_audit_slice(self):
-        result, merged = audit_history(read_json(AUDIT))
+    def test_committed_mp36_audit_slice(self):
+        result, merged = small_audit_history(read_json(AUDIT))
         self.assertEqual(merged["2026-11-29"], 3)
         self.assertEqual(merged["2026-12-04"], 0)
         self.assertEqual(result.parts, {})
         self.assertEqual(result.indexes, {})
+
+    def test_real_mp36_audit_slice(self):
+        if not all(path.is_file() for path in FULL_AUDIT.values()):
+            self.skipTest("Full offline MP-36 audit captures are unavailable")
+        registry = Registry(ROOT / "config/registry")
+        dropped = Counter()
+        with TemporaryDirectory() as directory:
+            archive = Archive(Path(directory))
+            inventory = {day: [] for day in DAYS}
+            for (day, source), path in FULL_AUDIT.items():
+                data = decode(gzip.decompress(path.read_bytes())) if path.suffix == ".gz" else read_json(path)
+                if source == "seed":
+                    fetched_at = parse_timestamp(data["metadata"]["fetched_at"])
+                    capture = Capture(day, fetched_at, None, data["records"], data["metadata"]["request_count"],
+                                      seed=True)
+                    receipt = archive.store(capture, Coverage(ROOT)).receipt_sha256
+                else:
+                    receipt = store(archive, day, source, data)
+                inventory[day].append(receipt)
+            window = replay_window(archive, THROUGH, registry, execution_day=THROUGH, inventory=inventory)
+
+        def national_projection(item):
+            day = item.quote_date
+            ref = item.winner
+            source = ref.key[:3]
+            screened = window.days[day].receipts[ref.receipt]
+            feed = screened.receipt.source
+            state = registry.resolve_state(source[0], feed=feed, on=day)
+            if state.entity_id is None:
+                dropped[state.reason_code] += 1
+                return None
+            market_id = item.lot[0][0] if len(item.lot[0]) == 1 else None
+            codes = sorted(screened.screen.lots[ref.key].commodity_codes) or [None]
+            crops = [registry.resolve_commodity(ref.key[3], feed=feed, on=day, state_id=state.entity_id,
+                                                market_id=market_id, code=code) for code in codes]
+            for crop in crops:
+                if not crop.comparable:
+                    dropped[crop.reason_code] += 1
+                    return None
+            fixture_market = "market-" + sha256(encode(source)).hexdigest()[:20]
+            return HistoryMarket(state.entity_id, crops[0].entity_id, fixture_market)
+
+        result = pack(window, national_projection)
+        report = size_report(result)
+        points = sum(len(lot["points"]) for raw in result.parts.values() for lot in decode(raw)["lots"])
+        # The 29 November historical receipt makes that day's legacy seed inactive in MP-36.
+        self.assertEqual((len(result.parts), len(result.indexes), points), (1174, 1174, 31274))
+        self.assertLess(report.largest_parts[0][1].gzip_bytes, TARGET_GZIP_BYTES)
+        self.assertEqual(result.quarantined, ())
+        self.assertEqual(report.skipped_by_reason, {})
+        self.assertEqual(dropped, {"unit_pending_review": 5528, "commodity_excluded": 718})
 
 
 if __name__ == "__main__":
