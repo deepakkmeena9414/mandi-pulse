@@ -2,7 +2,14 @@
 
 GitHub-hosted capture sends only national mandi data requests through this Lambda. The Function URL accepts SigV4 requests from the GitHub role. The role is scoped to the exact `main` OIDC subject for `deepakkmeena9414/mandi-pulse` and the `sts.amazonaws.com` audience. The subject includes the immutable owner and repository IDs. [ADR 0009](../../docs/adr/0009-aws-capture-proxy.md) · [GitHub OIDC reference](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims)
 
-The function accepts `GET /resource/9ef84268-d588-465a-a308-a864a43d0070` with `format=json`, `offset`, `limit` (1–1,000) and `filters[arrival_date.keyword]` (DD/MM/YYYY), each supplied once. It adds the key supplied in the `x-datagov-key` header to the fixed HTTPS upstream query. It passes upstream status and body and preserves `Retry-After` when present and valid for a response header. The handler counts bytes in bounded chunks. The Function URL uses the managed Python buffered mode with a 4,400,000-byte raw cap to keep the base64 envelope under 6 MB. [Lambda response modes](https://docs.aws.amazon.com/lambda/latest/dg/configuration-response-streaming.html)
+The function accepts a signed, bodyless GET with `format=json`, `offset`, `limit` (1–1,000) and the path's date filter (DD/MM/YYYY), each supplied once.
+
+| Source | Path | Date filter |
+|---|---|---|
+| Daily | `/resource/9ef84268-d588-465a-a308-a864a43d0070` | `filters[arrival_date.keyword]` |
+| Historical | `/resource/35985678-0d79-46b4-9ed6-6f13308a1d24` | `filters[Arrival_Date]` |
+
+The proxy adds the key supplied in the `x-datagov-key` header to the fixed HTTPS upstream query. It rejects redirects and credential echoes. An upstream 429 keeps its status and a valid `Retry-After` even if the body is incomplete. The upstream deadline is 45 seconds, the Lambda timeout is 60 seconds and the caller deadline is 70 seconds. Socket reads use the remaining deadline. The buffered Function URL reads pages in chunks of at most 64 KiB with a 4,400,000-byte raw cap to keep the base64 envelope under 6 MB. [ADR 0010](../../docs/adr/0010-two-feed-capture-and-schedule.md#dispatcher-failure-and-cost-boundaries) · [Lambda response modes](https://docs.aws.amazon.com/lambda/latest/dg/configuration-response-streaming.html)
 
 ## Deploy
 
@@ -50,7 +57,7 @@ curl -fsS "$pages/latest.json" | jq '{releaseId, arrivalDate, fetchedAt, capture
 
 ## Costs
 
-Lambda's Always Free allowance covers the expected 20 invocations per day within the account's available monthly allowance of 1 million requests and 400,000 GB-seconds. A 31-day month is about 620 requests and 1,860 GB-seconds at 128 MB and 24 seconds per request. The function runs on demand, and any reserved concurrency has no capacity charge. The stack uses inline code and Lambda-managed egress, so it needs no VM, S3 bucket, API Gateway, NAT gateway or static IP. [Lambda pricing](https://aws.amazon.com/lambda/pricing/) · [Reserved concurrency](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html)
+Lambda's Always Free allowance covers the expected 20 invocations per day within the account's available monthly allowance of 1 million requests and 400,000 GB-seconds. A 31-day month is about 620 requests and at most 4,650 GB-seconds at 128 MiB and 60 seconds per request. The function runs on demand, and any reserved concurrency has no capacity charge. The stack uses inline code and Lambda-managed egress, so it needs no VM, S3 bucket, API Gateway, NAT gateway or static IP. [Lambda pricing](https://aws.amazon.com/lambda/pricing/) · [Reserved concurrency](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html)
 
 CloudWatch Logs and outbound transfer have separate account-wide allowances. At 620 invocations, responses at the raw cap would send under 3 GB per month. Logs retain 14 days and record status, duration and bytes. Expected incremental cost is ₹0 within the account's available allowances. For ongoing operation, check the account plan. AWS's introductory Free account plan expires after six months or when the credits run out. Always Free allowances apply on the Paid plan and usage beyond shared allowances can incur charges. [CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/) · [Data transfer pricing](https://aws.amazon.com/ec2/pricing/on-demand/#Data_Transfer) · [AWS account plans](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)
 
