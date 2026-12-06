@@ -6,7 +6,7 @@ import * as validate from './validate'
 const dataBase = 'data/v1/'
 const latestPath = `${dataBase}latest.json`
 const healthPath = `${dataBase}health.json`
-const cacheName = 'mandi-pulse-validated-v1'
+export const validatedCacheName = 'mandi-pulse-validated-v1'
 
 export interface Selection {
   cropId: string | null
@@ -52,9 +52,17 @@ async function request(path: string, stable = false) {
   }
 }
 
+let cacheWritesPaused = false
+
+export function pauseCacheWrites() {
+  cacheWritesPaused = true
+  return () => { cacheWritesPaused = false }
+}
+
 async function save(key: string, value: unknown) {
+  if (cacheWritesPaused) return false
   try {
-    const cache = await caches.open(cacheName)
+    const cache = await caches.open(validatedCacheName)
     await cache.put(appUrl(`__saved/${key}`), Response.json(value))
     return true
   } catch {
@@ -63,9 +71,22 @@ async function save(key: string, value: unknown) {
 }
 
 async function saved(key: string) {
-  const cache = await caches.open(cacheName)
-  const response = await cache.match(appUrl(`__saved/${key}`))
+  const response = await caches.match(appUrl(`__saved/${key}`), { cacheName: validatedCacheName })
   return response ? await response.json() as unknown : null
+}
+
+export async function loadAboutManifest(offline: boolean): Promise<Manifest | null> {
+  if (!offline) {
+    try {
+      return validate.manifest(await request(latestPath, true))
+    } catch { /* Try the last validated comparison. */ }
+  }
+  try {
+    const documents = await saved('catalogue')
+    return validate.record(documents) ? validate.manifest(documents[latestPath]) : null
+  } catch {
+    return null
+  }
 }
 
 type Read = (path: string) => Promise<unknown>

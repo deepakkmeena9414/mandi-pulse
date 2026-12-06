@@ -1,0 +1,35 @@
+name: Bug
+description: |-
+  Report an app problem.
+  ऐप में आई खराबी बताएँ।
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Remove personal details and use the Security tab for private vulnerability reports.
+        यह रिपोर्ट सब देख सकते हैं। निजी जानकारी हटा दें और सुरक्षा की कमी बताने के लिए Security टैब का इस्तेमाल करें।
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see the problem
+      description: |-
+        Tell us which screen you opened and what you tapped.
+        बताएँ कि कौन-सी स्क्रीन खोली और कहाँ दबाया।
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened?
+      description: |-
+        Describe what you saw and what you expected.
+        लिखें कि क्या दिखा और आप क्या देखना चाहते थे।
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device, browser and app build (optional)
+      description: |-
+        Find the app build in About and data.
+        ऐप का संस्करण “ऐप और डेटा की जानकारी” में देखें।

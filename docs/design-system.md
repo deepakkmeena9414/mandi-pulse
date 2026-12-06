@@ -50,3 +50,11 @@ Neutral primary buttons invert text and surface colours. Errors use text, an ale
 - At 200% text zoom and on a 320 px viewport, show all actions and currency units. Offer a labelled scroll region for a wide data table. Check keyboard-only and Android TalkBack workflows.
 - Use hi-IN/en-IN formatting, Indian digit grouping, ₹ and consistent q/trip units. Explain the unit on first use (“1 क्विंटल = 100 किलो”). Preserve source labels in detail. Human-review translations for mandi, grade, charge and estimate.
 - Check Today, detail, Health, onboarding and alerts in both themes and languages with axe, long market names, missing quotes, failed sync and offline data. Capture release-candidate screenshots and manual checks.
+
+## About and data
+
+`#/about` opens before setup and from Settings, Data Health and the dated source in Today’s footer. Keep the separate “How we calculated this” action beside the source. On entry, focus the page heading. Use the app’s light and dark tokens, a single column and at least 48 × 48 CSS px for links and buttons. Report links open in a new tab. Keep release IDs wrapping on narrow screens.
+
+Keep source credit, trip caveats, privacy and reporting instructions readable with an offline shell and when release details are unavailable. Use the manifest’s data date, capture time in IST and release ID. Use the last validated manifest offline when one is saved. Confirm before deleting preferences and offline files. Ask farmers to reconnect before clearing so the app can reload. If the browser refuses to clear data, show a retry message.
+
+The production HTML runs the preference script under a CSP hash. The startup styles preserve the selected theme and language while React loads. Keep About and its styles lazy on Today and include them in the service worker’s offline shell.

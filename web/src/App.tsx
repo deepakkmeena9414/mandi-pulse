@@ -9,7 +9,7 @@ import { firstOpenSelection, loadBundle, loadHealth, supportedSelection } from '
 import type { Selection } from './lib/published'
 import { legacyDefaultSelection } from './lib/example-costs'
 import { InvalidBundle } from './lib/validate'
-import { loadSettings, saveSettings } from './lib/settings'
+import { installDismissedKey, loadSettings, saveSettings } from './lib/settings'
 import type { Settings } from './lib/settings'
 import { Today } from './components/Today'
 import { Logo } from './components/Logo'
@@ -21,13 +21,13 @@ import type { VoiceState } from './components/VoiceOverlay'
 import { matchTranscript, startRecognition } from './lib/voice'
 import type { VoiceFailure } from './lib/voice'
 
+const About = lazy(() => import('./components/About').then(({ About }) => ({ default: About })))
 const Health = lazy(() => import('./components/Health').then(({ Health }) => ({ default: Health })))
 const Onboarding = lazy(() => import('./components/Onboarding').then(({ Onboarding }) => ({ default: Onboarding })))
 const SettingsScreen = lazy(() => import('./components/SettingsScreen').then(({ SettingsScreen }) => ({ default: SettingsScreen })))
 const Alerts = lazy(() => import('./components/Alerts').then(({ Alerts }) => ({ default: Alerts })))
 const VoiceOverlay = lazy(() => import('./components/VoiceOverlay').then(({ VoiceOverlay }) => ({ default: VoiceOverlay })))
 
-const installDismissedKey = 'mandi-pulse.install-dismissed'
 const pickerRetryKey = 'mandiPulsePickerRetry'
 
 let hindiMessages: Promise<Messages> | undefined
@@ -75,12 +75,14 @@ function LocalizedApp() {
   const voiceDestination = useRef<string | null>(null)
   const voiceTrigger = useRef<HTMLElement | null>(null)
   const isHealth = route === '#/health'
+  const isAbout = route === '#/about'
+  const isPublic = isHealth || isAbout
   const isSettings = route === '#/settings' || route === '#/lang'
   const isOnboarding = route === '#/onboarding'
   const detail = /^#\/mandi\/([a-z0-9_-]+)(\?from=map)?$/.exec(route)
   const detailId = detail?.[1]
   const view = route === '#/map' || detail?.[2] ? 'map' : route === '#/alerts' ? 'alerts' : 'today'
-  const screen = isHealth ? 'health' : isSettings ? 'settings' : isOnboarding ? 'onboarding' : view
+  const screen = isAbout ? 'about' : isHealth ? 'health' : isSettings ? 'settings' : isOnboarding ? 'onboarding' : view
   const useCatalogueDefault = landing && !areaDraft && !isOnboarding
   const requested = areaDraft ?? (isOnboarding ? { cropId: null, districtId: null } : landing ? legacyDefaultSelection : settings)
   const switchingArea = areaDraft !== null
@@ -135,7 +137,7 @@ function LocalizedApp() {
   }, [])
 
   const showBundle = useEffectEvent((selection: Selection, loadedKey: string, result: Awaited<ReturnType<typeof loadBundle>>) => {
-    if (loadedKey !== key || isHealth) return
+    if (loadedKey !== key || isPublic) return
     if (switchingArea && selection.districtId) {
       if (!supportedSelection(result.release.catalogue, selection)) {
         setData({ key, status: 'error', invalid: true })
@@ -162,7 +164,7 @@ function LocalizedApp() {
   })
 
   useEffect(() => {
-    if (isHealth) return
+    if (isPublic) return
     let active = true
     const selection = requestedCrop && requestedDistrict
       ? { cropId: requestedCrop, districtId: requestedDistrict } : { cropId: null, districtId: null }
@@ -182,7 +184,7 @@ function LocalizedApp() {
       },
     )
     return () => { active = false }
-  }, [requestedCrop, requestedDistrict, useCatalogueDefault, key, isHealth, offline, retry])
+  }, [requestedCrop, requestedDistrict, useCatalogueDefault, key, isPublic, offline, retry])
 
   useEffect(() => {
     const theme = matchMedia('(prefers-color-scheme: dark)')
@@ -368,8 +370,8 @@ function LocalizedApp() {
       <main id="content" tabIndex={-1} className="page">
         <div aria-live="polite" className="banners">
           {offline && <p className="notice"><WifiOff size={18} aria-hidden="true" />{t.offline}</p>}
-          {(storageError || (!isHealth && selectedData?.status === 'ready' && selectedData.cacheUnavailable)) && <p className="notice"><CircleAlert size={18} aria-hidden="true" />{storageError ? t.storage : t.offlineStorage}</p>}
-          {!isHealth && selectedData?.status === 'ready' && (selectedData.saved || attemptFailed) &&
+          {(storageError || (!isPublic && selectedData?.status === 'ready' && selectedData.cacheUnavailable)) && <p className="notice"><CircleAlert size={18} aria-hidden="true" />{storageError ? t.storage : t.offlineStorage}</p>}
+          {!isPublic && selectedData?.status === 'ready' && (selectedData.saved || attemptFailed) &&
             <div className="notice refresh-notice">
               <p>{selectedData.invalid ? t.invalidSaved : selectedData.saved ? t.savedQuotes : t.updateFailed}</p>
               {!offline && <button className="button" onClick={() => setRetry(retry + 1)}>{t.retry}</button>}
@@ -382,7 +384,10 @@ function LocalizedApp() {
           }}>{t.install}</button>
           <button className="icon-button" aria-label={t.dismissInstall} onClick={dismissInstall}><X size={19} aria-hidden="true" /></button>
         </aside>}
-        {isHealth ? <LazyPanel key="health" t={t} back={backToComparison}>
+        {isAbout ? <LazyPanel key="about" t={t} back={backToComparison}>
+          <About manifest={release?.manifest} {...{ offline, format, t }} language={settings.language} />
+        </LazyPanel>
+          : isHealth ? <LazyPanel key="health" t={t} back={backToComparison}>
           <Health currentDate={currentDate} offline={offline} language={settings.language} format={format} t={t} onCatalogue={setHealthCatalogue} />
         </LazyPanel>
           : isSettings ? <LazyPanel key="settings" t={t} back={backToComparison}><SettingsScreen {...{ settings, update, t }} /></LazyPanel>

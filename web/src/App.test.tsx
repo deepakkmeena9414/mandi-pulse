@@ -9,7 +9,7 @@ import { release } from '../fixtures/nov-29'
 import { App } from './App'
 import { en } from './i18n/en'
 import { hi } from './i18n/hi'
-import { loadBundle, loadCatalogue, loadHealth } from './lib/published'
+import { loadAboutManifest, loadBundle, loadCatalogue, loadHealth } from './lib/published'
 import { compareTrips } from './lib/trip'
 import { formatters } from './lib/format'
 import { fill } from './i18n/fill'
@@ -18,6 +18,7 @@ import type { Settings } from './lib/settings'
 
 vi.mock('./lib/published', async (importOriginal) => ({
   ...await importOriginal<typeof import('./lib/published')>(),
+  loadAboutManifest: vi.fn(),
   loadBundle: vi.fn(),
   loadCatalogue: vi.fn(),
   loadHealth: vi.fn(),
@@ -94,6 +95,7 @@ beforeEach(async () => {
     configurable: true,
     value(this: HTMLDialogElement) { this.open = true },
   })
+  vi.mocked(loadAboutManifest).mockResolvedValue(release.manifest)
   vi.mocked(loadBundle).mockResolvedValue({ release, saved: false })
   vi.mocked(loadHealth).mockRejectedValue(new Error('No report in this fixture'))
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -1002,8 +1004,10 @@ describe('review fix pass', () => {
     await openApp(hoshiarpur)
     const button = find<HTMLButtonElement>('.data-note button')
     const time = formatters('en').shortTimestamp(release.manifest.fetchedAt)
-    expect(button.textContent).toContain(time)
-    expect(button.textContent).toContain(en.sourceShort)
+    const source = find<HTMLAnchorElement>('.data-note a')
+    expect(source.getAttribute('href')).toBe('#/about')
+    expect(source.textContent).toContain(time)
+    expect(source.textContent).toContain(en.sourceShort)
     expect(button.textContent).toContain(en.howCalculated)
     expect(button.textContent).not.toContain(en.unitExplained)
     button.focus()
@@ -1288,5 +1292,54 @@ describe('Vivid Bharat screens', () => {
     await openApp({ ...hoshiarpur, lot: freshLot })
     expect(find('.gain-figure').textContent).toBe(find('.answer-gain .sr-only').textContent)
     expect(frame).not.toHaveBeenCalled()
+  })
+})
+
+describe('About and data', () => {
+  it.each([[en, 'light', true], [hi, 'dark', false]] as const)(
+    'opens directly before onboarding with localized links, focus and release metadata', async (t, theme, online) => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+      if (t === hi) saveSettings({ ...loadSettings(), language: 'hi', theme })
+      expect(loadSettings().districtId).toBeNull()
+      history.replaceState(null, '', '#/about')
+      await import('./components/About')
+      await act(async () => root.render(<StrictMode><App /></StrictMode>))
+
+      expect(document.documentElement.dataset.theme).toBe(theme)
+      expect(document.activeElement).toBe(find('h1', t.about))
+      expect(loadAboutManifest).toHaveBeenCalledWith(!online)
+      expect(loadBundle).not.toHaveBeenCalled()
+      const screen = find('.about')
+      expect(screen.textContent).toContain(t.voicePrivacy)
+      expect(screen.textContent).toContain(release.manifest.releaseId)
+      expect(screen.querySelector(`time[datetime="${release.manifest.fetchedAt}"]`)).toBeTruthy()
+      const links = screen.querySelectorAll<HTMLAnchorElement>('a[href^="https://"]')
+      expect(links).toHaveLength(6)
+      for (const link of links) {
+        expect(link.target).toBe('_blank')
+        expect(link.rel).toBe('noopener noreferrer')
+      }
+      expect([...screen.querySelectorAll('a[href*="font-licenses/"]')]).toHaveLength(2)
+      expect(screen.querySelector('button')?.disabled).toBe(!online)
+    },
+  )
+
+  it('leaves storage alone when the clear-data confirmation is cancelled', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    localStorage.setItem('mandi-pulse.install-dismissed', '1')
+    history.replaceState(null, '', '#/about')
+    await import('./components/About')
+    await act(async () => root.render(<App />))
+    click(find<HTMLButtonElement>('.about button'))
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(localStorage.getItem('mandi-pulse.install-dismissed')).toBe('1')
+    expect(location.hash).toBe('#/about')
+  })
+
+  it.each(['#/health', '#/settings'])('links to About from %s', async (route) => {
+    history.replaceState(null, '', route)
+    await Promise.all([import('./components/Health'), import('./components/SettingsScreen')])
+    await act(async () => root.render(<App />))
+    expect(find('a[href="#/about"]', en.about)).toBeTruthy()
   })
 })

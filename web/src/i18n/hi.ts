@@ -114,6 +114,7 @@ export const hi: Messages = {
   unverifiedCosts: "लागत की पुष्टि बाकी है।",
   overrideFee: "किसान का दर्ज किया शुल्क",
   exampleFee: "शुल्क: उदाहरण, सभी मंडियों में समान",
+  about: "ऐप और डेटा की जानकारी",
   health: "डेटा की स्थिति",
   healthIntro: "देखें भाव कब लिए गए और नया अपडेट पूरा हुआ या नहीं।",
   healthError: "डेटा की स्थिति लोड नहीं हुई",

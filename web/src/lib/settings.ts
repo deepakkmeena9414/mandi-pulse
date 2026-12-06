@@ -32,7 +32,8 @@ export interface Settings {
   lot: SavedLot | null
 }
 
-const key = 'mandi-pulse.settings.v1'
+export const settingsKey = 'mandi-pulse.settings.v1'
+export const installDismissedKey = 'mandi-pulse.install-dismissed'
 const initial: Settings = {
   language: 'en', theme: 'system', textScale: 100, alertWhenPays: true, cropId: null, districtId: null, lot: null,
   trip: {
@@ -51,7 +52,7 @@ function numberInRange(value: unknown, min: number, max = Infinity) {
 
 export function loadSettings(): Settings {
   try {
-    const raw: unknown = JSON.parse(window.localStorage.getItem(key) ?? 'null')
+    const raw: unknown = JSON.parse(window.localStorage.getItem(settingsKey) ?? 'null')
     if (!isObject(raw)) return initial
     const lot = isObject(raw.lot) ? raw.lot : {}
     const trip = isObject(raw.trip) ? raw.trip : {}
@@ -93,7 +94,7 @@ export function loadSettings(): Settings {
 
 export function saveSettings(settings: Settings) {
   try {
-    window.localStorage.setItem(key, JSON.stringify(settings))
+    window.localStorage.setItem(settingsKey, JSON.stringify(settings))
     return true
   } catch {
     return false
