@@ -351,10 +351,10 @@ class Coordinator:
             < reporting_markets(baseline.read_records(), baseline.source) * 3
         )
 
-    def admit_archived(self, day: date, *, v2_only: bool = False) -> bool:
-        accepted = False
+    def admit_archived(self, day: date, *, require_source_aware: bool = False) -> bool:
+        qualifying_receipt = False
         for receipt in sorted(self.receipts(day), key=lambda item: item.version_order):
-            if receipt.is_seed or (v2_only and receipt.schema_version != 2):
+            if receipt.is_seed:
                 continue
             if receipt.source == "daily":
                 if receipt.schema_version == 2 and ist_day(receipt.fetched_at) != day:
@@ -364,8 +364,9 @@ class Coordinator:
                    and self.collapse(receipt, receipt.read_records()))):
                 continue
             self.admit(receipt)
-            accepted = True
-        return accepted
+            if receipt.schema_version == 2 or not require_source_aware:
+                qualifying_receipt = True
+        return qualifying_receipt
 
     def attempt(self, source: SourceId, day: date, *, deadline: float, force: bool = False,
                 purpose: str = "due", transport_failure: str | None = None) -> dict:
@@ -524,8 +525,10 @@ class Coordinator:
 
     def slot_health(self, history: dict) -> dict:
         today = self.due["daily", self.day]
-        early_empty = (self.slot.time() == self.schedule.times[0] and self.slot.date() == self.day
+        missed_slot_date = self.slot.date() != self.day
+        early_empty = (not missed_slot_date and self.slot.time() == self.schedule.times[0]
                        and today["status"] == "empty")
+
         def satisfied(attempt: dict) -> bool:
             if attempt["status"] in GOOD:
                 return True
@@ -537,7 +540,7 @@ class Coordinator:
             return self.day - day in (2 * DAY, 3 * DAY) and attempt["status"] == "empty"
 
         attempts = [*self.due.values(), *self.archive_repairs]
-        complete = all(satisfied(attempt) for attempt in attempts)
+        complete = not missed_slot_date and all(satisfied(attempt) for attempt in attempts)
         finished = self.budget.now()
         next_attempt = self.schedule.next(
             max(finished, self.slot), fallbacks=self.fallback_enabled and not complete,
@@ -551,6 +554,8 @@ class Coordinator:
                   "status": "satisfied" if complete else "incomplete",
                   "attempts": list(self.due.values()), "archiveRepairs": self.archive_repairs, "history": history,
                   "proxyCalls": dict(self.budget.calls)}
+        if missed_slot_date:
+            health["reason"] = "missed_slot_date"
         self.state["slots"][self.key] = health
         latest = self.state["latestSlot"]
         if latest is None or parse_timestamp(latest) <= self.slot:
@@ -919,7 +924,7 @@ def recover_slot(target: date, archive_path: Path, site: Path, prior: Path, *, j
         restore_inputs(storage, coordinator, site, cached_before=cached_before)
         storage.restore_archive(archive_path, site, target)
         seed_from_pilot(coordinator, site)
-        if not coordinator.admit_archived(target, v2_only=True):
+        if not coordinator.admit_archived(target, require_source_aware=True):
             raise ValueError("No admissible source-aware receipt for the recovery date")
         served_day = parse_iso_date(read_json(site / VERSION / "latest.json")["arrivalDate"])
         if target < max(served_day, coordinator.promoted or served_day) - (CROP_REPORT_WINDOW_DAYS - 1) * DAY:

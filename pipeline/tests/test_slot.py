@@ -10,10 +10,10 @@ from pipeline.__main__ import main, run
 from pipeline.archive import Archive
 from pipeline.codec import ROOT, parse_timestamp, read_json, timestamp
 from pipeline.collect import SOURCES, Capture, CaptureError, Probe
-from pipeline.coverage import Registry
+from pipeline.coverage import Coverage, Registry
 from pipeline.slot import (
     DAY, JOB_CALLS, Coordinator, FetchBudget, Journal, Schedule, SlotPages, prepare_slot, publish_pilot,
-    replay, route,
+    recover_slot, replay, route,
 )
 
 D = date(2026, 12, 11)
@@ -198,6 +198,38 @@ class SlotTests(unittest.TestCase):
         self.assertEqual([q["variety"] for q in self.public("quotes/pb/wheat.json")["quotes"]],
                          ["Variety 0", "Variety 1", "Variety 2"])
 
+    def test_historical_withdrawal_removes_only_corrected_crop_reports(self):
+        self.seed()
+        target = D - DAY
+        rows = rows_for("historical", target, 4)
+        rows[0].update(District="Sangrur", Market="Ahmedgarh APMC")
+        rows[1].update(District="Patiala", Market="Ghanaur APMC")
+        rows[2].update(District="Sangrur", Market="Moonak")
+        self.set_rows("historical", target, rows)
+        daily = rows_for("daily", D, 2)
+        daily[0].update(district="Patiala", market="Ghanaur APMC")
+        self.set_rows("daily", D, daily)
+        first = self.coordinator()
+        self.publish_slot(first)
+        ahmedgarh = ("Punjab", "Sangrur", "Ahmedgarh APMC")
+        ghanaur = ("Punjab", "Patiala", "Ghanaur APMC")
+        before = {tuple(m["sourceTuple"]): m["cropIds"] for m in self.public("markets/pb.json")["markets"]}
+        self.assertIn("wheat", before[ahmedgarh])
+        self.assertIn("wheat", before[ghanaur])
+
+        later = START + timedelta(hours=9)
+        self.set_rows("historical", target, rows[2:], token=2, updated=later)
+        self.feed.pop(("daily", D))
+        _, window = self.publish_slot(self.coordinator(clock=later, state=first.state))
+        self.assertFalse({rows[0]["Market"], rows[1]["Market"]} &
+                         {place[2] for _, place, _, _ in window.days[target].reports})
+        after = {tuple(m["sourceTuple"]): m["cropIds"] for m in self.public("markets/pb.json")["markets"]}
+        self.assertNotIn("wheat", after[ahmedgarh])
+        self.assertIn("wheat", after[ghanaur])
+        report = next(r for r in self.public("market-crop-reports.json")["reports"]
+                      if tuple(r["sourceTuple"]) == ghanaur and r["sourceCrop"] == "Wheat")
+        self.assertEqual((report["firstSeen"], report["lastSeen"]), (str(D), str(D)))
+
     def test_thinner_intraday_projection_retains_last_good_capture(self):
         self.seed()
         # A complete intraday revision with fewer accepted lots must still pass the legacy guard.
@@ -321,6 +353,43 @@ class SlotTests(unittest.TestCase):
             self.assertEqual(route(mode, default, "workflow_dispatch", "", "", str(D - DAY), True,
                                    self.schedule), "slot-recover")
 
+    def test_slot_recovery_replays_verified_legacy_daily_receipt(self):
+        self.seed()
+        target = D - DAY
+        fetched = parse_timestamp("2026-12-10T15:15:00+05:30")
+        rows = rows_for("daily", target, 2)
+        rows[1].update(district="Patiala", market="Ghanaur APMC")
+        daily = self.archive.store(Capture(target, fetched, fetched, rows, 1), Coverage(ROOT))
+        self.assertEqual(daily.schema_version, 1)
+
+        with (patch("pipeline.slot.ControlReleases", return_value=self.releases),
+              patch("pipeline.slot.Releases", return_value=self.releases),
+              patch.object(self.releases, "restore_archive", create=True),
+              patch.object(self.releases, "save", create=True) as save):
+            with self.assertRaisesRegex(ValueError, "No admissible source-aware receipt"):
+                recover_slot(target, self.archive.path, self.site, self.site, job="47-1",
+                             bundle_saved=lambda: None, now=START)
+            save.assert_not_called()
+            self.assertEqual(self.journal().state["inventory"], {})
+
+            final = self.archive.store_source(Capture(target, START, START, rows_for("historical", target, 2), 1,
+                                                      probe=Probe("historical", target, 2, timestamp(START),
+                                                                  None, 1, target)))
+            self.assertTrue(recover_slot(target, self.archive.path, self.site, self.site, job="47-2",
+                                         bundle_saved=lambda: None, now=START))
+            save.assert_called_once()
+
+        journal = self.journal()
+        self.assertCountEqual(journal.state["inventory"][str(target)], [daily.receipt_sha256, final.receipt_sha256])
+        coordinator = self.coordinator(state=journal.state)
+        merged, _ = replay(coordinator, Registry(ROOT / "config/registry"), journal.checkpoint())
+        lot = next(lot for lot in merged.lots.values() if lot.daily_only)
+        self.assertEqual((lot.winner.receipt, lot.fetched_at), (daily.receipt_sha256, timestamp(fetched)))
+        market = next(m for m in self.public("markets/pb.json")["markets"]
+                      if m["sourceTuple"] == ["Punjab", "Patiala", "Ghanaur APMC"])
+        self.assertIn("wheat", market["cropIds"])
+        self.assertEqual(self.events, [])
+
     def test_incomplete_slot_retry_includes_enabled_fallback(self):
         afternoon = parse_timestamp("2026-12-11T15:15:05+05:30")
         coordinator = self.coordinator(clock=afternoon, marker="2026-12-11T15:15:00+05:30",
@@ -393,6 +462,24 @@ class SlotTests(unittest.TestCase):
         ])
         self.assertNotIn(("probe", "daily", D), self.events)
         self.assertEqual(coordinator.slot_health(coordinator.warm_history(fetch=False))["slot"], MARKER)
+
+    def test_queued_evening_slot_stays_incomplete_after_midnight(self):
+        self.seed()
+        marker = "2026-12-11T21:15:00+05:30"
+        after_midnight = parse_timestamp("2026-12-12T00:05:00+05:30")
+        coordinator = self.coordinator(clock=after_midnight, marker=marker)
+        self.set_feed("historical", D, updated=after_midnight)
+        self.set_feed("daily", D + DAY, updated=after_midnight)
+        self.publish_slot(coordinator)
+
+        self.assertEqual([receipt.source for receipt in self.archive.complete_receipts(D)], ["historical"])
+        self.assertEqual([receipt.source for receipt in self.archive.complete_receipts(D + DAY)], ["daily"])
+        self.assertNotIn(("probe", "daily", D), self.events)
+        health = read_json(self.site / "data/v1/health.json")
+        self.assertEqual((health["targetDate"], health["status"]), (str(D + DAY), "ok"))
+        self.assertEqual(health["sourceAttempts"]["historical"][str(D)]["status"], "ok")
+        self.assertEqual((health["slotHealth"]["slot"], health["slotHealth"]["status"]), (marker, "incomplete"))
+        self.assertEqual(health["slotHealth"]["reason"], "missed_slot_date")
 
     def test_in_flight_midnight_daily_is_discarded_and_restarted(self):
         before = parse_timestamp("2026-12-11T23:59:58+05:30")

@@ -284,6 +284,7 @@ def capture_result(github: GitHub, event_run: dict) -> None:
         failure = listed.get(failure_id)
         if failure is None:
             failure = _capture_attempt(github, *failure_id)
+            listed[failure_id] = failure
         return (failure["conclusion"] in FAILED
                 and parse_timestamp(failure["updated_at"]) < parse_timestamp(run["updated_at"]))
 
@@ -353,8 +354,8 @@ def capture_result(github: GitHub, event_run: dict) -> None:
 
         scope = outcome[1] if outcome is not None and outcome[0] == "failure" else None
         if scope is not None and scope in recoveries and newer_than_failure(recoveries[scope], (run_id, attempt)):
-            reconcile_recovery(recoveries[scope], scope, known_failure=run)
-            return
+            reconcile_recovery(recoveries.pop(scope), scope, known_failure=run)
+            break
 
         def can_replace(issue: dict) -> bool:
             incident = issue_failure(issue)
@@ -373,7 +374,9 @@ def capture_result(github: GitHub, event_run: dict) -> None:
             f"- Failing step(s): {detail}\n\n"
             "Open the run to inspect the failed step, resolve the cause, and dispatch a new capture.\n"
         ), can_change=can_replace)
-        return
+        # A rerun can replace the open issue's failed attempt in the run listing.
+        # Check its recovery even when this listed failure cannot replace the issue.
+        break
     for scope, run in recoveries.items():
         reconcile_recovery(run, scope)
 

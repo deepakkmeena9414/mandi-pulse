@@ -356,6 +356,17 @@ def publish(archive: PublicationInputs, site: Path, config: Coverage, attempted_
     day = max(archived_day, prior_day)
     observations, older_dates = load_observations(site, prior_manifest, day, CROP_REPORT_WINDOW_DAYS, config)
     reports = _load_crop_reports(site, prior_manifest, day)
+    if final_dates:
+        replaced_dates = {capture_day for capture_day in final_dates.intersection(receipts)
+                          if (day - capture_day).days < CROP_REPORT_WINDOW_DAYS}
+        # Preserve the uncorrected dates proven by the prior spans. The replay below adds
+        # reports from the replacement finals and any other dates with available receipts.
+        for key, (first, last) in list(reports.spans.items()):
+            remaining = {first, last} - replaced_dates
+            if remaining:
+                reports.spans[key] = min(remaining), max(remaining)
+            else:
+                del reports.spans[key]
     active_day_quality = {}
     active = {}
     retained_days = set()

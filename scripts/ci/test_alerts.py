@@ -313,6 +313,40 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(len(self.writes()), 1)
         self.assertIn("/runs/12/attempts/1", self.writes()[0][2]["body"])
 
+    def test_successful_slot_rerun_closes_incident_despite_older_unrelated_failure(self):
+        scope = "slot 2026-12-02T21:15:00+05:30"
+        earlier_scope = "slot 2026-12-02T15:15:00+05:30"
+        failure = self.run_record(12, "failure")
+        rerun = self.run_record(12, "success", attempt=2, updated="2026-12-02T12:30:00Z")
+        older = self.run_record(11, "failure")
+        active = self.capture_issue(12)
+        active["body"] += f"\n<!-- capture-scope: {scope} -->"
+
+        def reply(request, **kwargs):
+            path = urlsplit(request.full_url).path
+            if path.endswith("/capture.yml/runs"):
+                return response({"workflow_runs": [rerun, older]})
+            if path.endswith("/12/attempts/2/jobs"):
+                return response(self.outcome_jobs("success", scope))
+            if path.endswith("/11/attempts/1/jobs"):
+                return response(self.outcome_jobs("failure", earlier_scope))
+            if path.endswith("/12/attempts/1"):
+                return response(failure)
+            if path.endswith("/issues") and request.method == "GET":
+                return response([active])
+            if path.endswith("/issues/7/comments"):
+                return response([] if request.method == "GET" else {})
+            if path.endswith("/issues/7") and request.method == "PATCH":
+                return response({})
+            self.fail(f"Unexpected request: {request.method} {path}")
+
+        self.http.side_effect = reply
+        alerts.capture_result(self.github, rerun)
+        writes = self.writes()
+        self.assertEqual([method for method, _, _ in writes], ["POST", "PATCH"])
+        self.assertIn("/runs/12/attempts/2", writes[0][2]["body"])
+        self.assertEqual(writes[1][2]["state"], "closed")
+
     def test_only_matching_verified_live_slot_success_closes_incident(self):
         scope = "slot 2026-12-02T15:15:00+05:30"
         success = self.run_record(14, "success")
