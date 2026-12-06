@@ -15,6 +15,7 @@ from pipeline.codec import ROOT, digest, encode, read_json
 from pipeline.coverage import Registry
 from pipeline.geography import district_neighbours
 from scripts.geo import build_names, enrichment, geocode
+from scripts.geo.build_places import ROSTER_FILES, load_registry, state_aliases
 from scripts.geo.import_geography import (
     Importer, MarketName, PilotEvidence, completed_queries, handoff_digest,
 )
@@ -400,7 +401,7 @@ class ImportTests(OfflineCase):
 
     def test_pilot_accuracy_preserves_reviewed_point_and_reports_outlier(self):
         source = (STATE, "Indore", "Indore APMC")
-        self.importer.registry = Registry(ROOT / "config/registry")
+        self.importer.registry = self.mp40_registry()
         self.inventory["districts"][0]["sourceTuple"] = source[:2]
         self.inventory["markets"][0]["sourceTuple"] = source
         self.cache(district={**DISTRICT_ROW, "en": "Indore district", "point": "Point(75.868 22.72)"})
@@ -421,7 +422,7 @@ class ImportTests(OfflineCase):
     def test_frozen_national_district_capture_replays_without_work_cache(self):
         self.importer.frozen = ROOT / "data/geo/wikidata"
         self.importer.inventory = read_json(INVENTORY)
-        self.importer.registry = Registry(ROOT / "config/registry")
+        self.importer.registry = self.mp40_registry()
         result = self.importer.run()
         self.assertIsNotNone(result["wikidataDistrictCapture"])
         self.assertGreater(result["wikidataDistrictCounts"]["Tamil Nadu"]["candidate"], 0)
@@ -434,9 +435,21 @@ class ImportTests(OfflineCase):
         self.assertTrue(all(market["anchor"] is None and market["districtFallback"] is None
                             for market in result["markets"] if "dependsOnDistrictCandidate" in market))
 
+    def mp40_registry(self):
+        # Replay the roster-only revision audited by MP-40. MP-41 changes the matching inputs.
+        staging = self.scratch / "mp40-registry"
+        staging.mkdir()
+        source = ROOT / "config/registry"
+        (staging / "census").mkdir()
+        shutil.copyfile(source / "census/owner-review.csv", staging / "census/owner-review.csv")
+        roster = {name: read_json(source / f"{name}.json") for name in ROSTER_FILES}
+        registry = load_registry(staging, roster, [], [], state_aliases(ROOT))
+        self.assertEqual(registry.revision, "b3f25b1d7f887fc8547b06b088fbf4c6072f858b038e9aada0bf1872b92cba47")
+        return registry
+
     def test_frozen_pin_ignores_unrelated_registry_changes(self):
-        registry_dir = self.scratch / "national-registry"
-        shutil.copytree(ROOT / "config/registry", registry_dir)
+        self.mp40_registry()
+        registry_dir = self.scratch / "mp40-registry"
         self.importer.frozen = ROOT / "data/geo/wikidata"
         self.importer.inventory = read_json(INVENTORY)
         self.importer.registry = Registry(registry_dir)

@@ -129,7 +129,7 @@ class ReviewedRoster(unittest.TestCase):
             if s["id"] not in {"mp", "pb", "up"}:
                 self.assertIsNone(s["fee"]["feePct"])
         labels = {(r["feed"], r["state"], r["state_id"]) for r in self.scopes}
-        bindings = read_json(census.REGISTRY / "aliases.json")
+        bindings = [row for row in read_json(census.REGISTRY / "aliases.json") if row.get("kind") == "state"]
         self.assertCountEqual([(a["feed"], a["sourceTuple"][0], a["entityId"]) for a in bindings], labels)
         for alias in bindings:
             feed, label = alias["feed"], alias["sourceTuple"][0]
