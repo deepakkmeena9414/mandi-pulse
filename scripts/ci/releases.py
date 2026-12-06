@@ -1,6 +1,7 @@
 """Move archived captures and Pages bundles between ephemeral Actions runners."""
 
 import argparse
+import fcntl
 import os
 import re
 import shutil
@@ -16,7 +17,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
-from pipeline.archive import Archive, Receipt, write_json
+from pipeline.archive import Archive, Receipt, read_raw, write_json
 from pipeline.codec import IST, ROOT, decode, digest, parse_iso_date, read_json, utc_now
 from pipeline.collect import CaptureError
 from pipeline.coverage import Coverage
@@ -38,6 +39,18 @@ def gh(*args: str) -> bytes:
 def pages(endpoint: str) -> list[dict]:
     return [item for page in decode(gh("api", "--paginate", "--slurp", f"{endpoint}?per_page=100"))
             for item in page]
+
+
+def verify_archive_day(directory: Path, paths: list[Path], receipts: list[Receipt]) -> None:
+    by_raw: dict[str, list[Receipt]] = {}
+    for receipt in receipts:
+        by_raw.setdefault(receipt.raw_path.name, []).append(receipt)
+    if by_raw.keys() - {path.name for path in paths}:
+        raise ValueError(f"Missing raw asset for archive day {directory.name}")
+    for path in paths:
+        records = read_raw(path)
+        for receipt in by_raw.get(path.name, []):
+            receipt.validate_records(records)
 
 
 class Releases:
@@ -67,8 +80,8 @@ class Releases:
         for path in files:
             asset = existing.get(path.name)
             if asset and asset["state"] == "uploaded":
-                if asset.get("digest") and asset["digest"] != "sha256:" + sha256(path.read_bytes()).hexdigest():
-                    raise ValueError(f"Existing release asset differs: {path.name}")
+                if asset.get("digest") != "sha256:" + sha256(path.read_bytes()).hexdigest():
+                    self.verify_existing(asset, path)
                 continue
             if asset:
                 gh("api", "--method", "DELETE", f"{self.endpoint}/assets/{asset['id']}")
@@ -76,6 +89,21 @@ class Releases:
         if missing:
             gh("release", "upload", tag, "--repo", self.repo, *missing)
             self.asset_lists.pop(tag, None)
+
+    def verify_existing(self, asset: dict, path: Path) -> None:
+        match = ARCHIVE_ASSET.fullmatch(path.name)
+        if not match:
+            if asset.get("digest"):
+                raise ValueError(f"Existing release asset differs: {path.name}")
+            return
+        with TemporaryDirectory(dir=path.parent) as directory:
+            existing = Path(directory) / (f"{match[2]}.json.gz" if match[2] else path.name)
+            self.download(asset, existing)
+            if match[2]:
+                # A runner can recompress the same canonical rows into different gzip bytes.
+                read_raw(existing)
+            elif existing.read_bytes() != path.read_bytes():
+                raise ValueError(f"Existing release asset differs: {path.name}")
 
     def download(self, asset: dict, destination: Path) -> None:
         content = gh("api", f"{self.endpoint}/assets/{asset['id']}", "-H", "Accept: application/octet-stream")
@@ -117,22 +145,43 @@ class Releases:
 
     def restore_archive(self, archive: Path, site: Path, target: date) -> None:
         archive.mkdir(parents=True, exist_ok=True)
-        last = parse_iso_date(read_json(site / VERSION / "latest.json")["arrivalDate"])
+        try:
+            last = parse_iso_date(read_json(site / VERSION / "latest.json")["arrivalDate"])
+        except FileNotFoundError:
+            last = target
         latest = max(last, target)
         days = {latest - timedelta(days=offset) for offset in range(30)} | {target}
-        transfers = []
-        for tag in sorted({f"data-archive-{day:%Y-%m}" for day in days}):
-            for name, asset in self.assets(tag).items():
-                match = ARCHIVE_ASSET.fullmatch(name)
-                if not match or asset["state"] != "uploaded" or parse_iso_date(match[1]) not in days:
-                    continue
-                day, raw_hash, receipt_hash = match.groups()
-                path = (archive / day / f"{raw_hash}.json.gz" if raw_hash else
-                        archive / day / "captures" / f"{receipt_hash}.json")
-                if not path.exists():
-                    transfers.append((asset, path))
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            list(pool.map(lambda transfer: self.download(*transfer), transfers))
+        with TemporaryDirectory(dir=archive.parent) as temporary, ThreadPoolExecutor(max_workers=6) as pool:
+            staging = Path(temporary)
+            raw_transfers, receipt_transfers = [], []
+            for tag in sorted({f"data-archive-{day:%Y-%m}" for day in days}):
+                for name, asset in self.assets(tag).items():
+                    match = ARCHIVE_ASSET.fullmatch(name)
+                    if not match or asset["state"] != "uploaded" or parse_iso_date(match[1]) not in days:
+                        continue
+                    day, raw_hash, receipt_hash = match.groups()
+                    if tag != f"data-archive-{day[:7]}":
+                        raise ValueError(f"Archive asset in wrong arrival month: {name}")
+                    relative = (Path(day) / f"{raw_hash}.json.gz" if raw_hash else
+                                Path(day) / "captures" / f"{receipt_hash}.json")
+                    if not (archive / relative).exists():
+                        transfers = raw_transfers if raw_hash else receipt_transfers
+                        transfers.append((asset, staging / relative))
+            list(pool.map(lambda transfer: self.download(*transfer), receipt_transfers))
+            receipts_by_day = {
+                day: [Receipt.read(archive / str(day), path)
+                      for root in (archive, staging) for path in (root / str(day) / "captures").glob("*.json")]
+                for day in sorted(days)
+            }
+            list(pool.map(lambda transfer: self.download(*transfer), raw_transfers))
+            for day, receipts in receipts_by_day.items():
+                raw_paths = [path for root in (archive, staging) for path in (root / str(day)).glob("*.json.gz")]
+                verify_archive_day(archive / str(day), raw_paths, receipts)
+            # Materialize only verified files, keeping receipt paths invisible until their rows exist.
+            for _, path in raw_transfers + receipt_transfers:
+                destination = archive / path.relative_to(staging)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                path.replace(destination)
 
     def prepare_deployment(self, site: Path, pages_url: str) -> None:
         active = validate(site)
@@ -224,15 +273,19 @@ class Releases:
                     continue
                 tag = f"data-archive-{parse_iso_date(day.name):%Y-%m}"
                 raw, receipts = by_month.setdefault(tag, ([], []))
-                for paths, prefix, files in ((day.glob("*.json.gz"), day.name, raw),
-                                             ((day / "captures").glob("*.json"), f"{day.name}-capture", receipts)):
-                    for path in sorted(paths):
+                raw_paths = sorted(day.glob("*.json.gz"))
+                receipt_paths = sorted((day / "captures").glob("*.json"))
+                verify_archive_day(day, raw_paths, [Receipt.read(day, path) for path in receipt_paths])
+                for paths, prefix, files in ((raw_paths, day.name, raw),
+                                             (receipt_paths, f"{day.name}-capture", receipts)):
+                    for path in paths:
                         destination = staging / f"{prefix}-{path.name}"
                         shutil.copyfile(path, destination)
                         files.append(destination)
             # Commit the raw assets before their receipts so readers can resolve every receipt.
-            for tag, batches in by_month.items():
-                for files in batches:
+            for batch in (0, 1):
+                for tag, batches in by_month.items():
+                    files = batches[batch]
                     if files:
                         self.upload(tag, files)
             self.upload(f"data-archive-{match[1]}", [bundle])
@@ -242,17 +295,19 @@ class Releases:
 
 
 def recover(archive: Path, site: Path, target: date) -> None:
-    directory = archive / target.isoformat()
-    receipts = (Receipt(directory, read_json(path)) for path in (directory / "captures").glob("*.json"))
-    receipt = max((item for item in receipts if item.metadata.get("captureKind") != "seed"),
-                  key=lambda item: (item.fetched_at, digest(item.metadata)), default=None)
-    if receipt is None:
+    if not archive.is_dir():
         raise ValueError(f"No archived live capture receipt for {target}")
-    if receipt.day != target:
-        raise ValueError("Archived capture receipt has the wrong date")
-    coverage = Coverage(ROOT)
-    receipt.screened(coverage)
-    publish(Archive(archive), site, coverage, receipt.fetched_at, receipt)
+    with (archive / ".run.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        stored = Archive(archive)
+        receipt = max((item for item in stored.complete_receipts(target)
+                       if item.schema_version == 1 and not item.is_seed),
+                      key=lambda item: (item.fetched_at, item.receipt_sha256), default=None)
+        if receipt is None:
+            raise ValueError(f"No archived live capture receipt for {target}")
+        coverage = Coverage(ROOT)
+        receipt.screened(coverage)
+        publish(stored, site, coverage, receipt.fetched_at, receipt)
 
 
 def validate(site: Path) -> str:

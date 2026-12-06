@@ -1,3 +1,4 @@
+import gzip
 import os
 import shutil
 import subprocess
@@ -15,9 +16,9 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from pipeline.__main__ import run
-from pipeline.archive import write_json
-from pipeline.codec import ROOT, encode, read_json
-from pipeline.collect import CaptureError
+from pipeline.archive import Archive, write_json
+from pipeline.codec import ROOT, digest, encode, parse_timestamp, read_json
+from pipeline.collect import Capture, CaptureError, Probe
 from scripts.ci.releases import VERSION, Releases, main, recover, unpack
 
 DAY = date(2026, 11, 29)
@@ -409,6 +410,92 @@ class ReleaseTests(unittest.TestCase):
                          ("failed", "aws_role_assumption_failed", str(DAY)))
         self.assertIn(str(later_target), health["missingDates"])
         self.assertEqual(health["missingDates"], previous["missingDates"])
+
+
+    def store_historical(self, archive, day, *, fetch_delay=0):
+        update = "2026-12-02T00:00:00Z"
+        fetched = parse_timestamp("2026-12-02T01:00:00Z") + timedelta(minutes=fetch_delay)
+        rows = [{"Arrival_Date": day.strftime("%d/%m/%Y"), "Commodity_Code": "0012"}]
+        probe = Probe("historical", day, 1, update, None, "2.0", day)
+        receipt = Archive(archive).store_source(Capture(day, fetched, parse_timestamp(update), rows, 2), probe)
+        return receipt, probe
+
+    def test_interrupted_raw_upload_recovers_before_bundle_and_keeps_pilot_pointer(self):
+        pilot = self.publish_bundle(600, fetched_at="2026-11-29T12:00:00Z")
+        runner = self.root / "600"
+        site, archive, prior = (runner / name for name in ("site", "archive", "prior"))
+        new_day = date(2026, 12, 1)
+        before = {path.relative_to(site): path.read_bytes() for path in site.rglob("*") if path.is_file()}
+        receipt, probe = self.store_historical(archive, new_day)
+        self.assertEqual(run(DAY, runner / "replay.json", archive, site), pilot)
+        self.assertEqual({path.relative_to(site): path.read_bytes() for path in site.rglob("*") if path.is_file()},
+                         before)
+        asset = f"{new_day}-capture-{receipt.receipt_sha256}.json"
+        self.fail_bundle = asset
+        with self.assertRaises(subprocess.CalledProcessError):
+            Releases().save(archive, site, prior, "bundle-2026-12-601-1.zip")
+        december = self.assets["data-archive-2026-12"]
+        raw_asset = f"{new_day}-{receipt.raw_path.name}"
+        self.assertEqual(list(december), [raw_asset])
+
+        # A retry without the original volume restores the orphan and verifies it before writing a receipt.
+        restored = self.root / "restored"
+        retry_archive = self.root / "retry-archive"
+        storage = Releases()
+        storage.get_bundle(restored, "")
+        before = (restored / VERSION / "latest.json").read_bytes()
+        self.assertEqual(read_json(restored / VERSION / "latest.json"), pilot)
+        with patch.object(storage, "download", wraps=storage.download) as download:
+            storage.restore_archive(retry_archive, restored, new_day)
+        transferred = [args[0]["name"] for args, _ in download.call_args_list]
+        self.assertIn("-capture-", transferred[0])  # The November receipt precedes both raw transfers.
+        self.assertEqual(Archive(retry_archive).complete_receipts(new_day), [])
+        self.assertIsNone(Archive(retry_archive).check_unchanged(probe, receipt.fetched_at))
+        raw = retry_archive / str(new_day) / receipt.raw_path.name
+        self.assertEqual(raw.read_bytes(), december[raw_asset][1])
+        # Gzip headers and compression level are independent of the canonical row hash.
+        raw.write_bytes(gzip.compress(gzip.decompress(raw.read_bytes()), compresslevel=1, mtime=42))
+        recovered, _ = self.store_historical(retry_archive, new_day, fetch_delay=1)
+        self.assertEqual(recovered.raw_path, raw)
+        self.fail_bundle = None
+        storage.save(retry_archive, restored, restored, "bundle-2026-12-602-1.zip")
+        self.assertEqual(list(december), [raw_asset, f"{new_day}-capture-{recovered.receipt_sha256}.json",
+                                          "bundle-2026-12-602-1.zip"])
+        self.assertEqual((restored / VERSION / "latest.json").read_bytes(), before)
+
+        # A post-receipt retry crossing a month boundary reuses the committed source version.
+        final_archive = self.root / "final-archive"
+        Releases().restore_archive(final_archive, restored, new_day)
+        self.assertEqual([r.source for r in Archive(final_archive).complete_receipts(DAY)], ["daily"])
+        reused, _ = self.store_historical(final_archive, new_day, fetch_delay=2)
+        self.assertEqual(reused.receipt_sha256, recovered.receipt_sha256)
+        self.assertEqual(reused.fetched_at, recovered.fetched_at)
+        self.assertEqual(encode(reused.read_records()), encode(receipt.read_records()))
+
+    def test_restore_rejects_corrupt_hash_count_and_format_without_installing_receipt(self):
+        day = date(2026, 12, 1)
+        receipt, _ = self.store_historical(self.root / "source", day)
+        release = "data-archive-2026-12"
+        raw_name = f"{day}-{receipt.raw_path.name}"
+        raw = receipt.raw_path.read_bytes()
+
+        def asset(name, asset_id, body):
+            return {"name": name, "id": asset_id, "state": "uploaded", "size": len(body),
+                    "digest": "sha256:" + sha256(body).hexdigest()}, body
+
+        scenarios = (
+            ("raw hash", receipt.metadata, gzip.compress(encode([{"Arrival_Date": "01/12/2026"}])), "checksum"),
+            ("count", {**receipt.metadata, "expectedTotal": 2, "receivedTotal": 2}, raw, "count"),
+            ("format", {**receipt.metadata, "schemaVersion": 3}, raw, "format"),
+        )
+        for label, metadata, blob, message in scenarios:
+            with self.subTest(label=label):
+                name = f"{day}-capture-{digest(metadata)}.json"
+                self.assets[release] = {raw_name: asset(raw_name, 1, blob), name: asset(name, 2, encode(metadata))}
+                archive = self.root / label
+                with self.assertRaisesRegex(ValueError, message):
+                    Releases().restore_archive(archive, self.root / "no-bundle", day)
+                self.assertEqual(list(archive.iterdir()), [])
 
 
 class DeployWorkflowTests(unittest.TestCase):
