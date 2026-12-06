@@ -2,7 +2,7 @@
 
 MP-37 adds a separate CloudFormation stack in `ap-south-1`. EventBridge Scheduler uses the `mandi-pulse-dispatcher` group and the `Asia/Kolkata` time zone with flexible delivery turned off. Capture runs at 06:15, 15:15 and 21:15 IST. The watchdog runs at 01:25, 04:25, 07:25, 10:25, 13:25, 16:25, 19:25 and 22:25 IST. GitHub cron continues as fallback. [ADR 0010](../../../docs/adr/0010-two-feed-capture-and-schedule.md#dispatcher-failure-and-cost-boundaries)
 
-The dispatcher uses GitHub REST API version `2026-03-10` for dispatches to `deepakkmeena9414/mandi-pulse` at `main`. A dispatch acknowledgment indicates acceptance. Check the Actions run for queueing, job completion and publication. If acceptance is uncertain after a POST, inspect Actions for a possible duplicate before running the workflow again. [GitHub workflow dispatch API](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
+The dispatcher uses GitHub REST API version `2026-03-10` for dispatches to `deepakkmeena9414/mandi-pulse` at `main`. The API acknowledges acceptance with HTTP 200 and a workflow run ID by default. The dispatcher also accepts HTTP 204 without a run ID. Check the Actions run for queueing, job completion and publication. If acceptance is uncertain after a POST, inspect Actions for a possible duplicate before running the workflow again. [GitHub workflow dispatch API](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
 
 ## Deploy and activate
 
@@ -25,7 +25,7 @@ Use AWS CLI v2, Python 3 and a signed-in operator with deployment and direct Lam
      --log-stream-names dispatch --since 30m
    ```
 
-   Confirm `success` for each invocation and confirm the corresponding **Capture mandi data** and **Watch published data freshness** runs exist on `main`. Match the run ID when available and check the eventual job outcomes. A `possible_duplicate` result needs a run lookup before repeating the test. Manual invocations use the current UTC instant unless a UTC slot is passed explicitly. When a slot marker is configured, pass the actual recent scheduled UTC instant as the third argument, formatted `YYYY-MM-DDTHH:MM:SSZ`. Test within ten minutes of an applicable slot.
+   Confirm `success` for each invocation and confirm the corresponding **Capture mandi data** and **Watch published data freshness** runs exist on `main`. Match the run ID when available and check the eventual job outcomes. If the invocation also reports `log_error: log_write_failed`, verify the run in Actions and resolve the logging failure before enabling schedules. Use the returned run ID to locate an accepted run. A `possible_duplicate` result needs a run lookup before repeating the test, including when logging fails. Manual invocations use the current UTC instant unless a UTC slot is passed explicitly. When a slot marker is configured, pass the actual recent scheduled UTC instant as the third argument, formatted `YYYY-MM-DDTHH:MM:SSZ`. Test within ten minutes of an applicable slot.
 4. After the MP-47 and MP-48 cutover gates and both manual tests pass, enable the schedules. This first checks the exact parameter name and type using `GetParameter` without decryption or value output. A failed check requests a disabled state for all schedules and exits unsuccessfully. If the AWS update or rollback cannot be confirmed, inspect CloudFormation and verify all four states in Scheduler before proceeding.
 
    ```sh
@@ -44,22 +44,28 @@ Use AWS CLI v2, Python 3 and a signed-in operator with deployment and direct Lam
 
 ## Workflow slot marker
 
-With both parameters empty, each POST has `ref=main` and requests run details. The `inputs` field is omitted. This works with today's workflow declarations. The opt-in for capture is `CaptureSlotInput=scheduled_slot_ist`. Before opting in, **MP-47** must add this input in `.github/workflows/capture.yml` under `workflow_dispatch.inputs` alongside the existing manual inputs. **MP-48** owns the same optional declaration for the watchdog before setting `WatchdogSlotInput=scheduled_slot_ist`.
+With both marker parameters empty, each POST sends only `{"ref":"main"}`. **MP-47** must add the optional string input `scheduled_slot_ist` under `workflow_dispatch.inputs` in `.github/workflows/capture.yml` alongside the existing manual inputs, and add a top-level `run-name` that includes `${{ inputs.scheduled_slot_ist }}`. **MP-48** must add both the same optional string input and a top-level `run-name` that includes it in `.github/workflows/freshness-watchdog.yml`.
 
 ```yaml
-scheduled_slot_ist:
-  description: Original dispatcher slot in IST with a +05:30 offset
-  required: false
-  type: string
+run-name: Capture mandi data ${{ inputs.scheduled_slot_ist }}
+on:
+  workflow_dispatch:
+    inputs:
+      scheduled_slot_ist:
+        description: Original dispatcher slot in IST with a +05:30 offset
+        required: false
+        type: string
 ```
+
+The watchdog uses the same pattern with `run-name: Watch published data freshness ${{ inputs.scheduled_slot_ist }}`. GitHub exposes the slot key in the run's display title while it is queued. The watchdog lists workflow runs and matches the slot key to distinguish an accepted, queued run from a slot that was never dispatched.
 
 The value is RFC 3339 at second precision, such as `2026-12-06T15:15:00+05:30`. An omitted value denotes normal fallback or manual resolution. MP-47 validates the intended slot and uses it for deduplication and missed-slot repair. Slot time describes trigger intent. Determine the daily arrival date using the execution day's IST clock. A marker sent before its workflow declaration reaches `main` produces terminal HTTP 422. [Slot and calendar contract](../../../docs/adr/0010-two-feed-capture-and-schedule.md#which-date-and-which-clock)
 
-After the declarations reach `main`, redeploy disabled with `--deploy --capture-slot-marker`, `--deploy --watchdog-slot-marker` or both flags, then repeat signed-in verification and enable. Each flag controls one target.
+Set `CaptureSlotInput=scheduled_slot_ist` or `WatchdogSlotInput=scheduled_slot_ist` only after the corresponding workflow has both the input and the `run-name` on `main`. Redeploy disabled with `--deploy --capture-slot-marker`, `--deploy --watchdog-slot-marker` or both flags, then repeat signed-in verification and enable.
 
 ## Delivery bounds and IAM
 
-Scheduler and Lambda asynchronous invocation both have an event age of 600 seconds and zero configured retries. The handler also enforces 600 seconds from the original slot, including queue time, and a five-second future clock tolerance. The Lambda timeout is 30 seconds. The handler allows two jittered retries for a pre-POST transport failure, a GitHub 5xx or throttling. A Retry-After/reset delay that exceeds the remaining budget ends the invocation so a later check can detect the gap. The function writes one sanitized record to the precreated `dispatch` stream. The fixed stream lets the role use an exact ARN. Lambda-managed dynamic streams are outside this role's permissions.
+Scheduler and Lambda asynchronous invocation both have an event age of 600 seconds and zero configured retries. The handler also enforces 600 seconds from the original slot, including queue time, and a five-second future clock tolerance. The Lambda timeout is 30 seconds. The deadline covers the connection, POST and full response read across attempts and reserves five seconds for logging and return. The handler allows two jittered retries for a pre-POST transport failure, a GitHub 5xx or throttling. It uses the primary reset time only when the primary quota is zero. Secondary throttling without a retry hint requires at least 60 seconds, which exceeds the invocation budget. The function attempts to write one sanitized record to the precreated `dispatch` stream. When a log write fails, an accepted or ambiguous dispatch still returns its outcome and any run ID with `log_error` set separately.
 
 | Role | Trust and allowed actions |
 |---|---|

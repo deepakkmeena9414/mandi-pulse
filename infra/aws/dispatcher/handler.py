@@ -5,8 +5,10 @@ import json
 import os
 import random
 import re
+import signal
 import time
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -28,8 +30,10 @@ SLOT_MAX_AGE = 600
 FUTURE_TOLERANCE = 5
 IO_TIMEOUT = 3
 LOG_RESERVE = 5
+RETURN_RESERVE = 1
 MAX_RETRIES = 2
 MAX_THROTTLE_DELAY = 60
+SECONDARY_THROTTLE_DELAY = 60
 MAX_RESPONSE_BYTES = 16_384
 HTTP_FAILURES = (OSError, http.client.HTTPException)
 AWS_FAILURES = HTTP_FAILURES + (KeyError,)
@@ -37,6 +41,10 @@ AWS_FAILURES = HTTP_FAILURES + (KeyError,)
 
 class DispatchError(Exception):
     """A fixed, safe error suitable for Lambda's Errors metric."""
+
+
+class DeadlineExceeded(Exception):
+    """The current I/O operation reached its wall-clock deadline."""
 
 
 class LambdaContext(Protocol):
@@ -52,6 +60,27 @@ class Outcome:
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def expire_deadline(_signum, _frame) -> None:
+    raise DeadlineExceeded
+
+
+@contextmanager
+def io_deadline(deadline: float):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise DeadlineExceeded
+
+    # The synchronous Linux Lambda handler runs on the main thread. Socket
+    # timeouts alone can restart across TLS, HTTP headers and buffered reads.
+    previous_handler = signal.signal(signal.SIGALRM, expire_deadline)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, remaining)
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous_handler)
 
 
 def read_json(response: http.client.HTTPResponse) -> dict:
@@ -153,13 +182,11 @@ def retry_after(value: str, now: datetime) -> float | None:
 
 
 def throttle_delay(response: http.client.HTTPResponse, now: datetime, after: float | None) -> float:
-    if after is not None and response.getheader("X-RateLimit-Remaining") != "0":
-        return after
-    reset = response.getheader("X-RateLimit-Reset", "")
-    if re.fullmatch(r"[0-9]{1,12}", reset):
-        reset_delay = max(0, int(reset) - now.timestamp())
-        return max(reset_delay, after if after is not None else 0)
-    return after if after is not None else MAX_THROTTLE_DELAY
+    if response.getheader("X-RateLimit-Remaining") == "0":
+        reset = response.getheader("X-RateLimit-Reset", "")
+        if re.fullmatch(r"[0-9]{1,12}", reset):
+            return max(0, int(reset) - now.timestamp(), after or 0)
+    return after if after is not None else SECONDARY_THROTTLE_DELAY
 
 
 def github_outcome(response: http.client.HTTPResponse) -> Outcome:
@@ -201,14 +228,13 @@ def github_outcome(response: http.client.HTTPResponse) -> Outcome:
 def dispatch_github(target: str, token: str, payload: dict, deadline: float) -> Outcome:
     path = f"/repos/{GITHUB_OWNER}/{GITHUB_REPOSITORY}/actions/workflows/{WORKFLOWS[target]}/dispatches"
     connection = http.client.HTTPSConnection(GITHUB_HOST, timeout=IO_TIMEOUT)
+    post_started = False
     try:
-        try:
+        with io_deadline(deadline):
             connection.connect()
-        except HTTP_FAILURES:
-            return Outcome("transport_error", retry_delay=0)
-        if time.monotonic() >= deadline:
-            return Outcome("delivery_deadline")
-        try:
+            if time.monotonic() >= deadline:
+                return Outcome("delivery_deadline")
+            post_started = True
             connection.request("POST", path, body=json.dumps(payload), headers={
                 "Accept": "application/vnd.github+json",
                 "Authorization": f"Bearer {token}",
@@ -217,10 +243,14 @@ def dispatch_github(target: str, token: str, payload: dict, deadline: float) -> 
                 "X-GitHub-Api-Version": GITHUB_API_VERSION,
             })
             response = connection.getresponse()
-        except HTTP_FAILURES:
-            # Once a POST may have been sent, its acceptance is unknown.
+            return github_outcome(response)
+    except (DeadlineExceeded, *HTTP_FAILURES) as error:
+        # Once a POST may have been sent, its acceptance is unknown.
+        if post_started:
             return Outcome("possible_duplicate")
-        return github_outcome(response)
+        if isinstance(error, DeadlineExceeded):
+            return Outcome("delivery_deadline")
+        return Outcome("transport_error", retry_delay=0)
     finally:
         connection.close()
 
@@ -243,11 +273,14 @@ def deliver(target: str, slot_ist: str, deadline: float) -> Outcome:
     if deadline - time.monotonic() <= IO_TIMEOUT:
         return Outcome("delivery_deadline")
     try:
-        token = read_token()
+        with io_deadline(deadline):
+            token = read_token()
+    except DeadlineExceeded:
+        return Outcome("delivery_deadline")
     except DispatchError as error:
         return Outcome(str(error))
 
-    payload = {"ref": GITHUB_REF, "return_run_details": True}
+    payload = {"ref": GITHUB_REF}
     if marker:
         payload["inputs"] = {marker: slot_ist}
 
@@ -267,6 +300,7 @@ def deliver(target: str, slot_ist: str, deadline: float) -> Outcome:
 
 def handler(event: object, context: LambdaContext) -> dict:
     started = time.monotonic()
+    invocation_deadline = started + context.get_remaining_time_in_millis() / 1000
     now = utc_now()
     values = event if isinstance(event, Mapping) else {}
     supplied_target = values.get("target")
@@ -281,15 +315,18 @@ def handler(event: object, context: LambdaContext) -> dict:
         if age >= SLOT_MAX_AGE or age < -FUTURE_TOLERANCE:
             outcome = Outcome("invalid_slot_age")
         else:
-            deadline = started + min(SLOT_MAX_AGE - age,
-                                     context.get_remaining_time_in_millis() / 1000 - LOG_RESERVE)
+            deadline = min(started + SLOT_MAX_AGE - age, invocation_deadline - LOG_RESERVE)
             outcome = deliver(target, slot_ist, deadline)
 
     record = {"slot_ist": slot_ist, "target": target, "http_class": outcome.http_class,
               "duration_ms": round((time.monotonic() - started) * 1000)}
     if outcome.run_id is not None:
         record["run_id"] = outcome.run_id
-    write_log(record)
+    try:
+        with io_deadline(invocation_deadline - RETURN_RESERVE):
+            write_log(record)
+    except (DispatchError, DeadlineExceeded):
+        record["log_error"] = "log_write_failed"
     if outcome.http_class not in ("success", "possible_duplicate"):
         raise DispatchError(outcome.http_class)
     return record

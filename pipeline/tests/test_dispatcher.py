@@ -4,6 +4,7 @@ import http.client
 import io
 import json
 import os
+import signal
 import socket
 import subprocess
 import tempfile
@@ -53,6 +54,7 @@ class Response:
 class DispatchTests(unittest.TestCase):
     def setUp(self):
         self.elapsed = 0
+        self.alarm_at = None
         self.delays = []
         self.records = []
         self.stdout = io.StringIO()
@@ -67,14 +69,17 @@ class DispatchTests(unittest.TestCase):
         self.enterContext(patch.object(dispatcher, "utc_now", side_effect=self.now))
         self.enterContext(patch.object(dispatcher.time, "monotonic", side_effect=lambda: self.elapsed))
         self.enterContext(patch.object(dispatcher.time, "sleep", side_effect=self.sleep))
+        self.enterContext(patch.object(signal, "setitimer", side_effect=self.set_timer))
         self.enterContext(patch.object(dispatcher.random, "uniform", return_value=0.25))
         self.ssm_result = (200, {"Parameter": {
             "Type": "SecureString", "Name": PARAMETER_NAME, "Value": FAKE_TOKEN,
         }})
+        self.log_result = (200, {})
+        self.log_duration = 0
         self.aws = self.enterContext(patch.object(dispatcher, "aws_json", side_effect=self.fake_aws))
         self.https = self.enterContext(patch.object(dispatcher.http.client, "HTTPSConnection"))
         self.github = self.https.return_value
-        self.github.getresponse.return_value = Response(204)
+        self.github.getresponse.return_value = Response(200, {"workflow_run_id": 123})
         self.context = SimpleNamespace(get_remaining_time_in_millis=lambda: 30_000 - int(self.elapsed * 1000))
 
     def check_redaction(self):
@@ -88,6 +93,17 @@ class DispatchTests(unittest.TestCase):
         self.delays.append(delay)
         self.elapsed += delay
 
+    def set_timer(self, which, seconds):
+        self.assertEqual(which, signal.ITIMER_REAL)
+        self.alarm_at = self.elapsed + seconds if seconds else None
+
+    def advance_io(self, seconds):
+        if self.alarm_at is not None and self.alarm_at <= self.elapsed + seconds:
+            self.elapsed = self.alarm_at
+            self.alarm_at = None
+            signal.getsignal(signal.SIGALRM)(signal.SIGALRM, None)
+        self.elapsed += seconds
+
     def fake_aws(self, service, operation, payload):
         if service == "ssm":
             self.assertEqual(operation, "AmazonSSM.GetParameter")
@@ -98,7 +114,8 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(payload["logStreamName"], "dispatch")
         self.assertEqual(len(payload["logEvents"]), 1)
         self.records.append(payload["logEvents"][0]["message"])
-        return 200, {}
+        self.advance_io(self.log_duration)
+        return self.log_result
 
     def invoke(self, expected, event=EVENT):
         if expected in ("success", "possible_duplicate"):
@@ -122,11 +139,12 @@ class DispatchTests(unittest.TestCase):
             "inputs": {"recover": "true", "scheduled_slot_ist": FAKE_TOKEN},
         })
         self.assertEqual(result["slot_ist"], SLOT_IST)
+        self.assertEqual(result["run_id"], 123)
         self.https.assert_called_once_with("api.github.com", timeout=3)
         (method, path), kwargs = self.github.request.call_args
         self.assertEqual(method, "POST")
         self.assertEqual(path, "/repos/deepakkmeena9414/mandi-pulse/actions/workflows/capture.yml/dispatches")
-        self.assertEqual(json.loads(kwargs["body"]), {"ref": "main", "return_run_details": True})
+        self.assertEqual(json.loads(kwargs["body"]), {"ref": "main"})
         self.assertEqual(kwargs["headers"]["X-GitHub-Api-Version"], "2026-03-10")
         self.assertEqual(kwargs["headers"]["Authorization"], f"Bearer {FAKE_TOKEN}")
 
@@ -142,14 +160,18 @@ class DispatchTests(unittest.TestCase):
         result = self.invoke("success", EVENT | {"target": "watchdog", "inputs": {"recover": "true"}})
         self.assertEqual(result["run_id"], 123)
         self.assertEqual(json.loads(self.github.request.call_args.kwargs["body"]), {
-            "ref": "main", "return_run_details": True, "inputs": {"scheduled_slot_ist": SLOT_IST},
+            "ref": "main", "inputs": {"scheduled_slot_ist": SLOT_IST},
         })
 
     def test_capture_marker_sends_only_ist_slot(self):
         os.environ["CAPTURE_SLOT_INPUT"] = "scheduled_slot_ist"
         self.invoke("success")
         body = json.loads(self.github.request.call_args.kwargs["body"])
-        self.assertEqual(body["inputs"], {"scheduled_slot_ist": SLOT_IST})
+        self.assertEqual(body, {"ref": "main", "inputs": {"scheduled_slot_ist": SLOT_IST}})
+
+    def test_204_succeeds_without_a_run_id(self):
+        self.github.getresponse.return_value = Response(204)
+        self.assertNotIn("run_id", self.invoke("success"))
 
     def test_missing_parameter(self):
         self.ssm_result = (400, {"__type": "ssm#ParameterNotFound", "message": FAKE_TOKEN})
@@ -188,12 +210,23 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(self.delays, [6.25])
         self.assertEqual(self.github.request.call_count, 2)
 
-    def test_429_waits_for_reset_when_retry_after_is_missing(self):
+    def test_429_waits_for_primary_reset_when_quota_is_zero(self):
         self.github.getresponse.side_effect = [Response(429, headers={
+            "X-RateLimit-Remaining": "0",
             "X-RateLimit-Reset": str(int(NOW.timestamp()) + 5),
         }), Response(204)]
         self.invoke("success")
         self.assertEqual(self.delays, [5.25])
+
+    def test_429_secondary_limit_ignores_primary_reset(self):
+        self.assert_terminal_http(Response(429, headers={
+            "X-RateLimit-Remaining": "19", "X-RateLimit-Reset": str(int(NOW.timestamp()) + 5),
+        }), "http_429_throttle_retry_window")
+
+    def test_429_unknown_primary_quota_does_not_use_reset(self):
+        self.assert_terminal_http(Response(429, headers={
+            "X-RateLimit-Reset": str(int(NOW.timestamp()) + 5),
+        }), "http_429_throttle_retry_window")
 
     def test_429_honours_retry_after_http_date_with_broken_body(self):
         self.github.getresponse.side_effect = [Response(429, headers={
@@ -206,8 +239,9 @@ class DispatchTests(unittest.TestCase):
         self.assert_terminal_http(Response(429, headers={"Retry-After": "120"}), "http_429_throttle_retry_window")
 
     def test_secondary_limit_without_hint_exceeds_runtime(self):
-        self.assert_terminal_http(Response(403, {"message": f"You hit a secondary rate limit. {FAKE_TOKEN}"}),
-                                  "http_403_throttle_retry_window")
+        self.assert_terminal_http(Response(403, {"message": f"You hit a secondary rate limit. {FAKE_TOKEN}"}, {
+            "X-RateLimit-Remaining": "19", "X-RateLimit-Reset": str(int(NOW.timestamp()) + 5),
+        }), "http_403_throttle_retry_window")
 
     def test_5xx_then_success(self):
         self.github.getresponse.side_effect = [Response(503, {"message": FAKE_TOKEN}), Response(204)]
@@ -241,6 +275,29 @@ class DispatchTests(unittest.TestCase):
         self.github.request.assert_called_once()
         self.assertEqual(self.delays, [])
 
+    def test_log_503_preserves_accepted_run_id(self):
+        self.log_result = (503, {"message": FAKE_TOKEN})
+        result = dispatcher.handler(EVENT, self.context)
+        self.assertEqual(result, json.loads(self.records[0]) | {"log_error": "log_write_failed"})
+        self.assertEqual((result["http_class"], result["run_id"]), ("success", 123))
+        self.github.request.assert_called_once()
+
+    def test_rejected_log_preserves_possible_duplicate(self):
+        self.github.getresponse.side_effect = http.client.RemoteDisconnected(FAKE_TOKEN)
+        self.log_result = (200, {"rejectedLogEventsInfo": {"tooOldLogEventEndIndex": 0}})
+        result = dispatcher.handler(EVENT, self.context)
+        self.assertEqual(result["http_class"], "possible_duplicate")
+        self.assertEqual(result["log_error"], "log_write_failed")
+        self.assertNotIn("run_id", result)
+        self.github.request.assert_called_once()
+
+    def test_log_timeout_still_returns_accepted_run_id(self):
+        self.log_duration = 31
+        result = dispatcher.handler(EVENT, self.context)
+        self.assertEqual((result["http_class"], result["run_id"]), ("success", 123))
+        self.assertEqual(result["log_error"], "log_write_failed")
+        self.assertLess(self.elapsed, 30)
+
     def test_422_is_invalid_workflow_configuration_and_is_never_retried(self):
         os.environ["CAPTURE_SLOT_INPUT"] = "scheduled_slot_ist"
         self.assert_terminal_http(Response(422, {"message": FAKE_TOKEN}), "invalid_workflow_configuration")
@@ -272,12 +329,42 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(self.delays, [])
 
     def test_slot_expires_during_connection_before_post(self):
-        def connect():
-            self.elapsed += 7
-
-        self.github.connect.side_effect = connect
+        self.github.connect.side_effect = lambda: self.advance_io(7)
         self.invoke("delivery_deadline", EVENT | {"scheduled_time": "2026-12-06T09:36:06Z"})
         self.github.request.assert_not_called()
+        self.assertEqual(self.elapsed, 6)
+
+    def test_slow_retry_cannot_use_the_logging_reserve(self):
+        responses = iter([Response(503), Response(503), Response(200, {"workflow_run_id": 123})])
+
+        def getresponse():
+            self.advance_io(2.5)
+            return next(responses)
+
+        self.github.connect.side_effect = lambda: self.advance_io(2.5)
+        self.github.request.side_effect = lambda *args, **kwargs: self.advance_io(2.5)
+        self.github.getresponse.side_effect = getresponse
+        self.log_duration = 2.5
+        result = self.invoke("possible_duplicate")
+        self.assertEqual(result["duration_ms"], 25_000)
+        self.assertEqual(self.elapsed, 27.5)
+        self.assertEqual(self.github.request.call_count, 3)
+        self.assertEqual(self.delays, [1.25, 2.25])
+
+    def test_whole_attempt_deadline_also_covers_response_body(self):
+        response = self.github.getresponse.return_value
+        read = response.read
+
+        def slow_read(count):
+            self.advance_io(2.5)
+            return read(count)
+
+        response.read = slow_read
+        self.github.connect.side_effect = lambda: self.advance_io(2.5)
+        self.github.request.side_effect = lambda *args, **kwargs: self.advance_io(2.5)
+        self.invoke("possible_duplicate", EVENT | {"scheduled_time": "2026-12-06T09:36:06Z"})
+        self.assertEqual(self.elapsed, 6)
+        self.github.request.assert_called_once()
 
     def test_invalid_time_cannot_reach_clients(self):
         self.invoke("invalid_event", EVENT | {"scheduled_time": "9999-12-31T23:59:59Z"})
@@ -451,7 +538,7 @@ case "$1 $2" in
     fi ;;
   'lambda invoke')
     [[ "$*" == *'--function-name mandi-pulse-dispatcher --cli-binary-format raw-in-base64-out'* ]]
-    printf '%s\n' '{"http_class":"success"}' > "${@: -1}" ;;
+    printf '%s\n' "$SMOKE_RESULT" > "${@: -1}" ;;
   'cloudformation deploy' | 'cloudformation wait' | 'cloudformation delete-stack') ;;
   *) exit 99 ;;
 esac
@@ -459,7 +546,7 @@ esac
 
 
 class DeployScriptTests(unittest.TestCase):
-    def run_operator_command(self, *options, parameter="present", fail_enable=False):
+    def run_operator_command(self, *options, parameter="present", fail_enable=False, smoke_result=None):
         with tempfile.TemporaryDirectory() as directory:
             location = Path(directory)
             aws = location / "aws"
@@ -470,6 +557,7 @@ class DeployScriptTests(unittest.TestCase):
                 "PATH": f"{location}{os.pathsep}{os.environ['PATH']}", "CALLS": str(calls),
                 "SECRETS_CASE": parameter, "SYNTHETIC_VALUE": FAKE_TOKEN,
                 "FAIL_ENABLE": "yes" if fail_enable else "no",
+                "SMOKE_RESULT": json.dumps(smoke_result or {"http_class": "success"}),
             }
             result = subprocess.run(["bash", str(DEPLOY), *options], env=env,
                                     capture_output=True, text=True, timeout=10)
@@ -514,6 +602,13 @@ class DeployScriptTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(commands), 1)
         self.assertIn('--payload {"target":"watchdog","scheduled_time":"2026-12-06T09:45:00Z"}', commands[0])
+
+    def test_signed_manual_test_displays_accepted_run_even_when_logging_fails(self):
+        invocation = {"http_class": "success", "run_id": 123, "log_error": "log_write_failed"}
+        result, commands = self.run_operator_command("--test", "capture", smoke_result=invocation)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout.splitlines()[-1]), invocation)
+        self.assertEqual(len(commands), 1)
 
     def test_delete_disables_first(self):
         result, commands = self.run_operator_command("--delete")
