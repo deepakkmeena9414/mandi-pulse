@@ -182,6 +182,20 @@ class ArchiveTests(unittest.TestCase):
             self.assertEqual(list(enumerated), [])
             self.assertEqual([call.args[0] for call in verify.call_args_list], [distinct.raw_path, newer.raw_path])
 
+    def test_complete_receipt_filter_reads_and_verifies_only_selected_blob(self):
+        daily = self.store(self.probe("daily"))
+        history = self.store()
+        daily.raw_path.unlink()
+        with patch("pipeline.archive.read_raw", wraps=read_raw) as verify:
+            selected = self.archive.iter_complete_receipts(DAY, receipt_ids={history.receipt_sha256})
+            self.assertEqual(list(selected), [(history, self.historical)])
+            verify.assert_called_once_with(history.raw_path)
+        with self.assertRaises(FileNotFoundError):
+            self.archive.complete_receipts(DAY)
+        history.raw_path.write_bytes(gzip.compress(encode(list(reversed(self.historical))), mtime=0))
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            list(self.archive.iter_complete_receipts(DAY, receipt_ids={history.receipt_sha256}))
+
     def test_same_raw_blob_uses_separate_source_screen_caches(self):
         raw = [row | historical for row, historical in zip(self.daily, self.historical)]
         daily = self.store(self.probe("daily"), rows=raw)

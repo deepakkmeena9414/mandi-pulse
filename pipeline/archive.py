@@ -6,7 +6,7 @@ import re
 import tempfile
 import zlib
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -276,9 +276,15 @@ class Archive:
         write_json(path, receipt.metadata)
         return receipt
 
-    def _read_day(self, day: date) -> list[Receipt]:
+    def _read_day(self, day: date, *, receipt_ids: Collection[str] | None = None) -> list[Receipt]:
         directory = self.path / day.isoformat()
-        return [Receipt.read(directory, path) for path in sorted((directory / "captures").glob("*.json"))]
+        paths = sorted((directory / "captures").glob("*.json"))
+        if receipt_ids is not None:
+            requested = set(receipt_ids)
+            paths = [path for path in paths if path.stem in requested]
+            if len(paths) != len(requested):
+                raise ValueError(f"Incomplete receipt restore for {day}")
+        return [Receipt.read(directory, path) for path in paths]
 
     def _latest_source_receipt(self, day: date, source: SourceId, *, seed: bool = False) -> Receipt | None:
         receipts = (receipt for receipt in self._read_day(day) if receipt.source == source and receipt.is_seed == seed)
@@ -288,9 +294,12 @@ class Archive:
         """Return verified receipts ordered by source, then version (newest first)."""
         return [receipt for receipt, _ in self.iter_complete_receipts(day)]
 
-    def iter_complete_receipts(self, day: date) -> Iterator[tuple[Receipt, list[dict]]]:
-        """Yield each verified receipt with its original rows in the same order."""
-        receipts = sorted(self._read_day(day), key=lambda receipt: receipt.version_order, reverse=True)
+    def iter_complete_receipts(
+        self, day: date, *, receipt_ids: Collection[str] | None = None,
+    ) -> Iterator[tuple[Receipt, list[dict]]]:
+        """Yield verified receipts with their rows, requiring every selected hash if supplied."""
+        receipts = sorted(self._read_day(day, receipt_ids=receipt_ids),
+                          key=lambda receipt: receipt.version_order, reverse=True)
         receipts.sort(key=lambda receipt: receipt.source)
         remaining = Counter(receipt.raw_path for receipt in receipts)
         shared_rows: dict[Path, list[dict]] = {}
