@@ -5,7 +5,7 @@ import csv
 import os
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from statistics import median, quantiles
@@ -34,6 +34,11 @@ BRACKET = re.compile(r"\(([^()\[\]{}]*)\)")
 MARKET_SUFFIX = re.compile(r"\s+Market$", re.IGNORECASE)
 APMC = re.compile(r"\bAPMC\b", re.IGNORECASE)
 STATUSES = ("located", "candidate", "in_review", "unresolved")
+
+
+def handoff_digest(handoff: dict) -> str:
+    """Pin the geography replay while retaining the full registry revision as provenance."""
+    return digest({key: value for key, value in handoff.items() if key != "registryRevision"})
 
 
 @dataclass(frozen=True)
@@ -656,12 +661,11 @@ class Importer:
             corrections[key] = DistrictContext(source, scope, result, item, wd_state, match)
         return corrections[key]
 
-    def market_contexts(self, districts, wikidata, transport):
+    def market_contexts(self, districts, corrections, wikidata, transport):
         by_id = defaultdict(list)
         for context in districts.values():
             if context.scope.district_id is not None:
                 by_id[context.scope.district_id].append(context)
-        corrections = {}
         for observation in self.inventory["markets"]:
             source = tuple(observation["sourceTuple"])
             name = market_name(source[-1])
@@ -729,8 +733,11 @@ class Importer:
         market_rows = []
         pending = defaultdict(lambda: defaultdict(list))
         name_counts = Counter()
-        for market in self.market_contexts(districts, wikidata, fallback_transport):
+        market_names = []
+        corrections = {}
+        for market in self.market_contexts(districts, corrections, wikidata, fallback_transport):
             name_counts.update(set(market.name.rules))
+            market_names.append((market.source, asdict(market.name)))
             if market.result is None or market.audit:
                 district = market.district
                 pending[district.wd_state][district.item, market.name.place].append(market)
@@ -789,8 +796,20 @@ class Importer:
                                                    market=True, place=place, anchor=context.result.location)
                     market_rows.append(self.market_row(market, result))
 
+        # Pilot precedence and missing settlement responses can hide changes in exact matching.
+        matching_digest = digest({
+            "districtMatches": [(context.source, context.item, context.wd_state, asdict(context.match))
+                                for context in (*districts.values(), *corrections.values())],
+            "marketNames": market_names,
+            "settlementPlan": [
+                (query, [[(market.source, market.result is None, market.audit is not None)
+                          for market in by_place[pair]] for pair in batch])
+                for query, _, batch, by_place in batches
+            ],
+        })
         output = report(district_rows, market_rows, self.registry, len(batches), district_entry)
         return {**output, "inventoryDigest": digest(self.inventory), "marketNameRules": dict(name_counts),
+                "matchingSha256": matching_digest,
                 "wikidataSettlementCounts": {key: settlement_counts[key] for key in STATUSES},
                 "wikidataSettlementByState": {state: dict(counts) for state, counts in sample_counts.items()},
                 "pilotAccuracy": accuracy_report(accuracy),

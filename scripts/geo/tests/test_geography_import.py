@@ -1,6 +1,7 @@
 """Offline fixtures for the MP-40 handoff and its public-service transport."""
 
 import io
+import shutil
 import tempfile
 import unittest
 from email.message import Message
@@ -15,7 +16,7 @@ from pipeline.coverage import Registry
 from pipeline.geography import district_neighbours
 from scripts.geo import build_names, enrichment, geocode
 from scripts.geo.import_geography import (
-    Importer, PilotEvidence, completed_queries,
+    Importer, MarketName, PilotEvidence, completed_queries, handoff_digest,
 )
 from scripts.geo.inventory import AUDIT_INPUTS, INVENTORY, build
 
@@ -428,10 +429,106 @@ class ImportTests(OfflineCase):
         encoded = encode(result)
         self.assertEqual(encoded, encode(self.importer.run()))
         evidence = read_json(ROOT / "data/geo/import-evidence-2026-12-06.json")
-        self.assertEqual(sha256(encoded).hexdigest(), evidence["offlineHandoffSha256"])
+        self.assertEqual(handoff_digest(result), evidence["offlineHandoffSha256"])
         self.assertEqual(result["settlementBatches"] + 1, evidence["requestPlan"]["totalRequests"])
         self.assertTrue(all(market["anchor"] is None and market["districtFallback"] is None
                             for market in result["markets"] if "dependsOnDistrictCandidate" in market))
+
+    def test_frozen_pin_ignores_unrelated_registry_changes(self):
+        registry_dir = self.scratch / "national-registry"
+        shutil.copytree(ROOT / "config/registry", registry_dir)
+        self.importer.frozen = ROOT / "data/geo/wikidata"
+        self.importer.inventory = read_json(INVENTORY)
+        self.importer.registry = Registry(registry_dir)
+        original_revision = self.importer.registry.revision
+        evidence = read_json(ROOT / "data/geo/import-evidence-2026-12-06.json")
+
+        commodities = read_json(registry_dir / "commodities.json")
+        decision = next(decision for crop in commodities for source in crop["sources"]
+                        for decision in source["decisions"] if decision["basis"] == "excluded")
+        decision.update(basis="pending_review", reason="Synthetic review change")
+        states = read_json(registry_dir / "states.json")
+        delhi = next(state for state in states if state["id"] == "dl")
+        delhi["names"]["en"] = "Synthetic Delhi display name"
+        for relative, contents, changes_revision in (
+            ("commodities.json", encode(commodities), True),
+            ("census/owner-review.csv", b"synthetic,census\n", False),
+            ("states.json", encode(states), True),
+        ):
+            with self.subTest(file=relative):
+                path = registry_dir / relative
+                original = path.read_bytes()
+                path.write_bytes(contents)
+                try:
+                    self.importer.registry = Registry(registry_dir)
+                    result = self.importer.run()
+                finally:
+                    path.write_bytes(original)
+                self.assertEqual(result["registryRevision"] != original_revision, changes_revision)
+                self.assertEqual(handoff_digest(result), evidence["offlineHandoffSha256"])
+
+    def test_pin_detects_matching_changes_in_copied_registry(self):
+        registry_dir = self.scratch / "changed-registry"
+        shutil.copytree(self.scratch / "registry", registry_dir)
+        districts = read_json(registry_dir / "districts.json")
+        districts[0]["names"]["en"] = "First display name"
+        write_json(registry_dir / "districts.json", districts)
+        save(self.frozen, enrichment.DISTRICT_QUERY,
+             {**DISTRICT_ROW, "en": "First display name"},
+             {**DISTRICT_ROW, "en": "Second display name", "item": "Q11"})
+        self.importer.registry = Registry(registry_dir)
+        original = self.importer.run()
+        self.assertEqual(original["settlementBatches"], 1)
+        override = {
+            "coordinates": [76.3, 24], "stateId": "mp", "districtId": "test-county",
+            "evidence": "synthetic reviewer", "date": DAY, "entityId": "test-override",
+            "precision": "district_anchor", "names": {"en": "Test county", "hi": "परीक्षण"},
+        }
+        with patch.dict(self.importer.overrides, {DISTRICT: override}):
+            original_with_override = self.importer.run()
+
+        districts[0]["names"]["en"] = "Second display name"
+        write_json(registry_dir / "districts.json", districts)
+        self.importer.registry = Registry(registry_dir)
+        changed = self.importer.run()
+        self.assertNotEqual(original["matchingSha256"], changed["matchingSha256"])
+        self.assertEqual(changed["districts"][0]["anchor"]["entityId"], "Q11")
+        self.assertNotEqual(handoff_digest(original), handoff_digest(changed))
+
+        # The reviewed anchor masks the changed Wikidata match in the published rows.
+        with patch.dict(self.importer.overrides, {DISTRICT: override}):
+            changed_with_override = self.importer.run()
+        self.assertEqual({**changed_with_override,
+                          "registryRevision": original_with_override["registryRevision"],
+                          "matchingSha256": original_with_override["matchingSha256"]}, original_with_override)
+        self.assertNotEqual(handoff_digest(original_with_override), handoff_digest(changed_with_override))
+
+        # Exercise a market-name change with the same rows, rule counts and batch counts.
+        with patch("scripts.geo.import_geography.market_name",
+                   return_value=MarketName("Other Town", (), ("APMC",))):
+            replanned = self.importer.run()
+        self.assertEqual({**replanned, "matchingSha256": changed["matchingSha256"]}, changed)
+        self.assertNotEqual(handoff_digest(changed), handoff_digest(replanned))
+
+        write_json(registry_dir / "markets.json", [
+            {"id": "test-market", "stateId": "mp", "displayDistrictId": "test-county",
+             "names": {"en": "Test Town", "hi": None}, "channel": None, "succession": None},
+        ])
+        aliases = read_json(registry_dir / "aliases.json")
+        aliases.append({**aliases[0], "id": "test-market", "kind": "market",
+                        "entityId": "test-market", "sourceTuple": MARKET})
+        write_json(registry_dir / "aliases.json", aliases)
+        self.importer.registry = Registry(registry_dir)
+        bound = self.importer.run()
+        self.assertEqual(bound["markets"][0]["entityId"], "test-market")
+        self.assertNotEqual(handoff_digest(changed), handoff_digest(bound))
+
+        districts[0]["lgdCode"] = 102
+        write_json(registry_dir / "districts.json", districts)
+        self.importer.registry = Registry(registry_dir)
+        rejected = self.importer.run()
+        self.assertEqual(rejected["coverage"][STATE]["districts"]["in_review"], 1)
+        self.assertNotEqual(handoff_digest(bound), handoff_digest(rejected))
 
     def test_ci_discovers_offline_geography_suite(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
