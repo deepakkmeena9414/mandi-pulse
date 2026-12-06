@@ -16,4 +16,4 @@ Dhar and Rewa still require manual distances to establish the nearest baseline a
 | Reporting coverage | Complete captures add dated `firstSeen` and `lastSeen` evidence to the restored bundle. | Day-two discovery, bundle restore and Ujjain golden | Passed |
 | Expiry and overrides | Coverage expires after 30 days without a report. Config pins and exclusions take precedence. | Expiry boundary, renewal and override precedence | Passed |
 | Route and app compatibility | Existing district routes serve all covered crops. | App validators accepted all 125 route shards. App ranking reproduced the four counts above. | Passed |
-| Regression and docs | Updated the [pipeline README](~/Desktop/mandi-pulse/pipeline/README.md) and [plan](~/Desktop/mandi-pulse/docs/02-plan.md). | 51 pipeline, 7 release and 160 web tests | Passed |
+| Regression and docs | Updated the [pipeline README](../../pipeline/README.md) and [plan](../../docs/02-plan.md). | 51 pipeline, 7 release and 160 web tests | Passed |

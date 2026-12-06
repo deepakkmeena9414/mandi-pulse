@@ -2,7 +2,7 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from difflib import SequenceMatcher
@@ -18,6 +18,8 @@ PRICE_FIELDS = ("min_price", "modal_price", "max_price")
 BROWSER_OVERFLOW = 2**1024 - 2**970
 
 MarketCrop = tuple[tuple[str, str, str], str]
+Prices = tuple[int | Decimal, int | Decimal, int | Decimal]
+SourceLot = tuple[str, str, str, str, str, str]
 
 
 @dataclass(frozen=True)
@@ -27,7 +29,7 @@ class Quote:
     variety: str
     grade: str
     arrival_date: date
-    prices: tuple[int | Decimal, int | Decimal, int | Decimal]
+    prices: Prices
 
     def public(self, market_id: str) -> dict:
         low, modal, high = self.prices
@@ -69,56 +71,43 @@ def _candidates(scopes: dict[tuple, set[str]]) -> list[list[str]]:
     return result
 
 
-def screen(rows: list[dict], target: date, coverage: Coverage, *,
-           adapt: Callable[[dict], dict] | None = None) -> Screened:
-    seen = set()
-    rows_by_key = Counter()
+PRICE_ERRORS = {"invalid_price", "negative_price", "impossible_range", "modal_below_100"}
+
+
+@dataclass
+class _Row:
+    index: int
+    fields: tuple
+    arrival: date | None
+    prices: Prices | None
+    reasons: list[str]
+    copies: int = 0
+
+    @property
+    def has_key(self):
+        return all(isinstance(value, str) and value.strip() for value in self.fields)
+
+
+def _classify(rows, target, adapt):
+    """Classify distinct original records before any projection or source priority."""
+    distinct: dict[bytes, _Row] = {}
     prices_by_key = defaultdict(set)
-    records = []
-    reason_counts = Counter()
     price_counts = Counter()
-    market_labels = defaultdict(set)
-    crop_labels = set()
-    crop_reports: set[MarketCrop] = set()
-    unknown_states, unknown_crops, unknown_markets = set(), set(), set()
     for index, original in enumerate(rows):
         identity = encode(original)
+        previous = distinct.get(identity)
+        if previous is not None:
+            previous.copies += 1
+            continue
         row = original if adapt is None else adapt(original)
         fields = tuple(row.get(field) for field in KEY_FIELDS)
-        market_crop = fields[:4]
-        has_market_crop = all(isinstance(value, str) and value.strip() for value in market_crop)
-        key = fields if has_market_crop and all(
-            isinstance(value, str) and value.strip() for value in fields[4:]
-        ) else None
-        if key is not None:
-            rows_by_key[key] += 1
-        if identity in seen:
-            reason_counts["exact_duplicate"] += 1
-            continue
-        seen.add(identity)
         reasons = []
-        if key is None:
+        if not all(isinstance(value, str) and value.strip() for value in fields):
             reasons.append("missing_identity")
-        else:
-            state, district, market, crop = fields[:4]
-            source = (state, district, market)
-            market_labels[state, district].add(market)
-            crop_labels.add(crop)
-            if state not in coverage.states_by_label:
-                unknown_states.add(state)
-            if crop not in coverage.crops_by_label:
-                unknown_crops.add(crop)
-            elif coverage.pair(state, crop) and source not in coverage.markets:
-                unknown_markets.add(source)
         try:
             arrival = parse_arrival(fields[-1])
             if arrival != target:
                 reasons.append("wrong_arrival_date")
-            elif has_market_crop:
-                state, district, market, crop = market_crop
-                if coverage.pair(state, crop) is not None:
-                    # Crop presence requires an exact market and crop, independent of lot and price screening.
-                    crop_reports.add(((state, district, market), crop))
         except ValueError:
             arrival = None
             reasons.append("invalid_arrival_date")
@@ -142,32 +131,126 @@ def screen(rows: list[dict], target: date, coverage: Coverage, *,
         except (ArithmeticError, ValueError):
             prices = None
             reasons.append("invalid_price")
-        if key is not None:
+        record = _Row(index, fields, arrival, prices, reasons)
+        if record.has_key:
             triple = prices if prices is not None else encode([row.get(field) for field in PRICE_FIELDS])
-            prices_by_key[key].add(triple)
-        records.append((index, key, arrival, prices, reasons))
+            prices_by_key[fields].add(triple)
+        distinct[identity] = record
 
     conflicts = {key for key, triples in prices_by_key.items() if len(triples) > 1}
-    quotes, quarantine = [], []
-    published_keys = set()
-    for index, key, arrival, prices, reasons in records:
-        if key in conflicts:
-            reasons.insert(0, "conflicting_business_key")
-        if reasons:
-            quarantine.append({"rowIndex": index, "reasons": reasons})
-            reason_counts.update(reasons)
-        elif key in published_keys:
-            # Same numerical triple, different raw representation or extra source fields.
-            reason_counts["equivalent_quote"] += 1
+    accepted = set()
+    for record in distinct.values():
+        if record.has_key and record.fields in conflicts:
+            record.reasons.insert(0, "conflicting_business_key")
+        elif not record.reasons:
+            if record.fields in accepted:
+                record.reasons.append("equivalent_quote")
+            accepted.add(record.fields)
+    return distinct.values(), conflicts, price_counts
+
+
+@dataclass
+class Disposition:
+    """One source key in one receipt. rows and invalid_prices include exact copies."""
+    prices: Prices | None = None
+    reasons: set[str] = field(default_factory=set)
+    rows: int = 0
+    copies: int = 0
+    equivalents: int = 0
+    invalid_prices: int = 0
+    commodity_codes: set[str] = field(default_factory=set)
+
+
+@dataclass
+class ReceiptScreen:
+    lots: dict[SourceLot, Disposition]
+    incomplete: dict[tuple, Disposition]
+    reports: set[MarketCrop]
+    counts: dict[str, int]
+
+
+def screen_receipt(rows: list[dict], target: date, *, adapt=None) -> ReceiptScreen:
+    """National shadow screen. Incomplete identities retain their available fields only."""
+    records, conflicts, _ = _classify(rows, target, adapt)
+    lots, incomplete = {}, {}
+    reports = set()
+    copies = equivalents = quarantined = invalid = 0
+    for record in records:
+        fields = record.fields
+        if record.arrival == target and all(isinstance(v, str) and v.strip() for v in fields[:4]):
+            reports.add((fields[:3], fields[3]))
+        if record.has_key and record.arrival == target:
+            group = lots.setdefault(fields[:6], Disposition())
         else:
-            published_keys.add(key)
-            quotes.append(Quote(key[:3], key[3], key[4], key[5], arrival, prices))
+            partial = tuple(v if isinstance(v, str) else None for v in fields)
+            group = incomplete.setdefault(partial, Disposition())
+        n = 1 + record.copies
+        group.rows += n
+        group.copies += record.copies
+        copies += record.copies
+        if PRICE_ERRORS.intersection(record.reasons):
+            group.invalid_prices += n
+            invalid += n
+        code = rows[record.index].get("Commodity_Code")
+        if code is not None:
+            group.commodity_codes.add(str(code))
+        if not record.reasons:
+            group.prices = record.prices
+        elif record.reasons == ["equivalent_quote"]:
+            equivalents += 1
+            group.equivalents += 1
+        else:
+            group.reasons.update(record.reasons)
+            quarantined += 1
+    return ReceiptScreen(lots, incomplete, reports, {
+        "rawRows": len(rows), "acceptedRows": len(rows) - copies - equivalents - quarantined,
+        "exactCopies": copies, "equivalentRows": equivalents, "quarantinedRows": quarantined,
+        "invalidPriceRows": invalid, "receiptConflictKeys": len(conflicts),
+        "incompleteRows": sum(d.rows for d in incomplete.values()),
+    })
+
+
+def screen(rows: list[dict], target: date, coverage: Coverage, *,
+           adapt: Callable[[dict], dict] | None = None) -> Screened:
+    """Pilot projection. Exact copies are determined on the original rows before adaptation."""
+    records, conflicts, price_counts = _classify(rows, target, adapt)
+    quotes, quarantine = [], []
+    reason_counts = Counter()
+    market_labels = defaultdict(set)
+    crop_labels = set()
+    crop_reports = set()
+    unknown_states, unknown_crops, unknown_markets = set(), set(), set()
+    conflict_rows = 0
+    for record in records:
+        fields = record.fields
+        state, district, market, crop = fields[:4]
+        source = (state, district, market)
+        if record.has_key:
+            market_labels[state, district].add(market)
+            crop_labels.add(crop)
+            if state not in coverage.states_by_label:
+                unknown_states.add(state)
+            if crop not in coverage.crops_by_label:
+                unknown_crops.add(crop)
+            elif coverage.pair(state, crop) and source not in coverage.markets:
+                unknown_markets.add(source)
+        if (record.arrival == target and all(isinstance(v, str) and v.strip() for v in fields[:4])
+                and coverage.pair(state, crop) is not None):
+            crop_reports.add((source, crop))
+        reason_counts["exact_duplicate"] += record.copies
+        reason_counts.update(record.reasons)
+        if "conflicting_business_key" in record.reasons:
+            conflict_rows += 1 + record.copies
+        if not record.reasons:
+            quotes.append(Quote(source, crop, fields[4], fields[5], record.arrival, record.prices))
+        elif record.reasons != ["equivalent_quote"]:
+            quarantine.append({"rowIndex": record.index, "reasons": record.reasons})
     quality = {
         "raw": len(rows), "screened": len(quotes), "excluded": len(rows) - len(quotes),
         "exactDuplicates": reason_counts["exact_duplicate"],
         "equivalentQuotes": reason_counts["equivalent_quote"],
         "quarantined": len(quarantine), "conflictingKeys": len(conflicts),
-        "rowsOnConflictingKeys": sum(rows_by_key[key] for key in conflicts),
+        "rowsOnConflictingKeys": conflict_rows,
         "reasons": {reason: count for reason, count in reason_counts.items() if count},
         **{name: price_counts[name] for name in (
             "zeroModal", "positiveModalAtMost10", "positiveModalAbove10Below100", "flatRanges"

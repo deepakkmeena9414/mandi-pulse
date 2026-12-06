@@ -1,0 +1,152 @@
+{
+  "2026-11-29": {
+    "daily": [
+      {
+        "state": "Chattisgarh",
+        "district": "Narayanpur",
+        "market": "Narayanpur APMC",
+        "commodity": "Maize",
+        "variety": "Local",
+        "grade": "Non-FAQ",
+        "arrival_date": "29/11/2026",
+        "min_price": 2600,
+        "max_price": 2700,
+        "modal_price": 2650
+      },
+      {
+        "state": "Madhya Pradesh",
+        "district": "Badwani",
+        "market": "Badwani APMC",
+        "commodity": "Cotton",
+        "variety": "H4",
+        "grade": "FAQ",
+        "arrival_date": "29/11/2026",
+        "min_price": 8550,
+        "max_price": 9175,
+        "modal_price": 8800
+      },
+      {
+        "state": "Andhra Pradesh",
+        "district": "Anakapally",
+        "market": "Payakaraopeta APMC",
+        "commodity": "Cashewnuts",
+        "variety": "Local(Raw)",
+        "grade": "FAQ",
+        "arrival_date": "29/11/2026",
+        "min_price": 12500,
+        "max_price": 12500,
+        "modal_price": 12500
+      }
+    ],
+    "historical": [
+      {
+        "Arrival_Date": "29/11/2026",
+        "Commodity": "Cotton",
+        "Commodity_Code": 15,
+        "District": "Badwani",
+        "Grade": "FAQ",
+        "Market": "Badwani APMC",
+        "Max_Price": 9225,
+        "Min_Price": 8500,
+        "Modal_Price": 8800,
+        "State": "Madhya Pradesh",
+        "Variety": "H4"
+      },
+      {
+        "Arrival_Date": "29/11/2026",
+        "Commodity": "Maize",
+        "Commodity_Code": 4,
+        "District": "Narayanpur",
+        "Grade": "Non-FAQ",
+        "Market": "Narayanpur APMC",
+        "Max_Price": 2800,
+        "Min_Price": 2700,
+        "Modal_Price": 2750,
+        "State": "Chattisgarh",
+        "Variety": "Local"
+      },
+      {
+        "Arrival_Date": "29/11/2026",
+        "Commodity": "Maize",
+        "Commodity_Code": 4,
+        "District": "Narayanpur",
+        "Grade": "Non-FAQ",
+        "Market": "Narayanpur APMC",
+        "Max_Price": 2800,
+        "Min_Price": 2700,
+        "Modal_Price": 2750,
+        "State": "Chattisgarh",
+        "Variety": "Local"
+      },
+      {
+        "Arrival_Date": "29/11/2026",
+        "Commodity": "Paddy(Common)",
+        "Commodity_Code": 2,
+        "District": "Anakapally",
+        "Grade": "Local",
+        "Market": "Chodavaram APMC",
+        "Max_Price": 2500,
+        "Min_Price": 2300,
+        "Modal_Price": 2400,
+        "State": "Andhra Pradesh",
+        "Variety": "Paddy"
+      },
+      {
+        "Arrival_Date": "29/11/2026",
+        "Commodity": "Cotton",
+        "Commodity_Code": 15,
+        "District": "Badwani",
+        "Grade": "FAQ",
+        "Market": "Badwani APMC",
+        "Max_Price": 9325,
+        "Min_Price": 8275,
+        "Modal_Price": 8900,
+        "State": "Madhya Pradesh",
+        "Variety": "H4"
+      }
+    ]
+  },
+  "2026-12-04": {
+    "historical": [
+      {
+        "Arrival_Date": "04/12/2026",
+        "Commodity": "Wheat",
+        "Commodity_Code": 1,
+        "District": "Guna",
+        "Grade": "FAQ",
+        "Market": "Raghogarh APMC",
+        "Max_Price": 2830,
+        "Min_Price": 2705,
+        "Modal_Price": 2810,
+        "State": "Madhya Pradesh",
+        "Variety": "Wheat"
+      },
+      {
+        "Arrival_Date": "04/12/2026",
+        "Commodity": "Wheat",
+        "Commodity_Code": 1,
+        "District": "Guna",
+        "Grade": "FAQ",
+        "Market": "Raghogarh APMC",
+        "Max_Price": 2830,
+        "Min_Price": 2650,
+        "Modal_Price": 2830,
+        "State": "Madhya Pradesh",
+        "Variety": "Wheat"
+      },
+      {
+        "Arrival_Date": "04/12/2026",
+        "Commodity": "Wheat",
+        "Commodity_Code": 1,
+        "District": "Guna",
+        "Grade": "FAQ",
+        "Market": "Raghogarh APMC",
+        "Max_Price": 2830,
+        "Min_Price": 2650,
+        "Modal_Price": 2830,
+        "State": "Madhya Pradesh",
+        "Variety": "Wheat"
+      }
+    ]
+  }
+}

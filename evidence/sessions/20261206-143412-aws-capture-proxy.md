@@ -12,7 +12,7 @@ The IAM role trusts this repository’s exact immutable `main` subject. AWS requ
 
 ### Deploy and set repository variables
 
-Run from the repository root using the AWS deployment credentials. A new stack needs at least 102 unreserved Lambda executions in Mumbai before it reserves two. Keep `DATA_GOV_IN_API_KEY` in GitHub Actions secrets. [Deployment runbook](~/Desktop/mandi-pulse/infra/aws/README.md)
+Run from the repository root using the AWS deployment credentials. A new stack needs at least 102 unreserved Lambda executions in Mumbai before it reserves two. Keep `DATA_GOV_IN_API_KEY` in GitHub Actions secrets. [Deployment runbook](../../infra/aws/README.md)
 
 ```bash
 aws lambda get-account-settings --region ap-south-1 \
@@ -52,4 +52,4 @@ curl -fsS "$pages/health.json" | jq '{status, reason, targetDate, attemptedAt, l
 curl -fsS "$pages/latest.json" | jq '{releaseId, arrivalDate, fetchedAt, captureKind}'
 ```
 
-Retire the Mac runner after the 07:15 and 17:15 IST scheduled captures both succeed with the Mac offline. [Mac runner removal](~/Desktop/mandi-pulse/docs/operations.md:37)
+Retire the Mac runner after the 07:15 and 17:15 IST scheduled captures both succeed with the Mac offline. [Mac runner removal](../../docs/operations.md#L37)
