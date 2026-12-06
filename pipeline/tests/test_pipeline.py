@@ -1,4 +1,5 @@
 import gzip
+from hashlib import sha256
 import io
 import math
 import os
@@ -17,7 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from pipeline import archive, collect, publish
 from pipeline.__main__ import main, run
-from pipeline.codec import IST, ROOT, decode, encode, read_json
+from pipeline.codec import IST, ROOT, decode, digest, encode, read_json
 from pipeline.collect import CaptureError, collect_pages, read_capture
 from pipeline.coverage import Coverage
 from pipeline.geography import estimated_road_km
@@ -89,6 +90,23 @@ class CollectionTests(unittest.TestCase):
         with self.assertRaisesRegex(CaptureError, "source_rollover") as error:
             collect_pages(DAY, lambda _: next(pages))
         self.assertEqual(error.exception.status, "partial")
+
+    def test_daily_total_shrink_restarts_and_discards_first_prefix(self):
+        first, second, third = read_json(fixture("punjab-markets"))["records"][:3]
+        pages = iter((
+            self.page(total=4, rows=[first, second]),
+            self.page(offset=2, total=1, rows=[]),
+            self.page(rows=[third]),
+        ))
+        calls = []
+
+        def fetch(offset):
+            calls.append(offset)
+            return next(pages)
+
+        capture = collect_pages(DAY, fetch, now=lambda: FETCHED)
+        self.assertEqual(calls, [0, 2, 0])
+        self.assertEqual((capture.records, capture.request_count), ([third], 3))
 
     def test_http_200_body_error_and_mismatched_count(self):
         for body, reason in (
@@ -670,6 +688,10 @@ class PublishTests(unittest.TestCase):
 
     def test_sunday_golden_reproduces_understand(self):
         manifest = run(DAY, ROOT / "data/snapshots/2026-11-29.json", self.archive, self.site)
+        inventory = {p.relative_to(self.site).as_posix(): sha256(p.read_bytes()).hexdigest()
+                     for p in self.site.rglob("*") if p.is_file()}
+        self.assertEqual(len(inventory), 2558)
+        self.assertEqual(digest(inventory), "879376c4fc203f302c81dccaaa46b8b27048991501e34351ab0c9e34e0ab166d")
         health = read_json(self.stable / "health.json")
         self.assertEqual((health["quality"]["raw"], health["quality"]["screened"]), (7995, 7967))
         self.assertEqual(health["quality"]["reasons"], {"modal_below_100": 28})

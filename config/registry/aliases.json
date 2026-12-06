@@ -1,0 +1,665 @@
+[
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "mp",
+    "evidence": "data/snapshots/2026-11-29.json",
+    "feed": "daily",
+    "id": "daily-mp",
+    "kind": "state",
+    "sourceTuple": [
+      "Madhya Pradesh"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "pb",
+    "evidence": "data/snapshots/2026-11-29.json",
+    "feed": "daily",
+    "id": "daily-pb",
+    "kind": "state",
+    "sourceTuple": [
+      "Punjab"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "up",
+    "evidence": "data/snapshots/2026-11-29.json",
+    "feed": "daily",
+    "id": "daily-up",
+    "kind": "state",
+    "sourceTuple": [
+      "Uttar Pradesh"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "ap",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-ap",
+    "kind": "state",
+    "sourceTuple": [
+      "Andhra Pradesh"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "as",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-as",
+    "kind": "state",
+    "sourceTuple": [
+      "Assam"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "br",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-br",
+    "kind": "state",
+    "sourceTuple": [
+      "Bihar"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-12-06",
+    "effectiveUntil": null,
+    "entityId": "ch",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-ch",
+    "kind": "state",
+    "sourceTuple": [
+      "Chandigarh"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "cg",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-cg",
+    "kind": "state",
+    "sourceTuple": [
+      "Chattisgarh"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "gj",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-gj",
+    "kind": "state",
+    "sourceTuple": [
+      "Gujarat"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "hr",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-hr",
+    "kind": "state",
+    "sourceTuple": [
+      "Haryana"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "hp",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-hp",
+    "kind": "state",
+    "sourceTuple": [
+      "Himachal Pradesh"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "ka",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-ka",
+    "kind": "state",
+    "sourceTuple": [
+      "Karnataka"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "kl",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-kl",
+    "kind": "state",
+    "sourceTuple": [
+      "Keralam"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "mh",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-mh",
+    "kind": "state",
+    "sourceTuple": [
+      "Maharashtra"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "dl",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-dl",
+    "kind": "state",
+    "sourceTuple": [
+      "NCT of Delhi"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "od",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-od",
+    "kind": "state",
+    "sourceTuple": [
+      "Odisha"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "rj",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-rj",
+    "kind": "state",
+    "sourceTuple": [
+      "Rajasthan"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "tn",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-tn",
+    "kind": "state",
+    "sourceTuple": [
+      "Tamil Nadu"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "ts",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-ts",
+    "kind": "state",
+    "sourceTuple": [
+      "Telangana"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "tr",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-tr",
+    "kind": "state",
+    "sourceTuple": [
+      "Tripura"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "uk",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-uk",
+    "kind": "state",
+    "sourceTuple": [
+      "Uttarakhand"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "wb",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "daily",
+    "id": "daily-wb",
+    "kind": "state",
+    "sourceTuple": [
+      "West Bengal"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-12-04",
+    "effectiveUntil": null,
+    "entityId": "an",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-an",
+    "kind": "state",
+    "sourceTuple": [
+      "Andaman and Nicobar"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "ap",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-ap",
+    "kind": "state",
+    "sourceTuple": [
+      "Andhra Pradesh"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "as",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-as",
+    "kind": "state",
+    "sourceTuple": [
+      "Assam"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "br",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-br",
+    "kind": "state",
+    "sourceTuple": [
+      "Bihar"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-12-04",
+    "effectiveUntil": null,
+    "entityId": "ch",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-ch",
+    "kind": "state",
+    "sourceTuple": [
+      "Chandigarh"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "cg",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-cg",
+    "kind": "state",
+    "sourceTuple": [
+      "Chattisgarh"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "ga",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-ga",
+    "kind": "state",
+    "sourceTuple": [
+      "Goa"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "gj",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-gj",
+    "kind": "state",
+    "sourceTuple": [
+      "Gujarat"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "hr",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-hr",
+    "kind": "state",
+    "sourceTuple": [
+      "Haryana"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "hp",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-hp",
+    "kind": "state",
+    "sourceTuple": [
+      "Himachal Pradesh"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "jk",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-jk",
+    "kind": "state",
+    "sourceTuple": [
+      "Jammu and Kashmir"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "ka",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-ka",
+    "kind": "state",
+    "sourceTuple": [
+      "Karnataka"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "kl",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-kl",
+    "kind": "state",
+    "sourceTuple": [
+      "Keralam"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "mp",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-mp",
+    "kind": "state",
+    "sourceTuple": [
+      "Madhya Pradesh"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "mh",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-mh",
+    "kind": "state",
+    "sourceTuple": [
+      "Maharashtra"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-12-04",
+    "effectiveUntil": null,
+    "entityId": "mn",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-mn",
+    "kind": "state",
+    "sourceTuple": [
+      "Manipur"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-12-04",
+    "effectiveUntil": null,
+    "entityId": "ml",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-ml",
+    "kind": "state",
+    "sourceTuple": [
+      "Meghalaya"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "dl",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-dl",
+    "kind": "state",
+    "sourceTuple": [
+      "NCT of Delhi"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-12-04",
+    "effectiveUntil": null,
+    "entityId": "nl",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-nl",
+    "kind": "state",
+    "sourceTuple": [
+      "Nagaland"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "od",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-od",
+    "kind": "state",
+    "sourceTuple": [
+      "Odisha"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-12-04",
+    "effectiveUntil": null,
+    "entityId": "py",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-py",
+    "kind": "state",
+    "sourceTuple": [
+      "Pondicherry"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "pb",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-pb",
+    "kind": "state",
+    "sourceTuple": [
+      "Punjab"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "rj",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-rj",
+    "kind": "state",
+    "sourceTuple": [
+      "Rajasthan"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "tn",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-tn",
+    "kind": "state",
+    "sourceTuple": [
+      "Tamil Nadu"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "ts",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-ts",
+    "kind": "state",
+    "sourceTuple": [
+      "Telangana"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "tr",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-tr",
+    "kind": "state",
+    "sourceTuple": [
+      "Tripura"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "up",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-up",
+    "kind": "state",
+    "sourceTuple": [
+      "Uttar Pradesh"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "uk",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-uk",
+    "kind": "state",
+    "sourceTuple": [
+      "Uttarakhand"
+    ]
+  },
+  {
+    "decision": "identity",
+    "effectiveFrom": "2026-11-29",
+    "effectiveUntil": null,
+    "entityId": "wb",
+    "evidence": "config/registry/census/scopes.csv and config/registry/census/README.md#jurisdictions",
+    "feed": "historical",
+    "id": "historical-wb",
+    "kind": "state",
+    "sourceTuple": [
+      "West Bengal"
+    ]
+  }
+]

@@ -1,0 +1,794 @@
+[
+  {
+    "adminCode": "IN-AN",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "an",
+    "kind": "ut",
+    "lgdCode": 35,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "अंडमान और निकोबार द्वीपसमूह",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Andaman and Nicobar Islands",
+      "hi": "अंडमान और निकोबार द्वीपसमूह"
+    }
+  },
+  {
+    "adminCode": "IN-AP",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "ap",
+    "kind": "state",
+    "lgdCode": 28,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "आंध्र प्रदेश",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Andhra Pradesh",
+      "hi": "आंध्र प्रदेश"
+    }
+  },
+  {
+    "adminCode": "IN-AR",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "ar",
+    "kind": "state",
+    "lgdCode": 12,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "अरुणाचल प्रदेश",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Arunachal Pradesh",
+      "hi": "अरुणाचल प्रदेश"
+    }
+  },
+  {
+    "adminCode": "IN-AS",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "as",
+    "kind": "state",
+    "lgdCode": 18,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "असम",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Assam",
+      "hi": "असम"
+    }
+  },
+  {
+    "adminCode": "IN-BR",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "br",
+    "kind": "state",
+    "lgdCode": 10,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "बिहार",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Bihar",
+      "hi": "बिहार"
+    }
+  },
+  {
+    "adminCode": "IN-CG",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "cg",
+    "kind": "state",
+    "lgdCode": 22,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "छत्तीसगढ़",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Chhattisgarh",
+      "hi": "छत्तीसगढ़"
+    }
+  },
+  {
+    "adminCode": "IN-CH",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "ch",
+    "kind": "ut",
+    "lgdCode": 4,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "चंडीगढ़",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Chandigarh",
+      "hi": "चंडीगढ़"
+    }
+  },
+  {
+    "adminCode": "IN-DH",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "dh",
+    "kind": "ut",
+    "lgdCode": 38,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (Cooperation)",
+        "name": "दादरा नगर हवेली तथा दमन और दीव",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Dadra and Nagar Haveli and Daman and Diu",
+      "hi": "दादरा नगर हवेली तथा दमन और दीव"
+    }
+  },
+  {
+    "adminCode": "IN-DL",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "dl",
+    "kind": "ut",
+    "lgdCode": 7,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "दिल्ली",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Delhi",
+      "hi": "दिल्ली"
+    }
+  },
+  {
+    "adminCode": "IN-GA",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "ga",
+    "kind": "state",
+    "lgdCode": 30,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "गोवा",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Goa",
+      "hi": "गोवा"
+    }
+  },
+  {
+    "adminCode": "IN-GJ",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "gj",
+    "kind": "state",
+    "lgdCode": 24,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "गुजरात",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Gujarat",
+      "hi": "गुजरात"
+    }
+  },
+  {
+    "adminCode": "IN-HP",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "hp",
+    "kind": "state",
+    "lgdCode": 2,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "हिमाचल प्रदेश",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Himachal Pradesh",
+      "hi": "हिमाचल प्रदेश"
+    }
+  },
+  {
+    "adminCode": "IN-HR",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "hr",
+    "kind": "state",
+    "lgdCode": 6,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "हरियाणा",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Haryana",
+      "hi": "हरियाणा"
+    }
+  },
+  {
+    "adminCode": "IN-JH",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "jh",
+    "kind": "state",
+    "lgdCode": 20,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "झारखंड",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Jharkhand",
+      "hi": "झारखंड"
+    }
+  },
+  {
+    "adminCode": "IN-JK",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "jk",
+    "kind": "ut",
+    "lgdCode": 1,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "जम्मू और कश्मीर",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Jammu and Kashmir",
+      "hi": "जम्मू और कश्मीर"
+    }
+  },
+  {
+    "adminCode": "IN-KA",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "ka",
+    "kind": "state",
+    "lgdCode": 29,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "कर्नाटक",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Karnataka",
+      "hi": "कर्नाटक"
+    }
+  },
+  {
+    "adminCode": "IN-KL",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "kl",
+    "kind": "state",
+    "lgdCode": 32,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (PIB)",
+        "name": "केरलम",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Keralam",
+      "hi": "केरलम"
+    }
+  },
+  {
+    "adminCode": "IN-LA",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "la",
+    "kind": "ut",
+    "lgdCode": 37,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (Cooperation)",
+        "name": "लद्दाख",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Ladakh",
+      "hi": "लद्दाख"
+    }
+  },
+  {
+    "adminCode": "IN-LD",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "ld",
+    "kind": "ut",
+    "lgdCode": 31,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "लक्षद्वीप",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Lakshadweep",
+      "hi": "लक्षद्वीप"
+    }
+  },
+  {
+    "adminCode": "IN-MH",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "mh",
+    "kind": "state",
+    "lgdCode": 27,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "महाराष्ट्र",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Maharashtra",
+      "hi": "महाराष्ट्र"
+    }
+  },
+  {
+    "adminCode": "IN-ML",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "ml",
+    "kind": "state",
+    "lgdCode": 17,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "मेघालय",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Meghalaya",
+      "hi": "मेघालय"
+    }
+  },
+  {
+    "adminCode": "IN-MN",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "mn",
+    "kind": "state",
+    "lgdCode": 14,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "मणिपुर",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Manipur",
+      "hi": "मणिपुर"
+    }
+  },
+  {
+    "adminCode": "IN-MP",
+    "fee": {
+      "feeAsOf": "2023-10-06",
+      "feePct": 0,
+      "feeSource": "Fee payable by buyer per Madhya Pradesh Krishi Upaj Mandi Adhiniyam, 1972, section 19(2)."
+    },
+    "id": "mp",
+    "kind": "state",
+    "lgdCode": 23,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "मध्य प्रदेश",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Madhya Pradesh",
+      "hi": "मध्य प्रदेश"
+    }
+  },
+  {
+    "adminCode": "IN-MZ",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "mz",
+    "kind": "state",
+    "lgdCode": 15,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "मिज़ोरम",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Mizoram",
+      "hi": "मिज़ोरम"
+    }
+  },
+  {
+    "adminCode": "IN-NL",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "nl",
+    "kind": "state",
+    "lgdCode": 13,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "नगालैंड",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Nagaland",
+      "hi": "नगालैंड"
+    }
+  },
+  {
+    "adminCode": "IN-OD",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "od",
+    "kind": "state",
+    "lgdCode": 21,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "ओडिशा",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Odisha",
+      "hi": "ओडिशा"
+    }
+  },
+  {
+    "adminCode": "IN-PB",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": "Producer additional fee rate unverified. See Punjab Agricultural Produce Markets (General) Rules, 1962, rule 29(2-A)."
+    },
+    "id": "pb",
+    "kind": "state",
+    "lgdCode": 3,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "पंजाब",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Punjab",
+      "hi": "पंजाब"
+    }
+  },
+  {
+    "adminCode": "IN-PY",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "py",
+    "kind": "ut",
+    "lgdCode": 34,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "पुडुचेरी",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Puducherry",
+      "hi": "पुडुचेरी"
+    }
+  },
+  {
+    "adminCode": "IN-RJ",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "rj",
+    "kind": "state",
+    "lgdCode": 8,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "राजस्थान",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Rajasthan",
+      "hi": "राजस्थान"
+    }
+  },
+  {
+    "adminCode": "IN-SK",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "sk",
+    "kind": "state",
+    "lgdCode": 11,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "सिक्किम",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Sikkim",
+      "hi": "सिक्किम"
+    }
+  },
+  {
+    "adminCode": "IN-TN",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "tn",
+    "kind": "state",
+    "lgdCode": 33,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "तमिलनाडु",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Tamil Nadu",
+      "hi": "तमिलनाडु"
+    }
+  },
+  {
+    "adminCode": "IN-TR",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "tr",
+    "kind": "state",
+    "lgdCode": 16,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "त्रिपुरा",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Tripura",
+      "hi": "त्रिपुरा"
+    }
+  },
+  {
+    "adminCode": "IN-TS",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "ts",
+    "kind": "state",
+    "lgdCode": 36,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (DES)",
+        "name": "तेलंगाना",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Telangana",
+      "hi": "तेलंगाना"
+    }
+  },
+  {
+    "adminCode": "IN-UK",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "uk",
+    "kind": "state",
+    "lgdCode": 5,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (Cooperation)",
+        "name": "उत्तराखंड",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Uttarakhand",
+      "hi": "उत्तराखंड"
+    }
+  },
+  {
+    "adminCode": "IN-UP",
+    "fee": {
+      "feeAsOf": "2020-11-27",
+      "feePct": 0,
+      "feeSource": "Fee and development cess payable by buyer per Uttar Pradesh Krishi Utpadan Mandi Adhiniyam, 1964, section 17(iii)(b)."
+    },
+    "id": "up",
+    "kind": "state",
+    "lgdCode": 9,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "उत्तर प्रदेश",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "Uttar Pradesh",
+      "hi": "उत्तर प्रदेश"
+    }
+  },
+  {
+    "adminCode": "IN-WB",
+    "fee": {
+      "feeAsOf": null,
+      "feePct": null,
+      "feeSource": null
+    },
+    "id": "wb",
+    "kind": "state",
+    "lgdCode": 19,
+    "locales": {
+      "hi": {
+        "evidence": "config/registry/census/README.md#names (NBO)",
+        "name": "पश्चिम बंगाल",
+        "reviewed": true
+      }
+    },
+    "names": {
+      "en": "West Bengal",
+      "hi": "पश्चिम बंगाल"
+    }
+  }
+]

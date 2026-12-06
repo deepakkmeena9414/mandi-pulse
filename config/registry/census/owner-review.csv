@@ -1,0 +1,767 @@
+rows,task,id,label,en,hi,review_needed,feed,state,reason
+26258,hindi,tn,Tamil Nadu,Tamil Nadu,तमिलनाडु,False,,tn,config/registry/census/README.md#names (NBO)
+4043,hindi,mp,Madhya Pradesh,Madhya Pradesh,मध्य प्रदेश,False,,mp,config/registry/census/README.md#names (NBO)
+2845,hindi,mh,Maharashtra,Maharashtra,महाराष्ट्र,False,,mh,config/registry/census/README.md#names (NBO)
+2742,hindi,kl,Keralam,Keralam,केरलम,False,,kl,config/registry/census/README.md#names (PIB)
+2400,hindi,up,Uttar Pradesh,Uttar Pradesh,उत्तर प्रदेश,False,,up,config/registry/census/README.md#names (NBO)
+1658,hindi,onion,Onion,Onion,प्याज,False,,,config/registry/census/README.md#names (DES)
+1638,hindi,potato,Potato,Potato,आलू,False,,,config/registry/census/README.md#names (DES)
+1521,hindi,tomato,Tomato,Tomato,टमाटर,False,,,config/registry/census/README.md#names (DES)
+1499,hindi,brinjal,Brinjal,Brinjal,बैंगन,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+1440,hindi,paddy-common,Paddy(Common),Common paddy,साधारण धान,True,,,"config/registry/census/README.md#names (DES base crop, verify qualified Hindi name)"
+1379,hindi,gj,Gujarat,Gujarat,गुजरात,False,,gj,config/registry/census/README.md#names (NBO)
+1285,hindi,ts,Telangana,Telangana,तेलंगाना,False,,ts,config/registry/census/README.md#names (DES)
+1272,hindi,banana,Banana,Banana,केला,False,,,config/registry/census/README.md#names (DES)
+1226,hindi,green-chilli,Green Chilli,Green chilli,हरी मिर्च,True,,,Proposed Hindi name for owner review
+1190,hindi,hr,Haryana,Haryana,हरियाणा,False,,hr,config/registry/census/README.md#names (NBO)
+1140,hindi,wheat,Wheat,Wheat,गेहूँ,False,,,config/registry/census/README.md#names (DES)
+1093,hindi,cauliflower,Cauliflower,Cauliflower,फूलगोभी,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+1080,hindi,pb,Punjab,Punjab,पंजाब,False,,pb,config/registry/census/README.md#names (NBO)
+1059,hindi,bhindi-ladies-finger,Bhindi(Ladies Finger),Bhindi (lady finger),भिंडी,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+1044,hindi,carrot,Carrot,Carrot,गाजर,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+1044,hindi,ka,Karnataka,Karnataka,कर्नाटक,False,,ka,config/registry/census/README.md#names (NBO)
+1043,hindi,bitter-gourd,Bitter gourd,Bitter gourd,करेला,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+1032,hindi,cabbage,Cabbage,Cabbage,पत्तागोभी,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+1006,hindi,pumpkin,Pumpkin,Pumpkin,कद्दू,True,,,Proposed Hindi name for owner review
+1005,hindi,od,Odisha,Odisha,ओडिशा,False,,od,config/registry/census/README.md#names (NBO)
+1005,hindi,rj,Rajasthan,Rajasthan,राजस्थान,False,,rj,config/registry/census/README.md#names (NBO)
+985,hindi,bottle-gourd,Bottle gourd,Bottle gourd,लौकी,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+984,hindi,cucumbar-kheera,Cucumbar(Kheera),Cucumber (kheera),खीरा,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+915,hindi,wb,West Bengal,West Bengal,पश्चिम बंगाल,False,,wb,config/registry/census/README.md#names (NBO)
+904,hindi,radish,Raddish,Radish,मूली,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+898,hindi,banana-green,Banana - Green,Green banana,कच्चा केला,True,,,Proposed Hindi name for owner review
+866,hindi,maize,Maize,Maize,मक्का,False,,,config/registry/census/README.md#names (DES)
+863,hindi,snakeguard,Snakeguard,Snake gourd,चिचिंडा,True,,,Proposed Hindi name for owner review
+852,hindi,ridgeguard-tori,Ridgeguard(Tori),Ridge gourd (tori),तोरई,True,,,Proposed Hindi name for owner review
+824,hindi,ginger-green,Ginger(Green),Green ginger,हरी अदरक,True,,,"config/registry/census/README.md#names (DES base crop, verify qualified Hindi name)"
+812,hindi,beetroot,Beetroot,Beetroot,चुकंदर,True,,,Proposed Hindi name for owner review
+789,hindi,coconut,Coconut,Coconut,नारियल,False,,,config/registry/census/README.md#names (DES)
+733,hindi,lemon,Lemon,Lemon,नींबू,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+724,hindi,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+708,hindi,ashgourd,Ashgourd,Ash gourd,पेठा,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+699,hindi,papaya,Papaya,Papaya,पपीता,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+683,hindi,cluster-beans,Cluster beans,Cluster beans,ग्वार फली,True,,,Proposed Hindi name for owner review
+652,hindi,onion-green,Onion Green,Green onion,हरा प्याज,True,,,Proposed Hindi name for owner review
+636,hindi,drumstick,Drumstick,Drumstick pods,सहजन की फली,True,,,Proposed Hindi name for owner review
+630,hindi,hp,Himachal Pradesh,Himachal Pradesh,हिमाचल प्रदेश,False,,hp,config/registry/census/README.md#names (NBO)
+623,hindi,beans,Beans,Beans,फलियाँ,True,,,Proposed Hindi name for owner review
+614,hindi,green-avare-w,Green Avare(W),Green avare beans,हरी सेम (अवरे),True,,,Proposed Hindi name for owner review
+591,hindi,mint-pudina,Mint(Pudina),Mint (pudina),पुदीना,True,,,Proposed Hindi name for owner review
+582,hindi,garlic,Garlic,Garlic,लहसुन,False,,,config/registry/census/README.md#names (DES)
+566,hindi,guava,Guava,Guava,अमरूद,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+553,hindi,elephant-yam-suran-amorphophallus,Elephant Yam(Suran)/Amorphophallus,Suran (elephant foot yam),सूरन,True,,,Proposed Hindi name for owner review
+542,hindi,soybean,Soyabean,Soybean,सोयाबीन,False,,,config/registry/census/README.md#names (DES)
+499,hindi,ap,Andhra Pradesh,Andhra Pradesh,आंध्र प्रदेश,False,,ap,config/registry/census/README.md#names (NBO)
+498,hindi,capsicum,Capsicum,Capsicum,शिमला मिर्च,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+477,hindi,chow-chow,Chow Chow,Chow chow,चायोट,True,,,Proposed Hindi name for owner review
+459,hindi,uk,Uttarakhand,Uttarakhand,उत्तराखंड,False,,uk,config/registry/census/README.md#names (Cooperation)
+458,hindi,sweet-potato,Sweet Potato,Sweet potato,शकरकंद,True,,,Proposed Hindi name for owner review
+438,unit,coconut,Coconut,Coconut,नारियल,True,historical,tn,count_or_weight_unresolved
+433,hindi,cg,Chhattisgarh,Chhattisgarh,छत्तीसगढ़,False,,cg,config/registry/census/README.md#names (NBO)
+433,hindi,groundnut,Groundnut,Groundnut,मूंगफली,True,,,Proposed Hindi name for owner review
+421,hindi,cowpea-veg,Cowpea(Veg),Vegetable cowpea,लोबिया की फली,True,,,Proposed Hindi name for owner review
+397,hindi,colacasia,Colacasia,Arbi (colocasia),अरबी,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+397,hindi,yam-ratalu,Yam(Ratalu),Yam (ratalu),रतालू,True,,,Proposed Hindi name for owner review
+393,hindi,tapioca,Tapioca,Tapioca,टैपिओका,False,,,config/registry/census/README.md#names (DES)
+391,hindi,mango-raw-ripe,Mango(Raw-Ripe),Mango (raw or ripe),आम (कच्चा या पका),True,,,Proposed Hindi name for owner review
+389,hindi,bengal-gram,Bengal Gram(Gram)(Whole),Whole Bengal gram,साबुत चना,False,,,config/registry/census/README.md#names (DES)
+386,hindi,tr,Tripura,Tripura,त्रिपुरा,False,,tr,config/registry/census/README.md#names (NBO)
+376,hindi,thondekai,Thondekai,Thondekai (ivy gourd),तोंडेकाई,True,,,Proposed Hindi name for owner review
+356,hindi,cotton,Cotton,Cotton,कपास,False,,,config/registry/census/README.md#names (DES)
+353,hindi,apple,Apple,Apple,सेब,False,,,config/registry/census/README.md#names (DES)
+349,unit,banana,Banana,Banana,केला,True,historical,tn,count_or_weight_unresolved
+345,hindi,bajra,Bajra(Pearl Millet/Cumbu),Pearl millet,बाजरा,False,,,config/registry/census/README.md#names (DES)
+341,hindi,knool-khol,Knool Khol,Knol khol,गांठ गोभी,True,,,Proposed Hindi name for owner review
+338,hindi,chikoos-sapota,Chikoos(Sapota),Chikoo (sapota),चीकू,True,,,Proposed Hindi name for owner review
+334,unit,potato,Potato,Potato,आलू,True,historical,tn,state_price_divergence
+325,unit,onion-green,Onion Green,Green onion,हरा प्याज,True,historical,tn,state_price_divergence
+320,hindi,amla-nelli-kai,Amla(Nelli Kai),Amla (nelli kai),आंवला,True,,,Proposed Hindi name for owner review
+311,hindi,amaranthus,Amaranthus,Amaranth greens,चौलाई का साग,True,,,Proposed Hindi name for owner review
+307,unit,coconut,Coconut,Coconut,नारियल,True,daily,tn,count_or_weight_unresolved
+303,unit,amaranthus,Amaranthus,Amaranth greens,चौलाई का साग,True,daily,tn,bunch_or_weight_unresolved
+303,hindi,tender-coconut,Tender Coconut,Tender coconut,पानी वाला नारियल,True,,,Proposed Hindi name for owner review
+294,unit,banana,Banana,Banana,केला,True,daily,tn,count_or_weight_unresolved
+293,hindi,as,Assam,Assam,असम,False,,as,config/registry/census/README.md#names (NBO)
+291,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,daily,tn,bunch_or_weight_unresolved
+288,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,historical,tn,bunch_or_weight_unresolved
+287,unit,mint-pudina,Mint(Pudina),Mint (pudina),पुदीना,True,historical,tn,bunch_or_weight_unresolved
+287,unit,onion-green,Onion Green,Green onion,हरा प्याज,True,daily,tn,state_price_divergence
+285,unit,mint-pudina,Mint(Pudina),Mint (pudina),पुदीना,True,daily,tn,bunch_or_weight_unresolved
+283,unit,radish,Raddish,Radish,मूली,True,historical,tn,state_price_divergence
+268,unit,potato,Potato,Potato,आलू,True,daily,tn,state_price_divergence
+264,hindi,lime,Lime,Lime,कागज़ी नींबू,True,,,Proposed Hindi name for owner review
+260,hindi,green-peas,Green Peas,Green peas,हरी मटर,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+255,hindi,orange,Orange,Orange,संतरा,False,,,config/registry/census/README.md#names (DES)
+242,unit,chow-chow,Chow Chow,Chow chow,चायोट,True,historical,tn,insufficient_replicated_breadth
+242,hindi,dl,Delhi,Delhi,दिल्ली,False,,dl,config/registry/census/README.md#names (NBO)
+240,hindi,pomegranate,Pomegranate,Pomegranate,अनार,True,,,Proposed Hindi name for owner review
+234,hindi,mustard,Mustard,Mustard,सरसों,False,,,config/registry/census/README.md#names (DES)
+230,unit,chow-chow,Chow Chow,Chow chow,चायोट,True,daily,tn,insufficient_replicated_breadth
+229,hindi,rice,Rice,Rice,चावल,False,,,config/registry/census/README.md#names (DES)
+223,hindi,mousambi-sweet-lime,Mousambi(Sweet Lime),Mosambi (sweet lime),मौसंबी,True,,,Proposed Hindi name for owner review
+219,hindi,br,Bihar,Bihar,बिहार,False,,br,config/registry/census/README.md#names (NBO)
+216,hindi,red-gram-arhar-tur-whole,Red gram/Arhar/Tur(whole),Arhar (whole tur),साबुत अरहर,False,,,config/registry/census/README.md#names (DES)
+216,hindi,wood,Wood,Wood,इमारती लकड़ी,True,,,Proposed Hindi name for owner review
+210,hindi,black-gram-urd-beans-whole,Black Gram(Urd Beans)(Whole),Whole urad,साबुत उड़द,False,,,config/registry/census/README.md#names (DES)
+204,hindi,indian-beans-seam,Indian Beans(Seam),Sem (Indian beans),सेम की फली,True,,,Proposed Hindi name for owner review
+192,hindi,spinach,Spinach,Spinach,पालक,True,,,Proposed Hindi name for owner review
+174,unit,tapioca,Tapioca,Tapioca,टैपिओका,True,historical,tn,insufficient_replicated_breadth
+172,hindi,grapes,Grapes,Grapes,अंगूर,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+160,hindi,water-melon,Water Melon,Watermelon,तरबूज,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+159,unit,tapioca,Tapioca,Tapioca,टैपिओका,True,daily,tn,insufficient_replicated_breadth
+152,hindi,jowar-sorghum,Jowar(Sorghum),Jowar (sorghum),ज्वार,False,,,config/registry/census/README.md#names (DES)
+144,hindi,paddy-basmati,Paddy(Basmati),Basmati paddy,बासमती धान,True,,,"config/registry/census/README.md#names (DES base crop, verify qualified Hindi name)"
+143,hindi,methi-leaves,Methi(Leaves),Methi leaves,मेथी के पत्ते,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+142,hindi,custard-apple-sharifa,Custard Apple(Sharifa),Custard apple (sharifa),सीताफल,True,,,Proposed Hindi name for owner review
+138,hindi,mushroom,Mushroom,Mushroom,मशरूम,True,,,Proposed Hindi name for owner review
+134,hindi,jk,Jammu and Kashmir,Jammu and Kashmir,जम्मू और कश्मीर,False,,jk,config/registry/census/README.md#names (NBO)
+134,hindi,pineapple,Pineapple,Pineapple,अनानास,True,,,Proposed Hindi name for owner review
+132,hindi,green-gram-moong-whole,Green Gram(Moong)(Whole),Whole moong,साबुत मूंग,False,,,config/registry/census/README.md#names (DES)
+125,hindi,french-beans-frasbean,French Beans(Frasbean),French beans,फ्रेंच बीन्स,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+121,hindi,sesamum-sesame-gingelly-til,"Sesamum(Sesame,Gingelly,Til)",Sesame (til),तिल,False,,,config/registry/census/README.md#names (DES)
+117,hindi,turnip,Turnip,Turnip,शलगम,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+115,hindi,gur-jaggery,Gur(Jaggery),Gur (jaggery),गुड़,False,,,config/registry/census/README.md#names (DES)
+110,hindi,guar,Guar,Guar,ग्वार,True,,,Proposed Hindi name for owner review
+108,hindi,tamarind-fruit,Tamarind Fruit,Tamarind fruit,इमली,False,,,config/registry/census/README.md#names (DES)
+104,hindi,fish,Fish,Fish,मछली,False,,,config/registry/census/README.md#names (DES)
+102,hindi,little-gourd-kundru,Little gourd(Kundru),Kundru (ivy gourd),कुंदरू,True,,,Proposed Hindi name for owner review
+101,hindi,lentil-masur-whole,Lentil(Masur)(Whole),Whole masur,साबुत मसूर,False,,,config/registry/census/README.md#names (DES)
+100,hindi,peas-wet,Peas Wet,Fresh peas,ताज़ी मटर,True,,,Proposed Hindi name for owner review
+98,hindi,rose-local,Rose(Local),Local rose,देसी गुलाब,True,,,Proposed Hindi name for owner review
+90,hindi,firewood,Firewood,Firewood,जलाऊ लकड़ी,True,,,Proposed Hindi name for owner review
+89,hindi,marigold-calcutta,Marigold(Calcutta),Calcutta marigold,कलकत्ता गेंदा,True,,,Proposed Hindi name for owner review
+89,hindi,pointed-gourd-parval,Pointed gourd(Parval),Parwal (pointed gourd),परवल,True,,,Proposed Hindi name for owner review
+88,unit,bitter-gourd,Bitter gourd,Bitter gourd,करेला,True,historical,kl,market_unit_conflict: Omalloor Market
+86,hindi,sweet-corn,Sweet Corn ,Sweet corn,स्वीट कॉर्न,True,,,Proposed Hindi name for owner review
+86,unit,sweet-corn,Sweet Corn ,Sweet corn,स्वीट कॉर्न,True,daily,tn,insufficient_replicated_breadth
+81,hindi,kinnow,Kinnow,Kinnow,किन्नू,True,,,Proposed Hindi name for owner review
+78,hindi,chilly-capsicum,Chilly Capsicum,Chilli capsicum,मिर्च (कैप्सिकम),True,,,Proposed Hindi name for owner review
+74,hindi,mn,Manipur,Manipur,मणिपुर,False,,mn,config/registry/census/README.md#names (NBO)
+73,unit,custard-apple-sharifa,Custard Apple(Sharifa),Custard apple (sharifa),सीताफल,True,historical,tn,insufficient_replicated_breadth
+71,unit,onion,Onion,Onion,प्याज,True,historical,hr,market_unit_conflict: Rania APMC | Rania(Jiwan nagar) APMC
+71,hindi,sweet-pumpkin,Sweet Pumpkin,Sweet pumpkin,मीठा कद्दू,True,,,Proposed Hindi name for owner review
+66,hindi,guar-seed-cluster-beans-seed,Guar Seed(Cluster Beans Seed),Guar seed,ग्वार के बीज,True,,,Proposed Hindi name for owner review
+62,hindi,cummin-seed-jeera,Cummin Seed(Jeera),Jeera (cumin seed),जीरा,False,,,config/registry/census/README.md#names (DES)
+61,hindi,pea-pod-pea-cod,Pea Pod/Pea Cod/हरी मटर,Green pea pods,हरी मटर की फलियाँ,True,,,Proposed Hindi name for owner review
+60,hindi,kabuli-chana-chickpeas-white,Kabuli Chana(Chickpeas-White),Kabuli chana,काबुली चना,True,,,Proposed Hindi name for owner review
+59,unit,custard-apple-sharifa,Custard Apple(Sharifa),Custard apple (sharifa),सीताफल,True,daily,tn,insufficient_replicated_breadth
+54,hindi,chili-red,Chili Red,Red chilli,लाल मिर्च,True,,,Proposed Hindi name for owner review
+54,unit,tapioca,Tapioca,Tapioca,टैपिओका,True,historical,kl,insufficient_replicated_breadth
+53,hindi,arecanut-betelnut-supari,Arecanut(Betelnut/Supari),Arecanut (supari),सुपारी,False,,,config/registry/census/README.md#names (DES)
+53,unit,cabbage,Cabbage,Cabbage,पत्तागोभी,True,historical,kl,state_price_divergence
+53,unit,orange,Orange,Orange,संतरा,True,historical,tn,count_or_weight_unresolved
+51,hindi,sponge-gourd,Sponge gourd,Sponge gourd,घिया तोरी,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+49,hindi,betal-leaves,Betal Leaves,Betel leaves,पान के पत्ते,True,,,Proposed Hindi name for owner review
+48,unit,kabuli-chana-chickpeas-white,Kabuli Chana(Chickpeas-White),Kabuli chana,काबुली चना,True,historical,mp,insufficient_replicated_breadth
+47,hindi,black-gram-dal-urd-dal,Black Gram Dal(Urd Dal),Urad dal,उड़द दाल,False,,,config/registry/census/README.md#names (DES)
+47,hindi,masur-dal,Masur Dal,Masur dal,मसूर दाल,False,,,config/registry/census/README.md#names (DES)
+46,hindi,papaya-raw,Papaya(Raw),Raw papaya,कच्चा पपीता,True,,,Proposed Hindi name for owner review
+45,hindi,jasmine,Jasmine,Jasmine,चमेली,True,,,Proposed Hindi name for owner review
+43,unit,orange,Orange,Orange,संतरा,True,daily,tn,count_or_weight_unresolved
+42,hindi,paddy-fine-superfine-grade-a,Paddy(Fine/Superfine/Grade A),Fine or Grade A paddy,महीन या ग्रेड ए धान,True,,,"config/registry/census/README.md#names (DES base crop, verify qualified Hindi name)"
+42,hindi,buttery,buttery,Buttery pulse,बटरी,True,,,Proposed Hindi name for owner review
+41,hindi,an,Andaman and Nicobar Islands,Andaman and Nicobar Islands,अंडमान और निकोबार द्वीपसमूह,False,,an,config/registry/census/README.md#names (NBO)
+40,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,historical,mp,bunch_or_weight_unresolved
+39,hindi,field-pea,Field Pea,Field pea,खेत मटर,True,,,Proposed Hindi name for owner review
+39,hindi,gram-raw-chholia,Gram Raw(Chholia),Green chana (chholia),हरा चना,True,,,Proposed Hindi name for owner review
+39,unit,turnip,Turnip,Turnip,शलगम,True,historical,tn,state_price_divergence
+38,hindi,corriander-seed,Corriander seed,Coriander seed,धनिया बीज,True,,,Proposed Hindi name for owner review
+38,unit,buttery,buttery,Buttery pulse,बटरी,True,historical,mp,insufficient_replicated_breadth
+37,unit,bhindi-ladies-finger,Bhindi(Ladies Finger),Bhindi (lady finger),भिंडी,True,historical,gj,market_unit_conflict: Talalagir APMC
+37,unit,fish,Fish,Fish,मछली,True,historical,dl,trade_weight_unverified
+37,hindi,ground-nut-seed,Ground Nut Seed,Groundnut seed,मूंगफली बीज,True,,,Proposed Hindi name for owner review
+37,hindi,karbuja-musk-melon,Karbuja(Musk Melon),Muskmelon (kharbuja),खरबूजा,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+37,hindi,lak-teora,Lak(Teora),Khesari (teora),खेसारी,True,,,Proposed Hindi name for owner review
+37,hindi,ragi-finger-millet,Ragi(Finger Millet),Ragi (finger millet),रागी,False,,,config/registry/census/README.md#names (DES)
+37,unit,spinach,Spinach,Spinach,पालक,True,historical,mp,bunch_or_weight_unresolved
+36,hindi,nl,Nagaland,Nagaland,नगालैंड,False,,nl,config/registry/census/README.md#names (NBO)
+34,unit,spinach,Spinach,Spinach,पालक,True,historical,mh,bunch_or_weight_unresolved
+33,unit,guar-seed-cluster-beans-seed,Guar Seed(Cluster Beans Seed),Guar seed,ग्वार के बीज,True,historical,rj,insufficient_replicated_breadth
+33,unit,methi-leaves,Methi(Leaves),Methi leaves,मेथी के पत्ते,True,historical,mh,bunch_or_weight_unresolved
+33,hindi,turmeric,Turmeric,Turmeric,हल्दी,False,,,config/registry/census/README.md#names (DES)
+32,hindi,dry-chillies,Dry Chillies,Dry chillies,सूखी मिर्च,True,,,Proposed Hindi name for owner review
+32,hindi,leafy-vegetable,Leafy Vegetable,Leafy vegetables,पत्तेदार सब्ज़ियाँ,True,,,Proposed Hindi name for owner review
+32,hindi,tinda,Tinda,Tinda,टिंडा,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+31,unit,fish,Fish,Fish,मछली,True,daily,dl,trade_weight_unverified
+31,unit,gram-raw-chholia,Gram Raw(Chholia),Green chana (chholia),हरा चना,True,historical,up,insufficient_replicated_breadth
+31,unit,turnip,Turnip,Turnip,शलगम,True,daily,tn,state_price_divergence
+30,unit,green-chilli,Green Chilli,Green chilli,हरी मिर्च,True,historical,tr,state_price_divergence
+30,hindi,ml,Meghalaya,Meghalaya,मेघालय,False,,ml,config/registry/census/README.md#names (NBO)
+30,unit,methi-leaves,Methi(Leaves),Methi leaves,मेथी के पत्ते,True,historical,mp,bunch_or_weight_unresolved
+29,unit,guar-seed-cluster-beans-seed,Guar Seed(Cluster Beans Seed),Guar seed,ग्वार के बीज,True,historical,gj,insufficient_replicated_breadth
+29,hindi,ladies-finger,Ladies Finger,Lady finger,भिंडी,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+29,hindi,seetapal,Seetapal,Custard apple (seetapal),सीताफल,True,,,Proposed Hindi name for owner review
+28,unit,capsicum,Capsicum,Capsicum,शिमला मिर्च,True,historical,pb,market_unit_conflict: Patti APMC
+28,hindi,ch,Chandigarh,Chandigarh,चंडीगढ़,False,,ch,config/registry/census/README.md#names (NBO)
+28,hindi,kakada,Kakada,Kakada jasmine,काकड़ा चमेली,True,,,Proposed Hindi name for owner review
+27,hindi,black-pepper,Black pepper,Black pepper,काली मिर्च,False,,,config/registry/census/README.md#names (DES)
+27,unit,brinjal,Brinjal,Brinjal,बैंगन,True,historical,up,market_unit_conflict: Khandhla APMC
+27,hindi,ginger-dry,Ginger(Dry),Dried ginger,सोंठ,True,,,"config/registry/census/README.md#names (DES base crop, verify qualified Hindi name)"
+27,unit,lak-teora,Lak(Teora),Khesari (teora),खेसारी,True,historical,mp,insufficient_replicated_breadth
+27,unit,spinach,Spinach,Spinach,पालक,True,historical,pb,bunch_or_weight_unresolved
+27,hindi,squash-chappal-kadoo,Squash(Chappal Kadoo),Squash (chappal kadoo),स्क्वैश,True,,,Proposed Hindi name for owner review
+26,hindi,copra,Copra,Copra,कोपरा,False,,,config/registry/census/README.md#names (DES)
+26,hindi,linseed,Linseed,Linseed,अलसी,False,,,config/registry/census/README.md#names (DES)
+26,hindi,other-green-and-fresh-vegetables,Other green and fresh vegetables,Other fresh green vegetables,अन्य ताज़ी हरी सब्ज़ियाँ,True,,,Proposed Hindi name for owner review
+25,hindi,methi-seeds,Methi Seeds,Methi seeds,मेथी बीज,False,,,config/registry/census/README.md#names (DES)
+25,unit,spinach,Spinach,Spinach,पालक,True,historical,hr,bunch_or_weight_unresolved
+24,hindi,baby-corn,Baby Corn,Baby corn,बेबी कॉर्न,True,,,Proposed Hindi name for owner review
+24,unit,baby-corn,Baby Corn,Baby corn,बेबी कॉर्न,True,daily,tn,insufficient_replicated_breadth
+23,hindi,peas-dry,Peas(Dry),Dry peas,सूखी मटर,True,,,Proposed Hindi name for owner review
+23,hindi,pegeon-pea-arhar-fali,Pegeon Pea(Arhar Fali),Arhar pods (arhar fali),अरहर की फली,True,,,Proposed Hindi name for owner review
+22,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,historical,mh,bunch_or_weight_unresolved
+22,hindi,kodo-millet-varagu,Kodo Millet(Varagu),Kodo millet (varagu),कोदो,True,,,Proposed Hindi name for owner review
+21,hindi,jack-fruit-ripe,Jack Fruit(Ripe),Ripe jackfruit,पका कटहल,True,,,Proposed Hindi name for owner review
+21,hindi,sunflower-sunflower-seed,Sunflower/Sunflower Seed,Sunflower seed,सूरजमुखी के बीज,False,,,config/registry/census/README.md#names (DES)
+20,hindi,green-gram-dal-moong-dal,Green Gram Dal(Moong Dal),Moong dal,मूंग दाल,False,,,config/registry/census/README.md#names (DES)
+20,hindi,tube-rose-loose,Tube Rose(Loose),Loose tuberose,रजनीगंधा (खुले फूल),True,,,Proposed Hindi name for owner review
+19,hindi,barley-jau,Barley(Jau),Barley (jau),जौ,False,,,config/registry/census/README.md#names (DES)
+19,hindi,bengal-gram-dal-chana-dal,Bengal Gram Dal(Chana Dal),Chana dal,चना दाल,False,,,config/registry/census/README.md#names (DES)
+19,hindi,broken-rice,Broken Rice,Broken rice,टूटा चावल,True,,,Proposed Hindi name for owner review
+19,unit,coconut,Coconut,Coconut,नारियल,True,historical,kl,count_or_weight_unresolved
+18,unit,broken-rice,Broken Rice,Broken rice,टूटा चावल,True,historical,up,insufficient_replicated_breadth
+18,unit,ladies-finger,Ladies Finger,Lady finger,भिंडी,True,historical,ka,insufficient_replicated_breadth
+18,unit,methi-leaves,Methi(Leaves),Methi leaves,मेथी के पत्ते,True,historical,gj,bunch_or_weight_unresolved
+18,hindi,persimon-japani-fal,Persimon(Japani Fal),Persimmon (japani fal),जापानी फल,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+17,unit,chili-red,Chili Red,Red chilli,लाल मिर्च,True,historical,mp,market_unit_conflict: Kailaras APMC
+17,hindi,cowpea-lobia-karamani,Cowpea(Lobia/Karamani),Cowpea (lobia),लोबिया,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+17,hindi,jute,Jute,Jute,जूट,True,,,Proposed Hindi name for owner review
+17,hindi,mango,Mango,Mango,आम,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+17,unit,peas-dry,Peas(Dry),Dry peas,सूखी मटर,True,historical,up,insufficient_replicated_breadth
+17,unit,seetapal,Seetapal,Custard apple (seetapal),सीताफल,True,historical,mh,insufficient_replicated_breadth
+16,unit,black-pepper,Black pepper,Black pepper,काली मिर्च,True,historical,kl,insufficient_replicated_breadth
+16,unit,kodo-millet-varagu,Kodo Millet(Varagu),Kodo millet (varagu),कोदो,True,historical,mp,insufficient_replicated_breadth
+16,unit,linseed,Linseed,Linseed,अलसी,True,historical,mp,insufficient_replicated_breadth
+16,unit,methi-leaves,Methi(Leaves),Methi leaves,मेथी के पत्ते,True,historical,hr,bunch_or_weight_unresolved
+16,hindi,safflower,Safflower,Safflower,कुसुम बीज,False,,,config/registry/census/README.md#names (DES)
+16,unit,spinach,Spinach,Spinach,पालक,True,historical,hp,bunch_or_weight_unresolved
+16,unit,turnip,Turnip,Turnip,शलगम,True,historical,pb,market_unit_conflict: Patti APMC
+15,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,historical,gj,bunch_or_weight_unresolved
+15,hindi,ga,Goa,Goa,गोवा,False,,ga,config/registry/census/README.md#names (NBO)
+15,unit,methi-leaves,Methi(Leaves),Methi leaves,मेथी के पत्ते,True,historical,pb,bunch_or_weight_unresolved
+14,unit,persimon-japani-fal,Persimon(Japani Fal),Persimmon (japani fal),जापानी फल,True,historical,hp,insufficient_replicated_breadth
+14,hindi,red-gram-split-arhar-dal-tur-dal,Red gram split/Arhar dal/Tur dal,Arhar dal (tur dal),अरहर दाल,False,,,config/registry/census/README.md#names (DES)
+14,hindi,soanf,Soanf,Saunf (fennel),सौंफ,True,,,Proposed Hindi name for owner review
+13,hindi,ber-zizyphus-borehannu,Ber(Zizyphus/Borehannu),Ber (Indian jujube),बेर,True,,,Proposed Hindi name for owner review
+13,unit,coconut,Coconut,Coconut,नारियल,True,historical,ka,count_or_weight_unresolved
+13,unit,fish,Fish,Fish,मछली,True,historical,tr,trade_weight_unverified
+13,unit,fish,Fish,Fish,मछली,True,historical,up,trade_weight_unverified
+13,hindi,long-melon-kakri,Long Melon(Kakri),Kakri (long melon),ककड़ी,True,,,Proposed Hindi name for owner review
+13,unit,pea-pod-pea-cod,Pea Pod/Pea Cod/हरी मटर,Green pea pods,हरी मटर की फलियाँ,True,historical,pb,market_unit_conflict: Patti APMC
+13,hindi,tobacco,Tobacco,Tobacco,तंबाकू,False,,,config/registry/census/README.md#names (DES)
+12,unit,banana,Banana,Banana,केला,True,historical,ap,count_or_weight_unresolved
+12,hindi,cashewnuts,Cashewnuts,Cashew nuts,काजू,False,,,config/registry/census/README.md#names (DES)
+12,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,historical,hp,bunch_or_weight_unresolved
+12,unit,pegeon-pea-arhar-fali,Pegeon Pea(Arhar Fali),Arhar pods (arhar fali),अरहर की फली,True,historical,up,insufficient_replicated_breadth
+11,unit,cucumbar-kheera,Cucumbar(Kheera),Cucumber (kheera),खीरा,True,historical,up,market_unit_conflict: Khandhla APMC
+11,hindi,fig-anjura-anjeer,Fig(Anjura/Anjeer),Fig (anjeer),अंजीर,True,,,Proposed Hindi name for owner review
+11,unit,karbuja-musk-melon,Karbuja(Musk Melon),Muskmelon (kharbuja),खरबूजा,True,daily,tn,insufficient_replicated_breadth
+11,hindi,mustard-oil,Mustard Oil,Mustard oil,सरसों तेल,False,,,config/registry/census/README.md#names (DES)
+11,unit,spinach,Spinach,Spinach,पालक,True,daily,mh,bunch_or_weight_unresolved
+10,unit,methi-leaves,Methi(Leaves),Methi leaves,मेथी के पत्ते,True,historical,hp,bunch_or_weight_unresolved
+10,hindi,pear-marasebu,Pear(Marasebu),Pear (marasebu),नाशपाती,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+10,hindi,plum,Plum,Plum,आलूबुखारा,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+10,unit,spinach,Spinach,Spinach,पालक,True,historical,cg,bunch_or_weight_unresolved
+10,hindi,tube-flower,Tube Flower,Tube flower,ट्यूब फ्लावर,True,,,Proposed Hindi name for owner review
+10,unit,turmeric,Turmeric,Turmeric,हल्दी,True,historical,up,market_unit_conflict: Ghaziabad APMC | Puranpur APMC
+9,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,daily,mh,bunch_or_weight_unresolved
+9,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,historical,pb,bunch_or_weight_unresolved
+9,unit,kabuli-chana-chickpeas-white,Kabuli Chana(Chickpeas-White),Kabuli chana,काबुली चना,True,historical,gj,insufficient_replicated_breadth
+9,unit,leafy-vegetable,Leafy Vegetable,Leafy vegetables,पत्तेदार सब्ज़ियाँ,True,daily,ts,bunch_or_weight_unresolved
+9,unit,long-melon-kakri,Long Melon(Kakri),Kakri (long melon),ककड़ी,True,historical,kl,insufficient_replicated_breadth
+9,unit,methi-leaves,Methi(Leaves),Methi leaves,मेथी के पत्ते,True,daily,mh,bunch_or_weight_unresolved
+9,unit,other-green-and-fresh-vegetables,Other green and fresh vegetables,Other fresh green vegetables,अन्य ताज़ी हरी सब्ज़ियाँ,True,daily,ts,trade_form_unidentified
+9,unit,other-green-and-fresh-vegetables,Other green and fresh vegetables,Other fresh green vegetables,अन्य ताज़ी हरी सब्ज़ियाँ,True,historical,ts,trade_form_unidentified
+9,hindi,rajgir,Rajgir,Rajgira,राजगिरा,True,,,Proposed Hindi name for owner review
+9,unit,turmeric,Turmeric,Turmeric,हल्दी,True,historical,mh,insufficient_replicated_breadth
+8,hindi,ajwan,Ajwan,Ajwain (carom seed),अजवाइन,True,,,Proposed Hindi name for owner review
+8,unit,amaranthus,Amaranthus,Amaranth greens,चौलाई का साग,True,daily,kl,bunch_or_weight_unresolved
+8,unit,banana,Banana,Banana,केला,True,historical,mh,count_or_weight_unresolved
+8,unit,black-pepper,Black pepper,Black pepper,काली मिर्च,True,historical,ka,insufficient_replicated_breadth
+8,unit,karbuja-musk-melon,Karbuja(Musk Melon),Muskmelon (kharbuja),खरबूजा,True,historical,tn,insufficient_replicated_breadth
+8,hindi,kulthi-horse-gram,Kulthi(Horse Gram),Horse gram (kulthi),कुल्थी,True,,,Proposed Hindi name for owner review
+8,unit,pegeon-pea-arhar-fali,Pegeon Pea(Arhar Fali),Arhar pods (arhar fali),अरहर की फली,True,historical,gj,insufficient_replicated_breadth
+8,unit,seetapal,Seetapal,Custard apple (seetapal),सीताफल,True,daily,mh,insufficient_replicated_breadth
+8,hindi,thogrikai,Thogrikai,Green pigeon pea pods,अरहर की हरी फली,True,,,Proposed Hindi name for owner review
+8,unit,tobacco,Tobacco,Tobacco,तंबाकू,True,historical,up,insufficient_replicated_breadth
+7,hindi,cock,Cock,Cock,मुर्गा,True,,,Proposed Hindi name for owner review
+7,hindi,coconut-seed,Coconut Seed,Coconut seed,बीज नारियल,True,,,Proposed Hindi name for owner review
+7,hindi,coffee,Coffee,Coffee,कॉफी,False,,,config/registry/census/README.md#names (DES)
+7,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,historical,hr,bunch_or_weight_unresolved
+7,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,historical,rj,bunch_or_weight_unresolved
+7,hindi,dhaincha,Dhaincha,Dhaincha,ढैंचा,True,,,Proposed Hindi name for owner review
+7,unit,dhaincha,Dhaincha,Dhaincha,ढैंचा,True,historical,rj,insufficient_replicated_breadth
+7,hindi,field-bean-anumulu,Field Bean(Anumulu),Field bean (anumulu),सेम,True,,,Proposed Hindi name for owner review
+7,unit,field-bean-anumulu,Field Bean(Anumulu),Field bean (anumulu),सेम,True,daily,ts,insufficient_replicated_breadth
+7,unit,fig-anjura-anjeer,Fig(Anjura/Anjeer),Fig (anjeer),अंजीर,True,daily,tn,insufficient_replicated_breadth
+7,hindi,foxtail-millet-navane,Foxtail Millet(Navane),Foxtail millet (navane),कंगनी,True,,,Proposed Hindi name for owner review
+7,unit,jack-fruit-ripe,Jack Fruit(Ripe),Ripe jackfruit,पका कटहल,True,daily,tn,insufficient_replicated_breadth
+7,unit,jack-fruit-ripe,Jack Fruit(Ripe),Ripe jackfruit,पका कटहल,True,historical,tn,insufficient_replicated_breadth
+7,unit,leafy-vegetable,Leafy Vegetable,Leafy vegetables,पत्तेदार सब्ज़ियाँ,True,historical,ts,bunch_or_weight_unresolved
+7,unit,linseed,Linseed,Linseed,अलसी,True,historical,rj,insufficient_replicated_breadth
+7,unit,mint-pudina,Mint(Pudina),Mint (pudina),पुदीना,True,historical,gj,bunch_or_weight_unresolved
+7,unit,other-green-and-fresh-vegetables,Other green and fresh vegetables,Other fresh green vegetables,अन्य ताज़ी हरी सब्ज़ियाँ,True,historical,mp,trade_form_unidentified
+7,hindi,seemebadnekai,Seemebadnekai,Chow chow (seemebadnekai),सीमे बदनेकाई,True,,,Proposed Hindi name for owner review
+7,unit,spinach,Spinach,Spinach,पालक,True,historical,dl,bunch_or_weight_unresolved
+7,hindi,sugar,Sugar,Sugar,चीनी,False,,,config/registry/census/README.md#names (DES)
+7,unit,thogrikai,Thogrikai,Green pigeon pea pods,अरहर की हरी फली,True,historical,ka,insufficient_replicated_breadth
+7,hindi,wild-cucumber,Wild Cucumber,Wild cucumber,जंगली खीरा,True,,,Proposed Hindi name for owner review
+7,unit,wild-cucumber,Wild Cucumber,Wild cucumber,जंगली खीरा,True,daily,ts,insufficient_replicated_breadth
+6,hindi,amranthas-red,Amranthas Red,Red amaranth greens,लाल चौलाई,True,,,Proposed Hindi name for owner review
+6,unit,cabbage,Cabbage,Cabbage,पत्तागोभी,True,daily,kl,state_price_divergence
+6,unit,cashewnuts,Cashewnuts,Cashew nuts,काजू,True,historical,ap,insufficient_replicated_breadth
+6,unit,coffee,Coffee,Coffee,कॉफी,True,historical,kl,insufficient_replicated_breadth
+6,unit,ginger-dry,Ginger(Dry),Dried ginger,सोंठ,True,historical,ka,state_price_divergence
+6,hindi,groundnut-pods-raw,Groundnut pods(raw),Raw groundnut pods,कच्ची मूंगफली की फलियाँ,True,,,Proposed Hindi name for owner review
+6,hindi,isabgul-psyllium,Isabgul(Psyllium),Isabgol (psyllium),इसबगोल,True,,,Proposed Hindi name for owner review
+6,unit,kodo-millet-varagu,Kodo Millet(Varagu),Kodo millet (varagu),कोदो,True,daily,mp,insufficient_replicated_breadth
+6,unit,kulthi-horse-gram,Kulthi(Horse Gram),Horse gram (kulthi),कुल्थी,True,historical,ka,insufficient_replicated_breadth
+6,unit,ladies-finger,Ladies Finger,Lady finger,भिंडी,True,daily,ts,insufficient_replicated_breadth
+6,unit,lak-teora,Lak(Teora),Khesari (teora),खेसारी,True,historical,cg,insufficient_replicated_breadth
+6,unit,leafy-vegetable,Leafy Vegetable,Leafy vegetables,पत्तेदार सब्ज़ियाँ,True,historical,pb,bunch_or_weight_unresolved
+6,hindi,lilly,Lilly,Lily,लिली,True,,,Proposed Hindi name for owner review
+6,hindi,mahua,Mahua,Mahua,महुआ,True,,,Proposed Hindi name for owner review
+6,unit,mahua,Mahua,Mahua,महुआ,True,historical,cg,insufficient_replicated_breadth
+6,hindi,marigold-loose,Marigold(loose),Loose marigold,गेंदा (खुले फूल),True,,,Proposed Hindi name for owner review
+6,hindi,mataki,Mataki,Moth bean,मोठ,True,,,Proposed Hindi name for owner review
+6,hindi,millets,Millets,Millets,मोटे अनाज,True,,,Proposed Hindi name for owner review
+6,hindi,round-gourd,Round gourd,Round gourd,गोल लौकी,True,,,Proposed Hindi name for owner review
+6,unit,soanf,Soanf,Saunf (fennel),सौंफ,True,historical,gj,insufficient_replicated_breadth
+6,unit,spinach,Spinach,Spinach,पालक,True,historical,gj,bunch_or_weight_unresolved
+6,unit,turmeric,Turmeric,Turmeric,हल्दी,True,historical,ap,insufficient_replicated_breadth
+6,hindi,turmeric-raw,Turmeric(raw),Raw turmeric,कच्ची हल्दी,True,,,Proposed Hindi name for owner review
+5,unit,ajwan,Ajwan,Ajwain (carom seed),अजवाइन,True,historical,gj,insufficient_replicated_breadth
+5,hindi,alasande-gram,Alasande Gram,Alasande gram,अलसंदे (लोबिया),True,,,Proposed Hindi name for owner review
+5,unit,alasande-gram,Alasande Gram,Alasande gram,अलसंदे (लोबिया),True,historical,ka,insufficient_replicated_breadth
+5,unit,cabbage,Cabbage,Cabbage,पत्तागोभी,True,historical,nl,state_price_divergence
+5,hindi,carnation,Carnation,Carnation,कार्नेशन,True,,,Proposed Hindi name for owner review
+5,hindi,coconut-oil,Coconut Oil,Coconut oil,नारियल तेल,False,,,config/registry/census/README.md#names (DES)
+5,hindi,cotton-seed,Cotton Seed,Cottonseed,बिनौला,False,,,config/registry/census/README.md#names (DES)
+5,unit,cowpea-lobia-karamani,Cowpea(Lobia/Karamani),Cowpea (lobia),लोबिया,True,historical,rj,insufficient_replicated_breadth
+5,unit,foxtail-millet-navane,Foxtail Millet(Navane),Foxtail millet (navane),कंगनी,True,historical,ka,insufficient_replicated_breadth
+5,hindi,goat,Goat,Goat,बकरी,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+5,unit,gram-raw-chholia,Gram Raw(Chholia),Green chana (chholia),हरा चना,True,historical,gj,insufficient_replicated_breadth
+5,unit,karbuja-musk-melon,Karbuja(Musk Melon),Muskmelon (kharbuja),खरबूजा,True,historical,pb,insufficient_replicated_breadth
+5,hindi,lint,Lint,Cotton lint,रुई,True,,,Proposed Hindi name for owner review
+5,unit,mango,Mango,Mango,आम,True,daily,tn,insufficient_replicated_breadth
+5,unit,mango,Mango,Mango,आम,True,historical,tn,insufficient_replicated_breadth
+5,unit,orange,Orange,Orange,संतरा,True,historical,mn,state_price_divergence
+5,unit,rajgir,Rajgir,Rajgira,राजगिरा,True,historical,mh,no_screened_quotes
+5,hindi,rice-fine-superfine-grade-a,Rice(Fine/Superfine/Grade A),Fine or Grade A rice,महीन या ग्रेड ए चावल,True,,,"config/registry/census/README.md#names (DES base crop, verify qualified Hindi name)"
+5,unit,rice-fine-superfine-grade-a,Rice(Fine/Superfine/Grade A),Fine or Grade A rice,महीन या ग्रेड ए चावल,True,daily,wb,insufficient_replicated_breadth
+5,unit,seemebadnekai,Seemebadnekai,Chow chow (seemebadnekai),सीमे बदनेकाई,True,historical,ka,insufficient_replicated_breadth
+5,hindi,surat-beans-papadi,Surat Beans(Papadi),Surat beans (papadi),सूरती पापड़ी,True,,,Proposed Hindi name for owner review
+5,unit,surat-beans-papadi,Surat Beans(Papadi),Surat beans (papadi),सूरती पापड़ी,True,historical,gj,insufficient_replicated_breadth
+5,unit,tapioca,Tapioca,Tapioca,टैपिओका,True,daily,kl,insufficient_replicated_breadth
+5,unit,tomato,Tomato,Tomato,टमाटर,True,daily,tr,state_price_divergence
+5,hindi,yam,Yam,Yam,जिमीकंद,True,,,Proposed Hindi name for owner review
+5,unit,yam,Yam,Yam,जिमीकंद,True,historical,cg,insufficient_replicated_breadth
+4,unit,amranthas-red,Amranthas Red,Red amaranth greens,लाल चौलाई,True,historical,kl,bunch_or_weight_unresolved
+4,hindi,astera,Astera,Aster,एस्टर,True,,,Proposed Hindi name for owner review
+4,unit,banana,Banana,Banana,केला,True,daily,mh,count_or_weight_unresolved
+4,unit,ber-zizyphus-borehannu,Ber(Zizyphus/Borehannu),Ber (Indian jujube),बेर,True,historical,hr,insufficient_replicated_breadth
+4,unit,bhindi-ladies-finger,Bhindi(Ladies Finger),Bhindi (lady finger),भिंडी,True,daily,mp,state_price_divergence
+4,hindi,bull,Bull,Bull,सांड,True,,,Proposed Hindi name for owner review
+4,unit,cabbage,Cabbage,Cabbage,पत्तागोभी,True,daily,tr,state_price_divergence
+4,unit,cashewnuts,Cashewnuts,Cashew nuts,काजू,True,daily,ap,insufficient_replicated_breadth
+4,unit,cauliflower,Cauliflower,Cauliflower,फूलगोभी,True,daily,kl,state_price_divergence
+4,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,historical,kl,bunch_or_weight_unresolved
+4,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,historical,up,bunch_or_weight_unresolved
+4,unit,cotton-seed,Cotton Seed,Cottonseed,बिनौला,True,historical,gj,insufficient_replicated_breadth
+4,unit,cowpea-lobia-karamani,Cowpea(Lobia/Karamani),Cowpea (lobia),लोबिया,True,historical,ka,insufficient_replicated_breadth
+4,unit,custard-apple-sharifa,Custard Apple(Sharifa),Custard apple (sharifa),सीताफल,True,historical,ts,insufficient_replicated_breadth
+4,unit,fig-anjura-anjeer,Fig(Anjura/Anjeer),Fig (anjeer),अंजीर,True,historical,tn,insufficient_replicated_breadth
+4,unit,fish,Fish,Fish,मछली,True,daily,up,trade_weight_unverified
+4,unit,green-chilli,Green Chilli,Green chilli,हरी मिर्च,True,daily,tr,state_price_divergence
+4,hindi,indian-colza-sarson,Indian Colza(Sarson),Indian colza (sarson),सरसों (कोल्ज़ा),True,,,Proposed Hindi name for owner review
+4,unit,isabgul-psyllium,Isabgul(Psyllium),Isabgol (psyllium),इसबगोल,True,historical,mp,insufficient_replicated_breadth
+4,hindi,jarbara,Jarbara,Gerbera,जरबेरा,True,,,Proposed Hindi name for owner review
+4,hindi,kutki,Kutki,Kutki,कुटकी,True,,,Proposed Hindi name for owner review
+4,unit,lint,Lint,Cotton lint,रुई,True,historical,ka,insufficient_replicated_breadth
+4,hindi,mahedi,Mahedi,Henna,मेहंदी,True,,,Proposed Hindi name for owner review
+4,unit,mahedi,Mahedi,Henna,मेहंदी,True,historical,rj,insufficient_replicated_breadth
+4,unit,millets,Millets,Millets,मोटे अनाज,True,historical,cg,insufficient_replicated_breadth
+4,unit,mint-pudina,Mint(Pudina),Mint (pudina),पुदीना,True,historical,rj,bunch_or_weight_unresolved
+4,unit,onion-green,Onion Green,Green onion,हरा प्याज,True,historical,rj,market_unit_conflict: Jalore APMC
+4,hindi,rose-loose,Rose(Loose)),Loose rose flowers,गुलाब (खुले फूल),True,,,Proposed Hindi name for owner review
+4,unit,rose-loose,Rose(Loose)),Loose rose flowers,गुलाब (खुले फूल),True,historical,ts,loose_flower_unit_unverified
+4,hindi,rubber,Rubber,Rubber,रबर,False,,,config/registry/census/README.md#names (DES)
+4,hindi,she-buffalo,She Buffalo,Female buffalo,भैंस,True,,,Proposed Hindi name for owner review
+4,hindi,taramira,Taramira,Taramira,तारामीरा,True,,,Proposed Hindi name for owner review
+4,hindi,walnut,Walnut,Walnut,अखरोट,False,,,config/registry/census/README.md#names (DES)
+4,unit,walnut,Walnut,Walnut,अखरोट,True,historical,jk,insufficient_replicated_breadth
+4,unit,buttery,buttery,Buttery pulse,बटरी,True,daily,mp,insufficient_replicated_breadth
+4,hindi,nigella-seeds,nigella seeds,Nigella seeds,कलौंजी के बीज,True,,,Proposed Hindi name for owner review
+4,unit,nigella-seeds,nigella seeds,Nigella seeds,कलौंजी के बीज,True,historical,mp,insufficient_replicated_breadth
+3,hindi,absinthe,Absinthe,Absinthe herb,नागदौना,True,,,Proposed Hindi name for owner review
+3,unit,absinthe,Absinthe,Absinthe herb,नागदौना,True,historical,mp,no_screened_quotes
+3,unit,ajwan,Ajwan,Ajwain (carom seed),अजवाइन,True,historical,mp,insufficient_replicated_breadth
+3,hindi,alsandikai,Alsandikai,Alsandikai (cowpea pods),अलसंदी की फली,True,,,Proposed Hindi name for owner review
+3,unit,alsandikai,Alsandikai,Alsandikai (cowpea pods),अलसंदी की फली,True,historical,kl,insufficient_replicated_breadth
+3,unit,banana,Banana,Banana,केला,True,historical,up,count_or_weight_unresolved
+3,hindi,calf,Calf,Calf,बछड़ा,True,,,Proposed Hindi name for owner review
+3,unit,cauliflower,Cauliflower,Cauliflower,फूलगोभी,True,historical,mn,state_price_divergence
+3,unit,chow-chow,Chow Chow,Chow chow,चायोट,True,historical,ts,insufficient_replicated_breadth
+3,hindi,chrysanthemum-loose,Chrysanthemum(Loose),Loose chrysanthemum,गुलदाउदी के खुले फूल,True,,,Proposed Hindi name for owner review
+3,unit,coconut,Coconut,Coconut,नारियल,True,historical,ap,count_or_weight_unresolved
+3,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,historical,dl,bunch_or_weight_unresolved
+3,hindi,cow,Cow,Cow,गाय,True,,,Proposed Hindi name for owner review
+3,unit,custard-apple-sharifa,Custard Apple(Sharifa),Custard apple (sharifa),सीताफल,True,historical,cg,insufficient_replicated_breadth
+3,unit,garlic,Garlic,Garlic,लहसुन,True,daily,pb,unresolved_market_replication
+3,hindi,ghee,Ghee,Ghee,घी,False,,,config/registry/census/README.md#names (DES)
+3,hindi,gladiolus-cut-flower,Gladiolus Cut Flower,Cut gladiolus,ग्लैडियोलस,True,,,Proposed Hindi name for owner review
+3,unit,gram-raw-chholia,Gram Raw(Chholia),Green chana (chholia),हरा चना,True,daily,up,insufficient_replicated_breadth
+3,unit,grapes,Grapes,Grapes,अंगूर,True,historical,gj,state_price_divergence
+3,hindi,groundnut-split,Groundnut(Split),Split groundnut,फूटी मूंगफली,True,,,Proposed Hindi name for owner review
+3,unit,groundnut-split,Groundnut(Split),Split groundnut,फूटी मूंगफली,True,historical,gj,insufficient_replicated_breadth
+3,hindi,hen,Hen,Hen,मुर्गी,False,,,config/registry/census/README.md#names (DES)
+3,unit,indian-beans-seam,Indian Beans(Seam),Sem (Indian beans),सेम की फली,True,historical,jk,state_price_divergence
+3,unit,indian-beans-seam,Indian Beans(Seam),Sem (Indian beans),सेम की फली,True,historical,mp,state_price_divergence
+3,unit,jack-fruit-ripe,Jack Fruit(Ripe),Ripe jackfruit,पका कटहल,True,historical,cg,insufficient_replicated_breadth
+3,unit,kutki,Kutki,Kutki,कुटकी,True,historical,mp,trade_form_unidentified
+3,unit,lak-teora,Lak(Teora),Khesari (teora),खेसारी,True,daily,mp,insufficient_replicated_breadth
+3,unit,leafy-vegetable,Leafy Vegetable,Leafy vegetables,पत्तेदार सब्ज़ियाँ,True,historical,nl,bunch_or_weight_unresolved
+3,unit,leafy-vegetable,Leafy Vegetable,Leafy vegetables,पत्तेदार सब्ज़ियाँ,True,historical,od,bunch_or_weight_unresolved
+3,unit,lemon,Lemon,Lemon,नींबू,True,historical,as,no_screened_quotes
+3,unit,marigold-loose,Marigold(loose),Loose marigold,गेंदा (खुले फूल),True,historical,ts,loose_flower_unit_unverified
+3,unit,methi-leaves,Methi(Leaves),Methi leaves,मेथी के पत्ते,True,daily,hr,bunch_or_weight_unresolved
+3,unit,methi-leaves,Methi(Leaves),Methi leaves,मेथी के पत्ते,True,historical,rj,bunch_or_weight_unresolved
+3,unit,mint-pudina,Mint(Pudina),Mint (pudina),पुदीना,True,daily,mh,bunch_or_weight_unresolved
+3,unit,mousambi-sweet-lime,Mousambi(Sweet Lime),Mosambi (sweet lime),मौसंबी,True,historical,kl,state_price_divergence
+3,unit,onion-green,Onion Green,Green onion,हरा प्याज,True,daily,mh,no_screened_quotes
+3,hindi,ox,Ox,Ox,बैल,True,,,Proposed Hindi name for owner review
+3,unit,pear-marasebu,Pear(Marasebu),Pear (marasebu),नाशपाती,True,historical,tn,insufficient_replicated_breadth
+3,unit,peas-dry,Peas(Dry),Dry peas,सूखी मटर,True,daily,up,insufficient_replicated_breadth
+3,unit,persimon-japani-fal,Persimon(Japani Fal),Persimmon (japani fal),जापानी फल,True,daily,hp,insufficient_replicated_breadth
+3,unit,pumpkin,Pumpkin,Pumpkin,कद्दू,True,historical,an,state_price_divergence
+3,hindi,raibel,Raibel,Raibel jasmine,रायबेल,True,,,Proposed Hindi name for owner review
+3,unit,rubber,Rubber,Rubber,रबर,True,historical,kl,insufficient_replicated_breadth
+3,hindi,same-savi,Same/Savi,Little millet (same/savi),सांवा,True,,,Proposed Hindi name for owner review
+3,unit,same-savi,Same/Savi,Little millet (same/savi),सांवा,True,historical,mp,insufficient_replicated_breadth
+3,hindi,season-leaves,Season Leaves,Season leaves,सीज़न लीव्स,True,,,Proposed Hindi name for owner review
+3,unit,soanf,Soanf,Saunf (fennel),सौंफ,True,historical,rj,insufficient_replicated_breadth
+3,unit,soanf,Soanf,Saunf (fennel),सौंफ,True,historical,up,insufficient_replicated_breadth
+3,unit,spinach,Spinach,Spinach,पालक,True,daily,hr,bunch_or_weight_unresolved
+3,unit,spinach,Spinach,Spinach,पालक,True,historical,rj,bunch_or_weight_unresolved
+3,unit,tobacco,Tobacco,Tobacco,तंबाकू,True,daily,up,insufficient_replicated_breadth
+3,unit,turmeric,Turmeric,Turmeric,हल्दी,True,historical,ts,insufficient_replicated_breadth
+3,hindi,white-muesli,White Muesli,White musli,सफेद मूसली,True,,,Proposed Hindi name for owner review
+3,unit,white-muesli,White Muesli,White musli,सफेद मूसली,True,historical,cg,insufficient_replicated_breadth
+3,hindi,white-peas,White Peas,White peas,सफेद मटर,True,,,Proposed Hindi name for owner review
+3,hindi,nigella,nigella,Nigella,कलौंजी,True,,,Proposed Hindi name for owner review
+3,unit,nigella,nigella,Nigella,कलौंजी,True,historical,mp,insufficient_replicated_breadth
+3,hindi,poppy-seeds,poppy seeds,Poppy seeds,खसखस,True,,,Proposed Hindi name for owner review
+3,unit,poppy-seeds,poppy seeds,Poppy seeds,खसखस,True,historical,mp,insufficient_replicated_breadth
+2,hindi,ambady-mesta-patson,Ambady/Mesta/Patson,Mesta (patson),मेस्टा,False,,,config/registry/census/README.md#names (DES)
+2,unit,ambady-mesta-patson,Ambady/Mesta/Patson,Mesta (patson),मेस्टा,True,historical,cg,insufficient_replicated_breadth
+2,unit,amranthas-red,Amranthas Red,Red amaranth greens,लाल चौलाई,True,daily,kl,bunch_or_weight_unresolved
+2,hindi,asalia,Asalia,Garden cress seed,हालिम के बीज,True,,,Proposed Hindi name for owner review
+2,hindi,ashwagandha,Ashwagandha,Ashwagandha,अश्वगंधा,True,,,Proposed Hindi name for owner review
+2,unit,ashwagandha,Ashwagandha,Ashwagandha,अश्वगंधा,True,historical,mp,no_screened_quotes
+2,hindi,avare-dal,Avare Dal,Hyacinth bean dal,सेम की दाल,True,,,Proposed Hindi name for owner review
+2,unit,avare-dal,Avare Dal,Hyacinth bean dal,सेम की दाल,True,historical,ka,insufficient_replicated_breadth
+2,unit,banana,Banana,Banana,केला,True,daily,wb,count_or_weight_unresolved
+2,unit,ber-zizyphus-borehannu,Ber(Zizyphus/Borehannu),Ber (Indian jujube),बेर,True,daily,hr,insufficient_replicated_breadth
+2,unit,ber-zizyphus-borehannu,Ber(Zizyphus/Borehannu),Ber (Indian jujube),बेर,True,historical,gj,insufficient_replicated_breadth
+2,unit,ber-zizyphus-borehannu,Ber(Zizyphus/Borehannu),Ber (Indian jujube),बेर,True,historical,ts,insufficient_replicated_breadth
+2,unit,bhindi-ladies-finger,Bhindi(Ladies Finger),Bhindi (lady finger),भिंडी,True,historical,br,state_price_divergence
+2,hindi,big-gram,Big Gram,Big gram,बड़ा चना,True,,,Proposed Hindi name for owner review
+2,unit,bitter-gourd,Bitter gourd,Bitter gourd,करेला,True,daily,uk,state_price_divergence
+2,unit,bitter-gourd,Bitter gourd,Bitter gourd,करेला,True,historical,an,state_price_divergence
+2,unit,black-pepper,Black pepper,Black pepper,काली मिर्च,True,daily,kl,insufficient_replicated_breadth
+2,hindi,borehannu,Borehannu,Borehannu (jujube),बेर (बोरेहन्नु),True,,,Proposed Hindi name for owner review
+2,unit,borehannu,Borehannu,Borehannu (jujube),बेर (बोरेहन्नु),True,historical,ka,insufficient_replicated_breadth
+2,unit,brinjal,Brinjal,Brinjal,बैंगन,True,historical,an,state_price_divergence
+2,hindi,brocoli,Brocoli,Broccoli,ब्रोकोली,True,,,Proposed Hindi name for owner review
+2,unit,brocoli,Brocoli,Broccoli,ब्रोकोली,True,historical,mp,no_screened_quotes
+2,hindi,cardamom,Cardamom,Cardamom,इलायची,False,,,config/registry/census/README.md#names (DES)
+2,hindi,castor-seed,Castor Seed,Castor seed,अरंडी,False,,,config/registry/census/README.md#names (DES)
+2,unit,chili-red,Chili Red,Red chilli,लाल मिर्च,True,daily,mp,state_price_divergence
+2,unit,chrysanthemum-loose,Chrysanthemum(Loose),Loose chrysanthemum,गुलदाउदी के खुले फूल,True,historical,dl,loose_flower_unit_unverified
+2,unit,cluster-beans,Cluster beans,Cluster beans,ग्वार फली,True,historical,mp,state_price_divergence
+2,unit,coconut,Coconut,Coconut,नारियल,True,daily,ap,count_or_weight_unresolved
+2,unit,coconut,Coconut,Coconut,नारियल,True,daily,kl,count_or_weight_unresolved
+2,unit,coconut,Coconut,Coconut,नारियल,True,historical,mh,count_or_weight_unresolved
+2,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,daily,gj,bunch_or_weight_unresolved
+2,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,daily,hp,bunch_or_weight_unresolved
+2,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,daily,mp,bunch_or_weight_unresolved
+2,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,daily,rj,bunch_or_weight_unresolved
+2,unit,cowpea-lobia-karamani,Cowpea(Lobia/Karamani),Cowpea (lobia),लोबिया,True,historical,kl,insufficient_replicated_breadth
+2,unit,cowpea-lobia-karamani,Cowpea(Lobia/Karamani),Cowpea (lobia),लोबिया,True,historical,mh,insufficient_replicated_breadth
+2,unit,cucumbar-kheera,Cucumbar(Kheera),Cucumber (kheera),खीरा,True,daily,mp,state_price_divergence
+2,unit,custard-apple-sharifa,Custard Apple(Sharifa),Custard apple (sharifa),सीताफल,True,historical,kl,insufficient_replicated_breadth
+2,hindi,delha,Delha,Delha,डेल्हा,True,,,Proposed Hindi name for owner review
+2,unit,delha,Delha,Delha,डेल्हा,True,historical,dl,trade_form_unidentified
+2,hindi,dry-fodder,Dry Fodder,Dry fodder,सूखा चारा,True,,,Proposed Hindi name for owner review
+2,hindi,duster-beans,Duster Beans,Duster beans,डस्टर बीन्स,True,,,Proposed Hindi name for owner review
+2,unit,duster-beans,Duster Beans,Duster beans,डस्टर बीन्स,True,historical,kl,trade_form_unidentified
+2,unit,fish,Fish,Fish,मछली,True,daily,ap,trade_weight_unverified
+2,unit,fish,Fish,Fish,मछली,True,historical,ap,trade_weight_unverified
+2,unit,fish,Fish,Fish,मछली,True,historical,wb,trade_weight_unverified
+2,unit,french-beans-frasbean,French Beans(Frasbean),French beans,फ्रेंच बीन्स,True,historical,mp,state_price_divergence
+2,hindi,green-fodder,Green Fodder,Green fodder,हरा चारा,True,,,Proposed Hindi name for owner review
+2,unit,guar-seed-cluster-beans-seed,Guar Seed(Cluster Beans Seed),Guar seed,ग्वार के बीज,True,daily,rj,insufficient_replicated_breadth
+2,unit,guar-seed-cluster-beans-seed,Guar Seed(Cluster Beans Seed),Guar seed,ग्वार के बीज,True,historical,hr,insufficient_replicated_breadth
+2,unit,guava,Guava,Guava,अमरूद,True,daily,wb,state_price_divergence
+2,unit,guava,Guava,Guava,अमरूद,True,historical,wb,state_price_divergence
+2,unit,indian-colza-sarson,Indian Colza(Sarson),Indian colza (sarson),सरसों (कोल्ज़ा),True,historical,hr,state_price_divergence
+2,unit,isabgul-psyllium,Isabgul(Psyllium),Isabgol (psyllium),इसबगोल,True,historical,rj,insufficient_replicated_breadth
+2,unit,jack-fruit-ripe,Jack Fruit(Ripe),Ripe jackfruit,पका कटहल,True,daily,mh,insufficient_replicated_breadth
+2,unit,kabuli-chana-chickpeas-white,Kabuli Chana(Chickpeas-White),Kabuli chana,काबुली चना,True,historical,kl,insufficient_replicated_breadth
+2,unit,karbuja-musk-melon,Karbuja(Musk Melon),Muskmelon (kharbuja),खरबूजा,True,daily,hr,insufficient_replicated_breadth
+2,unit,karbuja-musk-melon,Karbuja(Musk Melon),Muskmelon (kharbuja),खरबूजा,True,daily,mh,insufficient_replicated_breadth
+2,unit,karbuja-musk-melon,Karbuja(Musk Melon),Muskmelon (kharbuja),खरबूजा,True,historical,hp,insufficient_replicated_breadth
+2,unit,karbuja-musk-melon,Karbuja(Musk Melon),Muskmelon (kharbuja),खरबूजा,True,historical,ka,insufficient_replicated_breadth
+2,unit,karbuja-musk-melon,Karbuja(Musk Melon),Muskmelon (kharbuja),खरबूजा,True,historical,mh,insufficient_replicated_breadth
+2,unit,karbuja-musk-melon,Karbuja(Musk Melon),Muskmelon (kharbuja),खरबूजा,True,historical,ts,insufficient_replicated_breadth
+2,unit,kinnow,Kinnow,Kinnow,किन्नू,True,historical,ts,state_price_divergence
+2,unit,kulthi-horse-gram,Kulthi(Horse Gram),Horse gram (kulthi),कुल्थी,True,historical,gj,insufficient_replicated_breadth
+2,unit,ladies-finger,Ladies Finger,Lady finger,भिंडी,True,historical,ts,insufficient_replicated_breadth
+2,unit,ladies-finger,Ladies Finger,Lady finger,भिंडी,True,historical,wb,insufficient_replicated_breadth
+2,unit,lemon,Lemon,Lemon,नींबू,True,daily,as,no_screened_quotes
+2,unit,lemon,Lemon,Lemon,नींबू,True,historical,an,no_screened_quotes
+2,unit,linseed,Linseed,Linseed,अलसी,True,daily,mp,insufficient_replicated_breadth
+2,unit,long-melon-kakri,Long Melon(Kakri),Kakri (long melon),ककड़ी,True,historical,gj,insufficient_replicated_breadth
+2,hindi,lotus-sticks,Lotus Sticks,Lotus stems,कमल ककड़ी,True,,,Proposed Hindi name for owner review
+2,unit,lotus-sticks,Lotus Sticks,Lotus stems,कमल ककड़ी,True,historical,dl,insufficient_replicated_breadth
+2,hindi,maida-atta,Maida Atta,Maida (refined flour),मैदा,True,,,Proposed Hindi name for owner review
+2,unit,maida-atta,Maida Atta,Maida (refined flour),मैदा,True,historical,as,insufficient_replicated_breadth
+2,unit,mango,Mango,Mango,आम,True,historical,ap,insufficient_replicated_breadth
+2,unit,marigold-loose,Marigold(loose),Loose marigold,गेंदा (खुले फूल),True,historical,wb,loose_flower_unit_unverified
+2,unit,mataki,Mataki,Moth bean,मोठ,True,historical,ka,insufficient_replicated_breadth
+2,unit,mataki,Mataki,Moth bean,मोठ,True,historical,rj,insufficient_replicated_breadth
+2,unit,methi-leaves,Methi(Leaves),Methi leaves,मेथी के पत्ते,True,daily,mp,bunch_or_weight_unresolved
+2,unit,methi-leaves,Methi(Leaves),Methi leaves,मेथी के पत्ते,True,daily,rj,bunch_or_weight_unresolved
+2,unit,mint-pudina,Mint(Pudina),Mint (pudina),पुदीना,True,historical,kl,bunch_or_weight_unresolved
+2,hindi,orchid,Orchid,Orchid,ऑर्किड,True,,,Proposed Hindi name for owner review
+2,unit,papaya,Papaya,Papaya,पपीता,True,historical,ga,no_screened_quotes
+2,unit,pear-marasebu,Pear(Marasebu),Pear (marasebu),नाशपाती,True,daily,mh,insufficient_replicated_breadth
+2,unit,pear-marasebu,Pear(Marasebu),Pear (marasebu),नाशपाती,True,daily,tn,insufficient_replicated_breadth
+2,unit,pear-marasebu,Pear(Marasebu),Pear (marasebu),नाशपाती,True,historical,mh,insufficient_replicated_breadth
+2,unit,pegeon-pea-arhar-fali,Pegeon Pea(Arhar Fali),Arhar pods (arhar fali),अरहर की फली,True,daily,up,insufficient_replicated_breadth
+2,unit,plum,Plum,Plum,आलूबुखारा,True,daily,mh,insufficient_replicated_breadth
+2,unit,plum,Plum,Plum,आलूबुखारा,True,historical,mh,insufficient_replicated_breadth
+2,unit,plum,Plum,Plum,आलूबुखारा,True,historical,pb,insufficient_replicated_breadth
+2,unit,plum,Plum,Plum,आलूबुखारा,True,historical,ts,insufficient_replicated_breadth
+2,unit,pointed-gourd-parval,Pointed gourd(Parval),Parwal (pointed gourd),परवल,True,daily,br,state_price_divergence
+2,hindi,prawn,Prawn,Prawn,झींगा,True,,,Proposed Hindi name for owner review
+2,unit,prawn,Prawn,Prawn,झींगा,True,daily,ap,trade_weight_unverified
+2,hindi,py,Puducherry,Puducherry,पुडुचेरी,False,,py,config/registry/census/README.md#names (NBO)
+2,hindi,rab-liquid-jaggery-molasses,Rab/Liquid Jaggery/Molasses,Rab (liquid jaggery or molasses),राब या शीरा,True,,,Proposed Hindi name for owner review
+2,unit,rajgir,Rajgir,Rajgira,राजगिरा,True,daily,mh,no_screened_quotes
+2,unit,rajgir,Rajgir,Rajgira,राजगिरा,True,historical,gj,insufficient_replicated_breadth
+2,unit,round-gourd,Round gourd,Round gourd,गोल लौकी,True,historical,gj,insufficient_replicated_breadth
+2,unit,round-gourd,Round gourd,Round gourd,गोल लौकी,True,historical,mp,insufficient_replicated_breadth
+2,hindi,sabu-dan,Sabu Dan,Sago,साबूदाना,True,,,Proposed Hindi name for owner review
+2,unit,sabu-dan,Sabu Dan,Sago,साबूदाना,True,historical,mh,insufficient_replicated_breadth
+2,hindi,saffron,Saffron,Saffron,केसर,True,,,Proposed Hindi name for owner review
+2,unit,saffron,Saffron,Saffron,केसर,True,historical,mp,insufficient_replicated_breadth
+2,unit,season-leaves,Season Leaves,Season leaves,सीज़न लीव्स,True,historical,hp,trade_form_unidentified
+2,unit,seetapal,Seetapal,Custard apple (seetapal),सीताफल,True,daily,gj,insufficient_replicated_breadth
+2,unit,spinach,Spinach,Spinach,पालक,True,daily,hp,bunch_or_weight_unresolved
+2,unit,spinach,Spinach,Spinach,पालक,True,daily,mp,bunch_or_weight_unresolved
+2,unit,spinach,Spinach,Spinach,पालक,True,daily,pb,bunch_or_weight_unresolved
+2,unit,spinach,Spinach,Spinach,पालक,True,historical,br,bunch_or_weight_unresolved
+2,unit,spinach,Spinach,Spinach,पालक,True,historical,jk,bunch_or_weight_unresolved
+2,unit,sponge-gourd,Sponge gourd,Sponge gourd,घिया तोरी,True,historical,up,state_price_divergence
+2,unit,sugar,Sugar,Sugar,चीनी,True,historical,kl,insufficient_replicated_breadth
+2,unit,sugar,Sugar,Sugar,चीनी,True,historical,rj,insufficient_replicated_breadth
+2,unit,taramira,Taramira,Taramira,तारामीरा,True,historical,mp,insufficient_replicated_breadth
+2,hindi,taro-arvi-stem,Taro (Arvi) Stem,Arbi stem,अरबी का डंठल,True,,,Proposed Hindi name for owner review
+2,unit,taro-arvi-stem,Taro (Arvi) Stem,Arbi stem,अरबी का डंठल,True,daily,as,insufficient_replicated_breadth
+2,hindi,tube-rose-double,Tube Rose(Double),Double tuberose,डबल रजनीगंधा,True,,,Proposed Hindi name for owner review
+2,unit,turmeric,Turmeric,Turmeric,हल्दी,True,historical,ka,insufficient_replicated_breadth
+2,unit,turmeric-raw,Turmeric(raw),Raw turmeric,कच्ची हल्दी,True,historical,rj,insufficient_replicated_breadth
+2,unit,turnip,Turnip,Turnip,शलगम,True,historical,dl,state_price_divergence
+2,unit,white-peas,White Peas,White peas,सफेद मटर,True,historical,gj,insufficient_replicated_breadth
+1,hindi,almond-badam,Almond(Badam),Almond (badam),बादाम,False,,,config/registry/census/README.md#names (DES)
+1,unit,almond-badam,Almond(Badam),Almond (badam),बादाम,True,historical,mh,insufficient_replicated_breadth
+1,hindi,anthorium,Anthorium,Anthurium,एंथुरियम,True,,,Proposed Hindi name for owner review
+1,unit,asalia,Asalia,Garden cress seed,हालिम के बीज,True,historical,gj,insufficient_replicated_breadth
+1,unit,asalia,Asalia,Garden cress seed,हालिम के बीज,True,historical,mp,insufficient_replicated_breadth
+1,hindi,bamboo,Bamboo,Bamboo,बाँस,True,,,Proposed Hindi name for owner review
+1,unit,banana,Banana,Banana,केला,True,daily,up,count_or_weight_unresolved
+1,unit,banana,Banana,Banana,केला,True,historical,wb,count_or_weight_unresolved
+1,hindi,bay-leaf-tejpatta,Bay leaf(Tejpatta),Bay leaf (tej patta),तेज पत्ता,True,,,Proposed Hindi name for owner review
+1,unit,bay-leaf-tejpatta,Bay leaf(Tejpatta),Bay leaf (tej patta),तेज पत्ता,True,historical,ml,insufficient_replicated_breadth
+1,unit,ber-zizyphus-borehannu,Ber(Zizyphus/Borehannu),Ber (Indian jujube),बेर,True,daily,gj,insufficient_replicated_breadth
+1,unit,ber-zizyphus-borehannu,Ber(Zizyphus/Borehannu),Ber (Indian jujube),बेर,True,historical,cg,insufficient_replicated_breadth
+1,unit,ber-zizyphus-borehannu,Ber(Zizyphus/Borehannu),Ber (Indian jujube),बेर,True,historical,rj,insufficient_replicated_breadth
+1,unit,big-gram,Big Gram,Big gram,बड़ा चना,True,historical,gj,insufficient_replicated_breadth
+1,unit,big-gram,Big Gram,Big gram,बड़ा चना,True,historical,rj,insufficient_replicated_breadth
+1,unit,black-pepper,Black pepper,Black pepper,काली मिर्च,True,historical,mh,insufficient_replicated_breadth
+1,unit,bottle-gourd,Bottle gourd,Bottle gourd,लौकी,True,historical,an,state_price_divergence
+1,unit,bottle-gourd,Bottle gourd,Bottle gourd,लौकी,True,historical,tr,state_price_divergence
+1,unit,broken-rice,Broken Rice,Broken rice,टूटा चावल,True,daily,up,insufficient_replicated_breadth
+1,hindi,broomstick-flower-broom,Broomstick(Flower Broom),Flower broom,फूल झाड़ू,True,,,Proposed Hindi name for owner review
+1,hindi,bunch-beans,Bunch Beans,Bunch beans,गुच्छा सेम,True,,,Proposed Hindi name for owner review
+1,unit,bunch-beans,Bunch Beans,Bunch beans,गुच्छा सेम,True,historical,kl,insufficient_replicated_breadth
+1,unit,cardamom,Cardamom,Cardamom,इलायची,True,historical,kl,insufficient_replicated_breadth
+1,unit,cardamom,Cardamom,Cardamom,इलायची,True,historical,mh,insufficient_replicated_breadth
+1,unit,carrot,Carrot,Carrot,गाजर,True,daily,tr,state_price_divergence
+1,unit,carrot,Carrot,Carrot,गाजर,True,historical,tr,state_price_divergence
+1,unit,cashewnuts,Cashewnuts,Cashew nuts,काजू,True,historical,kl,insufficient_replicated_breadth
+1,unit,cashewnuts,Cashewnuts,Cashew nuts,काजू,True,historical,mh,insufficient_replicated_breadth
+1,unit,castor-seed,Castor Seed,Castor seed,अरंडी,True,daily,ap,insufficient_replicated_breadth
+1,unit,castor-seed,Castor Seed,Castor seed,अरंडी,True,daily,mp,insufficient_replicated_breadth
+1,hindi,chapparad-avare,Chapparad Avare,Chapparad avare,चप्परद अवरे,True,,,Proposed Hindi name for owner review
+1,unit,chapparad-avare,Chapparad Avare,Chapparad avare,चप्परद अवरे,True,historical,ka,insufficient_replicated_breadth
+1,unit,chow-chow,Chow Chow,Chow chow,चायोट,True,historical,mh,insufficient_replicated_breadth
+1,unit,chow-chow,Chow Chow,Chow chow,चायोट,True,historical,nl,insufficient_replicated_breadth
+1,unit,chrysanthemum-loose,Chrysanthemum(Loose),Loose chrysanthemum,गुलदाउदी के खुले फूल,True,historical,mh,loose_flower_unit_unverified
+1,hindi,cinamon-dalchini,Cinamon(Dalchini),Dalchini (cinnamon),दालचीनी,True,,,Proposed Hindi name for owner review
+1,unit,cinamon-dalchini,Cinamon(Dalchini),Dalchini (cinnamon),दालचीनी,True,historical,mh,insufficient_replicated_breadth
+1,hindi,cloves,Cloves,Cloves,लौंग,False,,,config/registry/census/README.md#names (DES)
+1,unit,cloves,Cloves,Cloves,लौंग,True,historical,kl,insufficient_replicated_breadth
+1,hindi,cocoa,Cocoa,Cocoa,कोको,True,,,Proposed Hindi name for owner review
+1,unit,cocoa,Cocoa,Cocoa,कोको,True,historical,kl,insufficient_replicated_breadth
+1,unit,coconut,Coconut,Coconut,नारियल,True,historical,an,count_or_weight_unresolved
+1,unit,coconut,Coconut,Coconut,नारियल,True,historical,ga,count_or_weight_unresolved
+1,unit,coconut,Coconut,Coconut,नारियल,True,historical,od,count_or_weight_unresolved
+1,unit,coffee,Coffee,Coffee,कॉफी,True,daily,kl,insufficient_replicated_breadth
+1,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,daily,hr,bunch_or_weight_unresolved
+1,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,daily,kl,bunch_or_weight_unresolved
+1,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,historical,br,bunch_or_weight_unresolved
+1,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,historical,jk,bunch_or_weight_unresolved
+1,unit,coriander-leaves,Coriander(Leaves),Coriander leaves,हरा धनिया,True,historical,od,bunch_or_weight_unresolved
+1,unit,cotton-seed,Cotton Seed,Cottonseed,बिनौला,True,historical,ts,insufficient_replicated_breadth
+1,unit,cowpea-lobia-karamani,Cowpea(Lobia/Karamani),Cowpea (lobia),लोबिया,True,daily,ka,insufficient_replicated_breadth
+1,unit,cowpea-lobia-karamani,Cowpea(Lobia/Karamani),Cowpea (lobia),लोबिया,True,daily,mp,insufficient_replicated_breadth
+1,unit,cowpea-lobia-karamani,Cowpea(Lobia/Karamani),Cowpea (lobia),लोबिया,True,historical,gj,insufficient_replicated_breadth
+1,unit,cowpea-lobia-karamani,Cowpea(Lobia/Karamani),Cowpea (lobia),लोबिया,True,historical,up,insufficient_replicated_breadth
+1,unit,custard-apple-sharifa,Custard Apple(Sharifa),Custard apple (sharifa),सीताफल,True,historical,dl,insufficient_replicated_breadth
+1,hindi,dry-grapes,Dry Grapes,Raisins,किशमिश,False,,,config/registry/census/README.md#names (DES)
+1,unit,dry-grapes,Dry Grapes,Raisins,किशमिश,True,historical,ka,insufficient_replicated_breadth
+1,hindi,egg,Egg,Egg,अंडे,False,,,config/registry/census/README.md#names (DES)
+1,unit,foxtail-millet-navane,Foxtail Millet(Navane),Foxtail millet (navane),कंगनी,True,daily,ka,insufficient_replicated_breadth
+1,unit,foxtail-millet-navane,Foxtail Millet(Navane),Foxtail millet (navane),कंगनी,True,historical,gj,insufficient_replicated_breadth
+1,unit,french-beans-frasbean,French Beans(Frasbean),French beans,फ्रेंच बीन्स,True,daily,mp,state_price_divergence
+1,hindi,galgal-lemon,Galgal(Lemon),Galgal lemon,गलगल,True,,,Proposed Hindi name for owner review
+1,unit,galgal-lemon,Galgal(Lemon),Galgal lemon,गलगल,True,daily,kl,insufficient_replicated_breadth
+1,hindi,giloy,Giloy,Giloy,गिलोय,True,,,Proposed Hindi name for owner review
+1,unit,giloy,Giloy,Giloy,गिलोय,True,historical,mp,insufficient_replicated_breadth
+1,unit,ginger-green,Ginger(Green),Green ginger,हरी अदरक,True,historical,an,state_price_divergence
+1,unit,green-chilli,Green Chilli,Green chilli,हरी मिर्च,True,historical,an,state_price_divergence
+1,unit,green-peas,Green Peas,Green peas,हरी मटर,True,historical,rj,state_price_divergence
+1,hindi,gurellu,Gurellu,Nigerseed (gurellu),रामतिल,True,,,Proposed Hindi name for owner review
+1,hindi,he-buffalo,He Buffalo,Male buffalo,भैंसा,True,,,Proposed Hindi name for owner review
+1,unit,indian-beans-seam,Indian Beans(Seam),Sem (Indian beans),सेम की फली,True,historical,uk,state_price_divergence
+1,unit,jack-fruit-ripe,Jack Fruit(Ripe),Ripe jackfruit,पका कटहल,True,historical,dl,insufficient_replicated_breadth
+1,unit,jack-fruit-ripe,Jack Fruit(Ripe),Ripe jackfruit,पका कटहल,True,historical,mp,insufficient_replicated_breadth
+1,hindi,jaffri,Jaffri,Jaffri,जाफरी,True,,,Proposed Hindi name for owner review
+1,unit,jaffri,Jaffri,Jaffri,जाफरी,True,historical,dl,trade_form_unidentified
+1,hindi,jamun-narale-hannu,Jamun(Narale Hannu),Jamun (narale hannu),जामुन,True,,,Proposed Hindi name for owner review
+1,unit,jamun-narale-hannu,Jamun(Narale Hannu),Jamun (narale hannu),जामुन,True,daily,tn,insufficient_replicated_breadth
+1,unit,kabuli-chana-chickpeas-white,Kabuli Chana(Chickpeas-White),Kabuli chana,काबुली चना,True,daily,mp,insufficient_replicated_breadth
+1,hindi,kalmegh,Kalmegh,Kalmegh,कालमेघ,True,,,Proposed Hindi name for owner review
+1,unit,kalmegh,Kalmegh,Kalmegh,कालमेघ,True,historical,mp,insufficient_replicated_breadth
+1,unit,karbuja-musk-melon,Karbuja(Musk Melon),Muskmelon (kharbuja),खरबूजा,True,historical,hr,insufficient_replicated_breadth
+1,hindi,khandsari-desi-khand,Khandsari(Desi Khand),Khandsari (desi khand),खांडसारी,False,,,config/registry/census/README.md#names (DES)
+1,unit,khandsari-desi-khand,Khandsari(Desi Khand),Khandsari (desi khand),खांडसारी,True,daily,up,insufficient_replicated_breadth
+1,unit,kutki,Kutki,Kutki,कुटकी,True,daily,mp,trade_form_unidentified
+1,unit,ladies-finger,Ladies Finger,Lady finger,भिंडी,True,daily,ka,insufficient_replicated_breadth
+1,unit,lak-teora,Lak(Teora),Khesari (teora),खेसारी,True,daily,cg,insufficient_replicated_breadth
+1,unit,leafy-vegetable,Leafy Vegetable,Leafy vegetables,पत्तेदार सब्ज़ियाँ,True,daily,pb,bunch_or_weight_unresolved
+1,unit,leafy-vegetable,Leafy Vegetable,Leafy vegetables,पत्तेदार सब्ज़ियाँ,True,historical,an,bunch_or_weight_unresolved
+1,unit,leafy-vegetable,Leafy Vegetable,Leafy vegetables,पत्तेदार सब्ज़ियाँ,True,historical,hp,bunch_or_weight_unresolved
+1,unit,leafy-vegetable,Leafy Vegetable,Leafy vegetables,पत्तेदार सब्ज़ियाँ,True,historical,hr,bunch_or_weight_unresolved
+1,unit,linseed,Linseed,Linseed,अलसी,True,historical,cg,insufficient_replicated_breadth
+1,unit,lint,Lint,Cotton lint,रुई,True,daily,ka,insufficient_replicated_breadth
+1,unit,little-gourd-kundru,Little gourd(Kundru),Kundru (ivy gourd),कुंदरू,True,historical,dl,state_price_divergence
+1,unit,long-melon-kakri,Long Melon(Kakri),Kakri (long melon),ककड़ी,True,daily,gj,insufficient_replicated_breadth
+1,unit,long-melon-kakri,Long Melon(Kakri),Kakri (long melon),ककड़ी,True,historical,mh,insufficient_replicated_breadth
+1,hindi,lotus,Lotus,Lotus flower,कमल का फूल,True,,,Proposed Hindi name for owner review
+1,unit,mango,Mango,Mango,आम,True,historical,gj,insufficient_replicated_breadth
+1,unit,mango,Mango,Mango,आम,True,historical,ka,insufficient_replicated_breadth
+1,unit,mango,Mango,Mango,आम,True,historical,kl,insufficient_replicated_breadth
+1,unit,mango,Mango,Mango,आम,True,historical,pb,insufficient_replicated_breadth
+1,unit,mango,Mango,Mango,आम,True,historical,ts,insufficient_replicated_breadth
+1,unit,marigold-loose,Marigold(loose),Loose marigold,गेंदा (खुले फूल),True,historical,dl,loose_flower_unit_unverified
+1,unit,mataki,Mataki,Moth bean,मोठ,True,historical,gj,insufficient_replicated_breadth
+1,unit,mataki,Mataki,Moth bean,मोठ,True,historical,mh,insufficient_replicated_breadth
+1,unit,methi-leaves,Methi(Leaves),Methi leaves,मेथी के पत्ते,True,daily,pb,bunch_or_weight_unresolved
+1,unit,methi-leaves,Methi(Leaves),Methi leaves,मेथी के पत्ते,True,historical,dl,bunch_or_weight_unresolved
+1,unit,millets,Millets,Millets,मोटे अनाज,True,daily,ap,insufficient_replicated_breadth
+1,unit,millets,Millets,Millets,मोटे अनाज,True,daily,cg,insufficient_replicated_breadth
+1,unit,mint-pudina,Mint(Pudina),Mint (pudina),पुदीना,True,historical,dl,bunch_or_weight_unresolved
+1,unit,mint-pudina,Mint(Pudina),Mint (pudina),पुदीना,True,historical,mh,bunch_or_weight_unresolved
+1,unit,mint-pudina,Mint(Pudina),Mint (pudina),पुदीना,True,historical,pb,bunch_or_weight_unresolved
+1,hindi,moath-dal,Moath Dal,Moth bean dal,मोठ दाल,True,,,Proposed Hindi name for owner review
+1,unit,moath-dal,Moath Dal,Moth bean dal,मोठ दाल,True,daily,gj,insufficient_replicated_breadth
+1,hindi,muleti,Muleti,Mulethi,मुलेठी,True,,,Proposed Hindi name for owner review
+1,unit,muleti,Muleti,Mulethi,मुलेठी,True,historical,cg,insufficient_replicated_breadth
+1,hindi,neem-seed,Neem Seed,Neem seed,नीम के बीज,True,,,Proposed Hindi name for owner review
+1,unit,neem-seed,Neem Seed,Neem seed,नीम के बीज,True,historical,mp,insufficient_replicated_breadth
+1,unit,onion-green,Onion Green,Green onion,हरा प्याज,True,daily,rj,market_unit_conflict: Jalore APMC
+1,hindi,other-pulses,Other Pulses,Other pulses,अन्य दलहन,True,,,Proposed Hindi name for owner review
+1,unit,other-pulses,Other Pulses,Other pulses,अन्य दलहन,True,historical,gj,insufficient_replicated_breadth
+1,unit,other-green-and-fresh-vegetables,Other green and fresh vegetables,Other fresh green vegetables,अन्य ताज़ी हरी सब्ज़ियाँ,True,daily,mp,trade_form_unidentified
+1,unit,pear-marasebu,Pear(Marasebu),Pear (marasebu),नाशपाती,True,historical,ts,insufficient_replicated_breadth
+1,unit,peas-dry,Peas(Dry),Dry peas,सूखी मटर,True,daily,wb,insufficient_replicated_breadth
+1,unit,peas-dry,Peas(Dry),Dry peas,सूखी मटर,True,historical,cg,insufficient_replicated_breadth
+1,unit,peas-dry,Peas(Dry),Dry peas,सूखी मटर,True,historical,hr,insufficient_replicated_breadth
+1,unit,pegeon-pea-arhar-fali,Pegeon Pea(Arhar Fali),Arhar pods (arhar fali),अरहर की फली,True,daily,gj,insufficient_replicated_breadth
+1,unit,persimon-japani-fal,Persimon(Japani Fal),Persimmon (japani fal),जापानी फल,True,historical,dl,insufficient_replicated_breadth
+1,hindi,pigs,Pigs,Pigs,सूअर,True,,,Proposed Hindi name for owner review
+1,unit,plum,Plum,Plum,आलूबुखारा,True,historical,jk,insufficient_replicated_breadth
+1,unit,plum,Plum,Plum,आलूबुखारा,True,historical,rj,insufficient_replicated_breadth
+1,unit,pumpkin,Pumpkin,Pumpkin,कद्दू,True,daily,tr,state_price_divergence
+1,unit,radish,Raddish,Radish,मूली,True,historical,an,no_screened_quotes
+1,hindi,rambans-agave-century-plant,Rambans(Agave /Century plant),Rambans (agave),रामबांस,True,,,Proposed Hindi name for owner review
+1,unit,rambans-agave-century-plant,Rambans(Agave /Century plant),Rambans (agave),रामबांस,True,daily,up,insufficient_replicated_breadth
+1,hindi,rayee,Rayee,Rai seed,राई,True,,,Proposed Hindi name for owner review
+1,unit,rayee,Rayee,Rai seed,राई,True,daily,mp,insufficient_replicated_breadth
+1,unit,round-gourd,Round gourd,Round gourd,गोल लौकी,True,historical,jk,insufficient_replicated_breadth
+1,unit,round-gourd,Round gourd,Round gourd,गोल लौकी,True,historical,pb,insufficient_replicated_breadth
+1,unit,rubber,Rubber,Rubber,रबर,True,daily,kl,insufficient_replicated_breadth
+1,unit,season-leaves,Season Leaves,Season leaves,सीज़न लीव्स,True,historical,pb,trade_form_unidentified
+1,unit,seemebadnekai,Seemebadnekai,Chow chow (seemebadnekai),सीमे बदनेकाई,True,daily,ka,insufficient_replicated_breadth
+1,unit,seemebadnekai,Seemebadnekai,Chow chow (seemebadnekai),सीमे बदनेकाई,True,historical,kl,insufficient_replicated_breadth
+1,unit,seetapal,Seetapal,Custard apple (seetapal),सीताफल,True,historical,gj,insufficient_replicated_breadth
+1,unit,seetapal,Seetapal,Custard apple (seetapal),सीताफल,True,historical,rj,insufficient_replicated_breadth
+1,unit,soanf,Soanf,Saunf (fennel),सौंफ,True,daily,rj,insufficient_replicated_breadth
+1,unit,soanf,Soanf,Saunf (fennel),सौंफ,True,historical,mh,insufficient_replicated_breadth
+1,unit,spinach,Spinach,Spinach,पालक,True,daily,br,bunch_or_weight_unresolved
+1,unit,spinach,Spinach,Spinach,पालक,True,daily,up,bunch_or_weight_unresolved
+1,unit,spinach,Spinach,Spinach,पालक,True,historical,wb,bunch_or_weight_unresolved
+1,unit,sugar,Sugar,Sugar,चीनी,True,historical,as,insufficient_replicated_breadth
+1,unit,sugar,Sugar,Sugar,चीनी,True,historical,mh,insufficient_replicated_breadth
+1,unit,sugar,Sugar,Sugar,चीनी,True,historical,up,insufficient_replicated_breadth
+1,hindi,sugarcane,Sugarcane,Sugarcane,गन्ना,True,,,"config/registry/census/README.md#names (HP schedule, verify Devanagari and local usage)"
+1,unit,sweet-potato,Sweet Potato,Sweet potato,शकरकंद,True,daily,mp,state_price_divergence
+1,hindi,sweet-saag,Sweet Saag,Sweet saag,मीठा साग,True,,,Proposed Hindi name for owner review
+1,unit,sweet-saag,Sweet Saag,Sweet saag,मीठा साग,True,daily,up,bunch_or_weight_unresolved
+1,unit,tapioca,Tapioca,Tapioca,टैपिओका,True,historical,nl,insufficient_replicated_breadth
+1,unit,taramira,Taramira,Taramira,तारामीरा,True,daily,rj,insufficient_replicated_breadth
+1,unit,taramira,Taramira,Taramira,तारामीरा,True,historical,rj,insufficient_replicated_breadth
+1,unit,thogrikai,Thogrikai,Green pigeon pea pods,अरहर की हरी फली,True,daily,ka,insufficient_replicated_breadth
+1,unit,tobacco,Tobacco,Tobacco,तंबाकू,True,daily,cg,insufficient_replicated_breadth
+1,unit,tobacco,Tobacco,Tobacco,तंबाकू,True,historical,cg,insufficient_replicated_breadth
+1,hindi,tube-rose-single,Tube Rose(Single),Single tuberose,सिंगल रजनीगंधा,True,,,Proposed Hindi name for owner review
+1,unit,turmeric,Turmeric,Turmeric,हल्दी,True,historical,an,insufficient_replicated_breadth
+1,unit,turmeric,Turmeric,Turmeric,हल्दी,True,historical,cg,insufficient_replicated_breadth
+1,unit,turmeric,Turmeric,Turmeric,हल्दी,True,historical,mp,insufficient_replicated_breadth
+1,unit,turmeric-raw,Turmeric(raw),Raw turmeric,कच्ची हल्दी,True,daily,rj,insufficient_replicated_breadth
+1,unit,turmeric-raw,Turmeric(raw),Raw turmeric,कच्ची हल्दी,True,historical,as,insufficient_replicated_breadth
+1,unit,turmeric-raw,Turmeric(raw),Raw turmeric,कच्ची हल्दी,True,historical,gj,insufficient_replicated_breadth
+1,unit,turmeric-raw,Turmeric(raw),Raw turmeric,कच्ची हल्दी,True,historical,ts,insufficient_replicated_breadth
+1,hindi,water-chestnut,Water chestnut,Water chestnut,सिंघाड़ा,True,,,Proposed Hindi name for owner review
+1,unit,water-chestnut,Water chestnut,Water chestnut,सिंघाड़ा,True,daily,mp,insufficient_replicated_breadth
+1,unit,white-peas,White Peas,White peas,सफेद मटर,True,historical,kl,insufficient_replicated_breadth
+1,hindi,white-pumpkin,White Pumpkin,White pumpkin,सफेद कद्दू,True,,,Proposed Hindi name for owner review
+1,unit,white-pumpkin,White Pumpkin,White pumpkin,सफेद कद्दू,True,historical,ka,insufficient_replicated_breadth
+1,hindi,basil,basil,Basil,बेसिल,True,,,Proposed Hindi name for owner review
+1,unit,basil,basil,Basil,बेसिल,True,historical,mp,insufficient_replicated_breadth
+1,hindi,dhawai-flowers,dhawai flowers,Dhawai flowers,धाय के फूल,True,,,Proposed Hindi name for owner review
+1,unit,dhawai-flowers,dhawai flowers,Dhawai flowers,धाय के फूल,True,daily,mp,insufficient_replicated_breadth
+1,hindi,gulli,gulli,Gulli,गुल्ली,True,,,Proposed Hindi name for owner review
+1,unit,gulli,gulli,Gulli,गुल्ली,True,historical,mp,trade_form_unidentified
+1,hindi,kutki-lowercase,kutki,Kutki,कुटकी,True,,,Proposed Hindi name for owner review
+1,unit,kutki-lowercase,kutki,Kutki,कुटकी,True,historical,mp,trade_form_unidentified
+0,hindi,ar,Arunachal Pradesh,Arunachal Pradesh,अरुणाचल प्रदेश,False,,ar,config/registry/census/README.md#names (NBO)
+0,hindi,dh,Dadra and Nagar Haveli and Daman and Diu,Dadra and Nagar Haveli and Daman and Diu,दादरा नगर हवेली तथा दमन और दीव,False,,dh,config/registry/census/README.md#names (Cooperation)
+0,hindi,jh,Jharkhand,Jharkhand,झारखंड,False,,jh,config/registry/census/README.md#names (NBO)
+0,hindi,la,Ladakh,Ladakh,लद्दाख,False,,la,config/registry/census/README.md#names (Cooperation)
+0,hindi,ld,Lakshadweep,Lakshadweep,लक्षद्वीप,False,,ld,config/registry/census/README.md#names (NBO)
+0,hindi,mz,Mizoram,Mizoram,मिज़ोरम,False,,mz,config/registry/census/README.md#names (NBO)
+0,hindi,sk,Sikkim,Sikkim,सिक्किम,False,,sk,config/registry/census/README.md#names (NBO)
