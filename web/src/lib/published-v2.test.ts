@@ -431,3 +431,112 @@ it('uses immutable health when stable health belongs to another release', async 
   expect(requests()).toHaveLength(6)
   await expect(reader.loadHealth(entry)).resolves.toMatchObject({ status: { lastComplete: { releaseId: release } } })
 })
+
+it.each([false, true])('validates statewide rows before excluding crop-ineligible Indore (invalid=%s)', async (invalid) => {
+  const reader = await publishedReader('v2')
+  const district = fixture<V2District>(districtPath)
+  const markets = district.markets.map((market) => market.id === 'mp-indore-main'
+    ? { ...market, cropIds: market.cropIds.filter((id) => id !== 'soybean') } : market)
+  const availability = district.availability.map((item) => item.cropId === 'soybean'
+    ? { ...item, fresh: 1, comparableLots: 0 } : item)
+  files.set(districtPath, JSON.stringify({ ...district, markets, availability }))
+  if (invalid) {
+    files.set(quotePath, fixtures.get(quotePath)!.replace('4250.25', '1'))
+    await expect(reader.loadSelection(selection)).rejects.toMatchObject({ code: 'invalid', path: quotePath })
+  } else {
+    const { comparison } = await reader.loadSelection(selection)
+    expect(comparison.observations.map(({ marketId }) => marketId)).toEqual(['mp-dewas-main', 'mp-dewas-main'])
+    expect(comparison.quoteShard?.rows.some(([marketId]) => marketId === 'mp-indore-main')).toBe(true)
+  }
+})
+
+it('restarts the picker when the staged state retires', async () => {
+  const reader = await publishedReader('v2')
+  const picker = await reader.openPicker()
+  nextRelease()
+  files.delete(statePath)
+  const state = await picker.loadState('mp')
+  expect(state.releaseId).toBe(successor)
+  expect(picker.entry.pointer.releaseId).toBe(successor)
+  expect((await picker.loadDistrict(state, selection.districtId)).releaseId).toBe(successor)
+  await expect(picker.select(selection)).resolves.toMatchObject({
+    comparison: {
+      state: { releaseId: successor }, district: { releaseId: successor }, quoteShard: { releaseId: successor },
+    },
+  })
+  expect(pointerReads()).toBe(2)
+  offline = true
+  await expect(reader.loadSelection(selection)).resolves.toMatchObject({
+    saved: true, comparison: { entry: { pointer: { releaseId: successor } } },
+  })
+})
+
+it('restarts concurrent staged district reads together and shares the selection retry budget', async () => {
+  const reader = await publishedReader('v2')
+  const picker = await reader.openPicker()
+  const oldState = await picker.loadState('mp')
+  nextRelease()
+  files.delete(districtPath)
+  const districts = await Promise.all([
+    picker.loadDistrict(oldState, selection.districtId), picker.loadDistrict(oldState, selection.districtId),
+  ])
+  expect(districts.map(({ releaseId }) => releaseId)).toEqual([successor, successor])
+  expect(picker.entry.catalogue.releaseId).toBe(successor)
+  expect((await picker.loadState('mp')).releaseId).toBe(successor)
+  expect(requests().filter((path) => path === statePath.replace(release, successor))).toHaveLength(1)
+  files.delete(quotePath.replace(release, successor))
+  await expect(picker.select(selection)).rejects.toMatchObject({ code: 'retired', path: quotePath.replace(release, successor) })
+  expect(pointerReads()).toBe(2)
+  expect(put).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['soybean', 'Yellow', quotePath, packed, 3],
+  ['wheat', 'Local', base + 'history/mp/wheat/index.json', base + 'history/mp/wheat/001.json', 2],
+] as const)('shares concurrent %s history references and parts', async (crop, variety, reference, part, callers) => {
+  const reader = await publishedReader('v2')
+  const picker = await reader.openPicker()
+  const state = await picker.loadState('mp')
+  fetchFile.mockClear()
+  const read = () => reader.loadHistory(picker.entry, state, crop, 'mp-dewas-main', { variety, grade: 'FAQ' })
+  const results = await Promise.all(Array.from({ length: callers }, read))
+  expect(results.map((days) => days.length)).toEqual(Array(callers).fill(30))
+  expect(requests()).toEqual([reference, part])
+})
+
+it('limits quote and directory reference reads together with history parts to two', async () => {
+  const reader = await publishedReader('v2')
+  const picker = await reader.openPicker()
+  const state = await picker.loadState('mp')
+  nextRelease()
+  const next = await reader.openPicker()
+  const nextState = await next.loadState('mp')
+  const normalFetch = fetchFile.getMockImplementation()!
+  let active = 0
+  let peak = 0
+  let releaseFetches!: () => void
+  const held = new Promise<void>((resolve) => { releaseFetches = resolve })
+  fetchFile.mockImplementation(async (url, options) => {
+    peak = Math.max(peak, ++active)
+    try {
+      await held
+      return normalFetch(url, options)
+    } finally {
+      active--
+    }
+  })
+  try {
+    const pending = [
+      reader.loadHistory(picker.entry, state, 'soybean', 'mp-dewas-main', { variety: 'Yellow', grade: 'FAQ' }),
+      reader.loadHistory(picker.entry, state, 'wheat', 'mp-dewas-main', { variety: 'Local', grade: 'FAQ' }),
+      reader.loadHistory(next.entry, nextState, 'soybean', 'mp-dewas-main', { variety: 'Yellow', grade: 'FAQ' }),
+    ]
+    await vi.waitFor(() => expect(active).toBeGreaterThanOrEqual(2))
+    releaseFetches()
+    await Promise.all(pending)
+    expect(peak).toBe(2)
+  } finally {
+    releaseFetches()
+    fetchFile.mockImplementation(normalFetch)
+  }
+})

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { OutputAsset, RollupOutput } from 'rollup'
@@ -44,11 +44,23 @@ it('hashes the emitted script and changes the hash when the script changes', asy
 it('protects the real production HTML and precaches the lazy About route', async () => {
   const revision = 'a1b2c3d' + '0'.repeat(33)
   vi.stubEnv('GITHUB_SHA', revision)
+  const outDir = await mkdtemp(join(await realpath(tmpdir()), 'mandi-shell-'))
   let result: RollupOutput
   try {
-    result = await build({ build: { write: false }, logLevel: 'silent' }) as RollupOutput
+    result = await build({ build: { outDir }, logLevel: 'silent' }) as RollupOutput
+    const worker = await readFile(join(outDir, 'sw.js'), 'utf8')
+    const paths = JSON.parse(/^const shell = (\[.*\])$/m.exec(worker)![1]!) as string[]
+    const digests = /^const digests = (\[.*\])$/m.exec(worker)
+    expect(digests, 'worker embeds the SHA-256 digests of the shell').not.toBeNull()
+    const expected = await Promise.all(paths.map(async (path) =>
+      createHash('sha256').update(await readFile(join(outDir, path))).digest('hex')))
+    expect(JSON.parse(digests![1]!)).toEqual(expected)
+    expect(paths).toContain('index.html')
+    expect(paths).toContain('manifest.webmanifest')
+    scriptHash(await readFile(join(outDir, 'index.html'), 'utf8'))
   } finally {
     vi.unstubAllEnvs()
+    await rm(outDir, { recursive: true, force: true })
   }
   const html = asset(result, 'index.html')
   scriptHash(html)

@@ -375,7 +375,7 @@ function LocalizedApp() {
       </header>
       <main id="content" tabIndex={-1} className="page">
         <div aria-live="polite" className="banners">
-          <UpdateNotice language={settings.language} />
+          <UpdateNotice t={t} />
           {offline && <p className="notice"><WifiOff size={18} aria-hidden="true" />{t.offline}</p>}
           {(storageError || (!isPublic && selectedData?.status === 'ready' && selectedData.cacheUnavailable)) && <p className="notice"><CircleAlert size={18} aria-hidden="true" />{storageError ? t.storage : t.offlineStorage}</p>}
           {!isPublic && selectedData?.status === 'ready' && (selectedData.saved || attemptFailed) &&

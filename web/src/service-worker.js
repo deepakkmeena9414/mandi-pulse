@@ -1,15 +1,85 @@
-/* global self, caches, fetch, URL, MessageChannel, setTimeout, clearTimeout */
+/* global self, caches, fetch, Request, Response, URL, MessageChannel, setTimeout, clearTimeout */
 const shell = /* @shell */ []
+const digests = /* @digests */ []
 const version = /* @version */ ''
 const scope = self.registration.scope
 const cachePrefix = 'mandi-pulse-shell-'
 const cacheName = cachePrefix + version
+const shellCache = /^mandi-pulse-shell-[a-f0-9]{16}$/
+const installKey = new URL('__shell/install', scope).href
 const shellUrls = new Set(shell.map((path) => new URL(path, scope).href))
 const indexUrl = new URL('index.html', scope).href
 const assetsUrl = new URL('assets/', scope).href
 
+async function verifiedResponse(url, expected) {
+  const request = new Request(url, { cache: 'no-cache', mode: 'same-origin', redirect: 'error' })
+  const response = await fetch(request)
+  if (response.status !== 200 || response.type !== 'basic' || response.redirected || response.url !== url) {
+    throw new Error('Invalid shell response: ' + url)
+  }
+  const bytes = await response.clone().arrayBuffer()
+  const digest = await self.crypto.subtle.digest('SHA-256', bytes)
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  if (hex !== expected) throw new Error('Shell digest mismatch: ' + url)
+  return response
+}
+
+async function installShell(firstInstall) {
+  // Keep the install snapshot across worker restarts and leave later installs alone.
+  const older = (await caches.keys()).filter((name) => shellCache.test(name) && name !== cacheName)
+  try {
+    const cache = await caches.open(cacheName)
+    // Wait for every write to settle before deleting a failed candidate.
+    const results = await Promise.allSettled([...shellUrls].map(async (url, index) => {
+      await cache.put(url, await verifiedResponse(url, digests[index]))
+    }))
+    const failure = results.find(({ status }) => status === 'rejected')
+    if (failure) throw failure.reason
+    await cache.put(installKey, Response.json({ firstInstall, older }))
+  } catch (error) {
+    await caches.delete(cacheName)
+    throw error
+  }
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll([...shellUrls])))
+  event.waitUntil(installShell(!self.registration.active))
+})
+
+async function retainShells(installed) {
+  const older = installed.older.filter((name) => shellCache.test(name) && name !== cacheName)
+  let latestActivation = 0
+  let predecessor
+  let pilot
+  for (const name of older) {
+    const marker = await caches.match(installKey, { cacheName: name })
+    // The live pilot kept one shell cache and left no metadata.
+    if (!marker) {
+      pilot ??= name
+      continue
+    }
+    const { activation } = await marker.json()
+    if (activation > latestActivation) {
+      latestActivation = activation
+      predecessor = name
+    }
+  }
+  const current = await caches.open(cacheName)
+  // An installed candidate has no activation number until it actually takes over.
+  await current.put(installKey, Response.json({ ...installed, activation: latestActivation + 1 }))
+  const keep = installed.firstInstall ? undefined : predecessor ?? pilot
+  await Promise.allSettled(older.filter((name) => name !== keep).map((name) => caches.delete(name)))
+}
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const marker = await caches.match(installKey, { cacheName })
+    if (!marker) return
+    const installed = await marker.json()
+    if (installed.firstInstall) await self.clients.claim()
+    // Keep the verified shell usable if metadata or cleanup is unavailable.
+    await retainShells(installed).catch(() => {})
+  })())
 })
 
 let checking = false
@@ -71,7 +141,7 @@ self.addEventListener('message', (event) => {
 
 async function fromOldShell(request) {
   for (const name of await caches.keys()) {
-    if (name === cacheName || !/^mandi-pulse-shell-[a-f0-9]{16}$/.test(name)) continue
+    if (name === cacheName || !shellCache.test(name)) continue
     const response = await caches.match(request, { cacheName: name })
     if (response) return response
   }
@@ -94,6 +164,7 @@ self.addEventListener('fetch', (event) => {
     if (olderAsset) {
       const response = await fromOldShell(request)
       if (response) return response
+      return fetch(request, { cache: 'no-cache' })
     }
     return fetch(request)
   })())

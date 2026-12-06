@@ -238,9 +238,8 @@ async function compare(entry: V2Entry, state: V2State, district: V2District, cro
   const path = `${pointer.basePath}quotes/${state.stateId}/${cropId}.json`
   const { observations, document } = verify(await read(path, v2RawLimits.quotes), path,
     { ...pointerScope(pointer), stateId: state.stateId, cropId }, (value) => check.quotes(value, pointer, state, cropId))
-  const districtIds = new Set(district.markets.map(({ id }) => id))
   const candidateIds = new Set(candidates.map(({ id }) => id))
-  const local = observations.filter(({ marketId }) => districtIds.has(marketId))
+  const local = observations.filter(({ marketId }) => candidateIds.has(marketId))
   check.checked(path, () => {
     const datedLots = new Map<string, number>()
     const comparable = new Set<string>()
@@ -252,8 +251,7 @@ async function compare(entry: V2Entry, state: V2State, district: V2District, cro
       if (count >= 2) comparable.add(key)
     }
     const fresh = local.filter(({ carriedForward }) => !carriedForward).length
-    requireValid(local.every(({ marketId }) => candidateIds.has(marketId)) &&
-      fresh === availability.fresh && local.length - fresh === availability.carried &&
+    requireValid(fresh === availability.fresh && local.length - fresh === availability.carried &&
       local.map(({ arrivalDate }) => arrivalDate).sort().at(-1) === availability.lastQuoteDate &&
       comparable.size === availability.comparableLots)
   })
@@ -333,53 +331,81 @@ export async function loadSelection(selection: V2Selection, options: {
 
 /**
  * Picker reads are staged in this entry’s session and saved only after a complete selection.
- * If an immutable file retires, discard the session and retry the whole selection once.
+ * If an immutable file retires, replace the session once for all picker stages.
  */
 export async function openPicker() {
-  try {
-    return await preparePicker()
-  } catch (error) {
-    if (error instanceof check.V2LoadError && error.code === 'retired') return preparePicker(true)
-    throw error
-  }
-}
+  type Session = Awaited<ReturnType<typeof preparePicker>>
+  let entry: V2Entry | undefined
+  let retiredRelease: string | undefined
+  let retried = false
+  const prepare = () => preparePicker().then((session) => {
+    entry = session.entry
+    return session
+  })
+  let current = prepare()
 
-async function preparePicker(retried = false) {
-  const documents: Documents = {}
-  const read: Transport = async (path, limit) => {
-    if (Object.hasOwn(documents, path)) return documents[path]
-    const value = await request(path, limit)
-    documents[path] = value
-    return value
+  async function run<T>(load: (session: Session) => T | Promise<T>): Promise<T> {
+    for (;;) {
+      const pending = current
+      try {
+        const result = await load(await pending)
+        if (pending === current) return result
+      } catch (error) {
+        if (pending !== current) continue
+        if (retried || !(error instanceof check.V2LoadError) || error.code !== 'retired') throw error
+        retried = true
+        retiredRelease = entry?.pointer.releaseId
+        current = prepare()
+      }
+    }
   }
-  const { pointer, health, checkedAt } = await readPointerAndHealth()
-  documents[latestPath] = pointer
-  documents[healthPath] = health
-  const entry = entryFrom(pointer, await readCatalogue(pointer, read), health, checkedAt)
+
+  await run((session) => session.entry)
   return {
-    entry,
-    loadState: (stateId: string) => readState(entry, stateId, read),
-    loadDistrict: (state: V2State, districtId: string) => readDistrict(entry, state, districtId, read),
+    get entry() { return entry! },
+    loadState: (stateId: string) => run(({ entry, read }) => readState(entry, stateId, read)),
+    loadDistrict: (state: V2State, districtId: string) => run(async ({ entry, read }) => {
+      // Keep the choice from an old screen and revalidate its state in the new release.
+      const selected = state.releaseId === retiredRelease ? await readState(entry, state.stateId, read) : state
+      return readDistrict(entry, selected, districtId, read)
+    }),
     async select(selection: V2Selection): Promise<V2SelectionSnapshot> {
       const key = selectionId(selection)
       try {
-        const paths = new Set([latestPath, healthPath])
-        const comparison = await assemble(pointer, health, checkedAt, selection, (path, limit) => {
-          paths.add(path)
-          return read(path, limit)
+        const { comparison, documents } = await run(async ({ entry: { pointer, checkedAt }, health, read }) => {
+          const documents: Documents = { [latestPath]: pointer, [healthPath]: health }
+          const comparison = await assemble(pointer, health, checkedAt, selection, async (path, limit) => {
+            const value = await read(path, limit)
+            documents[path] = value
+            return value
+          })
+          return { comparison, documents }
         })
-        const relevant = Object.fromEntries([...paths].map((path) => [path, documents[path]]))
-        return { comparison, saved: false, cacheUnavailable: !(await commit(key, comparison, relevant)) }
+        return { comparison, saved: false, cacheUnavailable: !(await commit(key, comparison, documents)) }
       } catch (error) {
-        if (!retried && error instanceof check.V2LoadError && error.code === 'retired') {
-          return loadSelection(selection, { reconnect: true })
-        }
         const copy = await readSavedSelection(key, selection)
         if (!copy || !(error instanceof check.V2LoadError)) throw error
         return { comparison: copy.comparison, saved: true, error }
       }
     },
   }
+}
+
+async function preparePicker() {
+  const documents = new Map<string, Promise<unknown>>()
+  const read: Transport = (path, limit) => {
+    const cached = documents.get(path)
+    if (cached) return cached
+    const pending = request(path, limit).catch((error: unknown) => {
+      documents.delete(path)
+      throw error
+    })
+    documents.set(path, pending)
+    return pending
+  }
+  const { pointer, health, checkedAt } = await readPointerAndHealth()
+  const entry = entryFrom(pointer, await readCatalogue(pointer, read), health, checkedAt)
+  return { entry, health, read }
 }
 
 async function resource<T>(path: string, limit: number, scope: DocumentScope, validate: (value: unknown) => T) {
@@ -484,6 +510,7 @@ export async function loadSavedGross(stateId: string, cropId: string, partId?: s
 }
 
 const historyReads = new Map<string, Promise<V2HistoryPart>>()
+const historyReferences = new Map<string, Promise<V2Quotes['history']>>()
 const historyQueue: (() => void)[] = []
 let historyActive = 0
 
@@ -497,6 +524,14 @@ async function historySlot<T>(load: () => Promise<T>) {
     if (next) next()
     else historyActive--
   }
+}
+
+function shareHistoryRead<T>(reads: Map<string, Promise<T>>, path: string, load: () => Promise<T>) {
+  const existing = reads.get(path)
+  if (existing) return existing
+  const pending = historySlot(load).finally(() => { reads.delete(path) })
+  reads.set(path, pending)
+  return pending
 }
 
 export async function loadHistory(entry: V2Entry, state: V2State, cropId: string, marketId: string, lot: Lot,
@@ -513,9 +548,10 @@ export async function loadHistory(entry: V2Entry, state: V2State, cropId: string
     const path = `${pointer.basePath}quotes/${state.stateId}/${cropId}.json`
     const validate = (value: unknown) => check.quotes(value, pointer, state, cropId).document.history
     references = matchingQuoteShard ? verify(matchingQuoteShard, path, scope, validate)
-      : await resource(path, v2RawLimits.quotes, scope, validate)
+      : await shareHistoryRead(historyReferences, path, () => resource(path, v2RawLimits.quotes, scope, validate))
   } else if (crop.hasHistoryDirectory) {
-    references = await historySlot(() => resource(base + 'index.json', v2RawLimits.smallDetail, scope,
+    const path = base + 'index.json'
+    references = await shareHistoryRead(historyReferences, path, () => resource(path, v2RawLimits.smallDetail, scope,
       (value) => check.historyDirectory(value, pointer, state, cropId)))
   }
   const match = references.find(([first, last, , split]) => marketId >= first && marketId <= last &&
@@ -523,19 +559,8 @@ export async function loadHistory(entry: V2Entry, state: V2State, cropId: string
   if (!match || !localDataIsCurrent()) return []
   const partId = match[2]
   const path = base + partId + '.json'
-  let pending = historyReads.get(path)
-  if (!pending) {
-    const refs = references.filter((ref) => ref[2] === partId)
-    pending = historySlot(() => resource(path, v2RawLimits.history, { ...scope, partId },
-      (value) => check.historyPart(value, pointer, state, cropId, partId, refs)))
-    historyReads.set(path, pending)
-  }
-  let part: V2HistoryPart
-  try {
-    part = await pending
-  } finally {
-    if (historyReads.get(path) === pending) historyReads.delete(path)
-  }
+  const part = await shareHistoryRead(historyReads, path, () => resource(path, v2RawLimits.history, { ...scope, partId },
+    (value) => check.historyPart(value, pointer, state, cropId, partId, references.filter((ref) => ref[2] === partId))))
   if (!localDataIsCurrent()) return []
   const series = part.lots.find((item) => item.marketId === marketId && sameLot(item, lot))
   if (!series) return []
