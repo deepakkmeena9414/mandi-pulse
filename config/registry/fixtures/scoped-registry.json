@@ -1,0 +1,262 @@
+{
+  "aliases": [
+    {
+      "decision": "identity",
+      "effectiveFrom": "2026-11-29",
+      "effectiveUntil": null,
+      "entityId": "mp-maihar",
+      "evidence": "synthetic MP-38 fixture",
+      "feed": "daily",
+      "id": "district-maihar",
+      "kind": "district",
+      "sourceTuple": [
+        "Madhya Pradesh",
+        "Maihar"
+      ]
+    },
+    {
+      "decision": "identity",
+      "effectiveFrom": "2026-11-29",
+      "effectiveUntil": null,
+      "entityId": "mp-source-0343a473108cf20f4c98ac0a",
+      "evidence": "synthetic MP-38 fixture",
+      "feed": "daily",
+      "id": "market-maihar",
+      "kind": "market",
+      "sourceTuple": [
+        "Madhya Pradesh",
+        "Maihar",
+        "Maihar APMC"
+      ]
+    },
+    {
+      "effectiveUntil": "2026-12-02",
+      "evidence": "synthetic rename decision",
+      "retires": "market-maihar"
+    },
+    {
+      "decision": "rename",
+      "effectiveFrom": "2026-12-02",
+      "effectiveUntil": null,
+      "entityId": "mp-source-0343a473108cf20f4c98ac0a",
+      "evidence": "synthetic MP-38 fixture",
+      "feed": "daily",
+      "id": "market-renamed",
+      "kind": "market",
+      "sourceTuple": [
+        "Madhya Pradesh",
+        "Maihar",
+        "Renamed APMC"
+      ]
+    },
+    {
+      "effectiveUntil": "2026-12-05",
+      "evidence": "synthetic split decision",
+      "retires": "market-renamed"
+    },
+    {
+      "decision": "pending",
+      "effectiveFrom": "2026-11-29",
+      "effectiveUntil": null,
+      "entityId": "mp-pending-1",
+      "evidence": "synthetic MP-38 fixture",
+      "feed": "daily",
+      "id": "pending-one",
+      "kind": "market",
+      "sourceTuple": [
+        "Madhya Pradesh",
+        "Maihar",
+        "Unresolved"
+      ]
+    },
+    {
+      "decision": "identity",
+      "effectiveFrom": "2026-12-05",
+      "effectiveUntil": null,
+      "entityId": "mp-maihar-east",
+      "evidence": "synthetic MP-38 fixture",
+      "feed": "daily",
+      "id": "market-east",
+      "kind": "market",
+      "sourceTuple": [
+        "Madhya Pradesh",
+        "Maihar",
+        "east"
+      ]
+    },
+    {
+      "decision": "identity",
+      "effectiveFrom": "2026-12-05",
+      "effectiveUntil": null,
+      "entityId": "mp-maihar-west",
+      "evidence": "synthetic MP-38 fixture",
+      "feed": "daily",
+      "id": "market-west",
+      "kind": "market",
+      "sourceTuple": [
+        "Madhya Pradesh",
+        "Maihar",
+        "west"
+      ]
+    }
+  ],
+  "commodities": [
+    {
+      "category": "fixture",
+      "id": "grain-a",
+      "names": {
+        "en": "Grain A",
+        "hi": "परीक्षण"
+      },
+      "sources": [
+        {
+          "code": "7",
+          "decisions": [
+            {
+              "basis": "INR_per_quintal_comparable",
+              "evidence": "synthetic unit review",
+              "marketId": null,
+              "reason": null,
+              "reviewDate": "2026-12-06",
+              "stateIds": [
+                "mp"
+              ]
+            }
+          ],
+          "effectiveFrom": "2026-11-29",
+          "effectiveUntil": null,
+          "feed": "daily",
+          "label": "Grain A"
+        }
+      ]
+    },
+    {
+      "category": "fixture",
+      "id": "animal-b",
+      "names": {
+        "en": "Animal B",
+        "hi": "परीक्षण"
+      },
+      "sources": [
+        {
+          "code": "7",
+          "decisions": [
+            {
+              "basis": "excluded",
+              "evidence": "synthetic unit review",
+              "marketId": null,
+              "reason": "per_head",
+              "reviewDate": "2026-12-06",
+              "stateIds": null
+            }
+          ],
+          "effectiveFrom": "2026-11-29",
+          "effectiveUntil": null,
+          "feed": "daily",
+          "label": "Animal B"
+        }
+      ]
+    },
+    {
+      "category": "fixture",
+      "id": "market-only",
+      "names": {
+        "en": "Market only",
+        "hi": "परीक्षण"
+      },
+      "sources": [
+        {
+          "code": "7",
+          "decisions": [
+            {
+              "basis": "INR_per_quintal_comparable",
+              "evidence": "synthetic unit review",
+              "marketId": "mp-source-0343a473108cf20f4c98ac0a",
+              "reason": null,
+              "reviewDate": "2026-12-06",
+              "stateIds": [
+                "mp"
+              ]
+            }
+          ],
+          "effectiveFrom": "2026-11-29",
+          "effectiveUntil": null,
+          "feed": "daily",
+          "label": "Market only"
+        }
+      ]
+    }
+  ],
+  "districts": [
+    {
+      "id": "mp-maihar",
+      "names": {
+        "en": "Maihar",
+        "hi": "मैहर"
+      },
+      "stateId": "mp",
+      "succession": null
+    }
+  ],
+  "markets": [
+    {
+      "channel": "wholesale",
+      "displayDistrictId": "mp-maihar",
+      "id": "mp-source-0343a473108cf20f4c98ac0a",
+      "names": {
+        "en": "Maihar",
+        "hi": "मैहर"
+      },
+      "stateId": "mp",
+      "succession": null
+    },
+    {
+      "channel": null,
+      "displayDistrictId": null,
+      "id": "mp-pending-1",
+      "names": {
+        "en": "Unresolved",
+        "hi": null
+      },
+      "stateId": "mp",
+      "succession": null
+    },
+    {
+      "channel": "wholesale",
+      "displayDistrictId": "mp-maihar",
+      "id": "mp-maihar-east",
+      "names": {
+        "en": "east",
+        "hi": null
+      },
+      "stateId": "mp",
+      "succession": {
+        "effectiveFrom": "2026-12-05",
+        "evidence": "synthetic split decision",
+        "kind": "split",
+        "predecessorIds": [
+          "mp-source-0343a473108cf20f4c98ac0a"
+        ]
+      }
+    },
+    {
+      "channel": "wholesale",
+      "displayDistrictId": "mp-maihar",
+      "id": "mp-maihar-west",
+      "names": {
+        "en": "west",
+        "hi": null
+      },
+      "stateId": "mp",
+      "succession": {
+        "effectiveFrom": "2026-12-05",
+        "evidence": "synthetic split decision",
+        "kind": "split",
+        "predecessorIds": [
+          "mp-source-0343a473108cf20f4c98ac0a"
+        ]
+      }
+    }
+  ],
+  "states": []
+}
