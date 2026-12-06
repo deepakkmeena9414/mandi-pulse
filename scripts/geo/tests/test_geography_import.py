@@ -132,6 +132,8 @@ class ImportTests(OfflineCase):
         cases = (
             ((SETTLEMENT_ROW, {**SETTLEMENT_ROW, "item": "Q31", "point": None}), "settlement_homonym"),
             (({**SETTLEMENT_ROW, "state": "Q21"},), "state_mismatch"),
+            ((SETTLEMENT_ROW, {**SETTLEMENT_ROW, "state": "Q21"}), "state_mismatch"),
+            (({key: value for key, value in SETTLEMENT_ROW.items() if key != "state"},), "state_mismatch"),
             (({**SETTLEMENT_ROW, "district": "Q11"},), "district_mismatch"),
             (({**SETTLEMENT_ROW, "point": "Point(77 24)"},), "over_60_km_from_district_anchor"),
             (({**SETTLEMENT_ROW, "matched": "test town"},), "wikidata_settlement_not_found"),
@@ -223,6 +225,220 @@ class ImportTests(OfflineCase):
         self.assertEqual(output["wikidataSettlementCounts"]["unresolved"], 17)
         self.assertEqual(encode(output), encode(self.importer.run()))
 
+    def test_retired_registry_alias_cannot_revive_pilot_market(self):
+        source = (STATE, "Indore", "Indore APMC")
+        prior = self.pilot.markets[source]
+        registry_dir = self.scratch / "registry"
+        write_json(registry_dir / "districts.json", [
+            {"id": prior["displayDistrictId"], "stateId": "mp",
+             "names": {"en": "Indore", "hi": None}, "succession": None},
+        ])
+        original = {"id": prior["id"], "stateId": "mp", "displayDistrictId": prior["displayDistrictId"],
+                    "names": {"en": "Indore", "hi": None}, "channel": None, "succession": None}
+        successor = {**original, "id": "indore-new-premises", "succession": {
+            "kind": "changed_premises", "predecessorIds": [prior["id"]],
+            "effectiveFrom": DAY, "evidence": "synthetic change of premises",
+        }}
+        write_json(registry_dir / "markets.json", [original, successor])
+        aliases = read_json(registry_dir / "aliases.json")
+        aliases[0]["effectiveFrom"] = "2026-12-01"
+        aliases[1:] = [
+            {"id": label, "kind": "market", "entityId": identity, "feed": "daily", "sourceTuple": spelling,
+             "effectiveFrom": start, "effectiveUntil": None, "decision": "identity", "evidence": "fixture"}
+            for label, identity, spelling, start in (
+                ("old-market", prior["id"], source, "2026-12-01"),
+                ("new-market", successor["id"], (*source[:2], "Indore New APMC"), DAY),
+            )
+        ]
+        aliases.insert(2, {"retires": "old-market", "effectiveUntil": DAY, "evidence": "fixture"})
+        write_json(registry_dir / "aliases.json", aliases)
+        self.importer.registry = Registry(registry_dir)
+        self.inventory["districts"][0]["sourceTuple"] = source[:2]
+        self.inventory["markets"][0]["sourceTuple"] = source
+        before = self.inventory["markets"][0]["observations"][0]
+        before["arrivalDate"] = "2026-12-05"
+        self.assertEqual(self.importer.run()["markets"][0]["anchor"]["entityId"],
+                         prior["source"].rsplit("org/", 1)[-1])
+        before["arrivalDate"] = DAY
+        result, = self.importer.run()["markets"]
+        self.assertEqual((result["entityId"], result["anchor"], result["districtFallback"]),
+                         (None, None, None))
+        self.assertEqual(result["reasonCode"], "registry_binding_missing_for_observation")
+
+    def test_display_district_resolves_by_id_without_source_tuple(self):
+        source = ("Punjab", "Sangrur", "Ahmedgarh APMC")
+        self.importer.registry = Registry(ROOT / "config/registry")
+        self.inventory["districts"] = []
+        self.inventory["markets"][0]["sourceTuple"] = source
+        result, = self.importer.run()["markets"]
+        self.assertEqual(result["sourceTuple"], source)
+        self.assertEqual(result["displayDistrictId"], "pb-malerkotla")
+        self.assertEqual(result["status"], "located")
+        self.assertEqual(result["anchor"]["source"], "nominatim")
+        self.assertIsNone(result["districtFallback"])
+        prior = self.pilot.markets[source]
+        negative = {**prior, "method": "district_fallback", "reviewReason": None}
+        with patch.dict(self.pilot.markets, {source: negative}):
+            fallback, = self.importer.run()["markets"]
+        self.assertIsNone(fallback["anchor"])
+        self.assertIsNotNone(fallback["districtFallback"])
+
+    def test_rejected_nominatim_results_keep_review_evidence(self):
+        self.cache(markets=())
+        self.importer.allowlist[MARKET] = {"evidence": "synthetic owner approval"}
+        town = {"lat": "24", "lon": "76.1", "osm_type": "node", "osm_id": 30,
+                "address": {"country_code": "in", "state": "Punjab"}}
+        for rows, reason, ids in (
+            ([town], "state_mismatch", ("node/30",)),
+            ([town, {**town, "osm_type": "way", "osm_id": 31}],
+             "nominatim_multiple_candidates", ("node/30", "way/31")),
+        ):
+            with self.subTest(reason=reason), patch(
+                "scripts.geo.import_geography.nominatim_fallback", return_value=(rows, DAY, "saved-key"),
+            ):
+                queue = self.importer.run()["reviewQueue"]
+                row = next(row for row in queue if row["sourceTuple"] == MARKET)
+                self.assertIn(reason, row["reasons"])
+                self.assertEqual(row["evidence"]["cacheKey"], "saved-key")
+                self.assertEqual(row["evidence"]["date"], DAY)
+                self.assertEqual(row["candidateIds"], ids)
+
+    def test_unbound_district_aliases_yield_only_dependent_candidates(self):
+        registry_dir = self.scratch / "registry"
+        write_json(registry_dir / "aliases.json", read_json(registry_dir / "aliases.json")[:1])
+        self.importer.registry = Registry(registry_dir)
+        source = (STATE, "Other spelling")
+        self.inventory["districts"].append({**self.inventory["districts"][0], "sourceTuple": source})
+        self.cache(district={**DISTRICT_ROW, "alias": source[1], "census2011": "901"})
+        output = self.importer.run()
+        for row in output["districts"]:
+            self.assertEqual((row["status"], row["entityId"], row["anchor"]), ("candidate", None, None))
+            candidate = row["candidate"]
+            self.assertEqual(candidate["entityId"], "Q10")
+            self.assertEqual(candidate["coordinates"], [76, 24])
+            self.assertEqual(candidate["codes"]["lgd"], ["101"])
+            self.assertEqual(candidate["codes"]["census2011"], ["901"])
+            self.assertEqual(row["names"]["hi"]["source"], "wikidata")
+            self.assertEqual(row["names"]["en"]["evidence"]["entityId"], "Q10")
+            self.assertEqual(candidate["matchMethod"],
+                             "exact_source_alias" if row["sourceTuple"] == source else "exact_source_label")
+            self.assertEqual(candidate["otherSourceTuples"], [DISTRICT if row["sourceTuple"] == source else source])
+        market, = output["markets"]
+        self.assertEqual((market["status"], market["entityId"], market["anchor"], market["districtFallback"]),
+                         ("candidate", None, None, None))
+        self.assertEqual(market["candidate"]["entityId"], "Q30")
+        self.assertEqual(market["dependsOnDistrictCandidate"]["entityId"], "Q10")
+        self.assertEqual(market["dependsOnDistrictCandidate"]["sourceTuple"], DISTRICT)
+        save(self.frozen, enrichment.DISTRICT_QUERY, DISTRICT_ROW, {**DISTRICT_ROW, "item": "Q11"})
+        district = next(row for row in self.importer.run()["districts"] if row["sourceTuple"] == DISTRICT)
+        self.assertEqual(district["reasonCode"], "district_homonym")
+        self.assertEqual(district["candidateIds"], ("Q10", "Q11"))
+        save(self.frozen, enrichment.DISTRICT_QUERY, {k: v for k, v in DISTRICT_ROW.items() if k != "point"})
+        district = next(row for row in self.importer.run()["districts"] if row["sourceTuple"] == DISTRICT)
+        self.assertEqual(district["status"], "candidate")
+        self.assertIsNone(district["candidate"]["coordinates"])
+        self.assertIsNone(self.importer.run()["markets"][0]["anchor"])
+
+    def test_market_descriptors_preserve_source_and_review_place_qualifiers(self):
+        spellings = {
+            "Test Town Market (Uzhavar Sandhai )": "Uzhavar Sandhai ",
+            "Test Town APMC (F&V)": "F&V",
+            "Test Town (Grain)": "Grain",
+            "Test Town (Rythu Bazar)": "Rythu Bazar",
+            "Test Town Market": None,
+            "Test Town APMC (Subhashgram)": None,
+            "Test Town Market (Kakinada Rural)": None,
+            "Test Town (Ambedkar Nagar)": None,
+            "Test Town (Dharashiv)": None,
+        }
+        self.inventory["markets"] = [{**self.inventory["markets"][0], "sourceTuple": (*DISTRICT, label)}
+                                     for label in spellings]
+        self.cache()
+        output = self.importer.run()
+        for row in output["markets"]:
+            label = row["sourceTuple"][-1]
+            self.assertEqual(row["sourceDeclaredDescriptors"], [spellings[label]] if spellings[label] else [])
+            if "(" in label and spellings[label] is None:
+                self.assertEqual((row["status"], row["reasonCode"]), ("in_review", "market_place_qualifier"))
+                self.assertIsNone(row["anchor"])
+            else:
+                self.assertEqual(row["anchor"]["entityId"], "Q30")
+            self.assertIsNone(row["channel"])
+        self.assertEqual(output["marketNameRules"]["review_brackets"], 4)
+
+    def test_state_batches_share_capacity_across_small_districts(self):
+        registry_dir = self.scratch / "registry"
+        aliases = read_json(registry_dir / "aliases.json")[:1]
+        rows, districts, markets, entities = [], [], [], []
+        for number in range(10):
+            district = (STATE, f"Fixture {number}")
+            districts.append({**self.inventory["districts"][0], "sourceTuple": district})
+            markets.append({**self.inventory["markets"][0], "sourceTuple": (*district, "Test Town APMC")})
+            rows.append({**DISTRICT_ROW, "en": district[1], "item": f"Q10{number}"})
+            identity = f"fixture-{number}"
+            entities.append({"id": identity, "stateId": "mp", "names": {"en": district[1], "hi": None},
+                             "succession": None})
+            aliases.append({**aliases[0], "id": f"alias-{number}", "kind": "district",
+                            "entityId": identity, "sourceTuple": district})
+        write_json(registry_dir / "districts.json", entities)
+        write_json(registry_dir / "aliases.json", aliases)
+        self.importer.registry = Registry(registry_dir)
+        self.inventory.update(districts=districts, markets=markets)
+        save(self.frozen, enrichment.DISTRICT_QUERY, *rows)
+        transport = Mock()
+        transport.fetch.return_value = sparql(*(
+            {**SETTLEMENT_ROW, "district": row["item"], "item": f"Q30{number}"}
+            for number, row in enumerate(rows)
+        ))
+        output = self.importer.run(transport)
+        self.assertEqual(output["settlementBatches"], 1)
+        transport.fetch.assert_called_once()
+        for number, (row, market) in enumerate(zip(rows, output["markets"])):
+            self.assertIn(f"wd%3A{row['item']}", transport.fetch.call_args.args[0])
+            self.assertEqual(market["anchor"]["entityId"], f"Q30{number}")
+
+    def test_pilot_accuracy_preserves_reviewed_point_and_reports_outlier(self):
+        source = (STATE, "Indore", "Indore APMC")
+        self.importer.registry = Registry(ROOT / "config/registry")
+        self.inventory["districts"][0]["sourceTuple"] = source[:2]
+        self.inventory["markets"][0]["sourceTuple"] = source
+        self.cache(district={**DISTRICT_ROW, "en": "Indore district", "point": "Point(75.868 22.72)"})
+        query = enrichment.settlement_query("Q10", "Q20", ["Indore"])
+        save(self.frozen, query, {**SETTLEMENT_ROW, "matched": "Indore", "point": "Point(76.1 22.72)"})
+        output = self.importer.run()
+        market, = output["markets"]
+        self.assertEqual(market["anchor"]["source"], "nominatim")
+        accuracy = output["pilotAccuracy"]
+        self.assertEqual(accuracy["pairedMarkets"], 1)
+        self.assertGreater(accuracy["maxKm"], 10)
+        self.assertEqual(accuracy["medianKm"], accuracy["p90Km"])
+        outlier, = accuracy["above10Km"]
+        self.assertEqual(outlier["sourceTuple"], source)
+        self.assertEqual(outlier["wikidataEntityId"], "Q30")
+        self.assertEqual(outlier["distanceKm"], accuracy["maxKm"])
+
+    def test_frozen_national_district_capture_replays_without_work_cache(self):
+        self.importer.frozen = ROOT / "data/geo/wikidata"
+        self.importer.inventory = read_json(INVENTORY)
+        self.importer.registry = Registry(ROOT / "config/registry")
+        result = self.importer.run()
+        self.assertIsNotNone(result["wikidataDistrictCapture"])
+        self.assertGreater(result["wikidataDistrictCounts"]["Tamil Nadu"]["candidate"], 0)
+        self.assertGreater(result["wikidataDistrictCounts"]["Maharashtra"]["candidate"], 0)
+        encoded = encode(result)
+        self.assertEqual(encoded, encode(self.importer.run()))
+        evidence = read_json(ROOT / "data/geo/import-evidence-2026-12-06.json")
+        self.assertEqual(sha256(encoded).hexdigest(), evidence["offlineHandoffSha256"])
+        self.assertEqual(result["settlementBatches"] + 1, evidence["requestPlan"]["totalRequests"])
+        self.assertTrue(all(market["anchor"] is None and market["districtFallback"] is None
+                            for market in result["markets"] if "dependsOnDistrictCandidate" in market))
+
+    def test_ci_discovers_offline_geography_suite(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        offline_step = workflow.split("- name: Run offline pipeline and publication tests", 1)[1]
+        offline_step = offline_step.split("- name:", 1)[0]
+        self.assertIn("          python3 -m unittest discover -s scripts/geo/tests\n", offline_step)
+
     def test_inventory_and_pilot_byte_identity(self):
         inventory = read_json(INVENTORY)
         self.assertEqual((len(inventory["districts"]), len(inventory["markets"])), (575, 2544))
@@ -298,7 +514,7 @@ class TransportTests(OfflineCase):
         path = self.scratch / "cooldown.json"
         headers = Message()
         headers["Retry-After"] = "90"
-        client = enrichment.Requests(path, budget=10)
+        client = enrichment.Requests(path, budget=10, pause_seconds=60)
         client.opener = Mock()
         client.opener.open.side_effect = [HTTPError(enrichment.WDQS, 503, "", headers, io.BytesIO())
                                           for _ in range(3)]
@@ -321,6 +537,38 @@ class TransportTests(OfflineCase):
             self.assertEqual(pauses, [90, 90, 90, 60])
         self.assertEqual(client.opener.open.call_args.args[0].get_header("User-agent"), "geo-import-script/1.0")
         self.assertEqual(client.count, 5)
+
+    def test_settlement_query_exposes_own_state_and_ut_ancestry(self):
+        query = enrichment.settlement_query("Q10", "Q20", ["Test Town"])
+        self.assertIn("?item wdt:P131+ ?state .", query)
+        self.assertIn("?state wdt:P31 ?stateClass .", query)
+        self.assertIn("VALUES ?stateClass { wd:Q467745 wd:Q12443800 }", query)
+        self.assertNotIn("AS ?state)", query)
+
+    def test_configured_pause_persists_within_request_budget(self):
+        path = self.scratch / "cooldown.json"
+        self.assertEqual(enrichment.Requests(path, budget=1).pause_seconds, 4)
+        client = enrichment.Requests(path, budget=1, pause_seconds=7)
+        client.opener = Mock()
+        client.opener.open.return_value = io.BytesIO(b"{}")
+        with patch("scripts.geo.enrichment.time.time", return_value=100):
+            self.assertEqual(client.fetch(enrichment.WDQS, accept="application/json"), {})
+            with self.assertRaisesRegex(geocode.GeocodeError, "request budget"):
+                client.fetch(enrichment.WDQS, accept="application/json")
+        self.assertEqual(read_json(path)["until"], 107)
+        client.opener.open.assert_called_once()
+
+    def test_query_deadline_stops_in_place_for_a_smaller_batch(self):
+        path = self.scratch / "cooldown.json"
+        client = enrichment.Requests(path, budget=3)
+        client.opener = Mock()
+        client.opener.open.side_effect = TimeoutError
+        with patch("scripts.geo.enrichment.time.time", return_value=100), patch(
+                "scripts.geo.enrichment.time.sleep", side_effect=AssertionError("No timeout retry")):
+            with self.assertRaisesRegex(geocode.GeocodeError, "request timed out"):
+                client.fetch(enrichment.WDQS, accept="application/json")
+        self.assertEqual(client.count, 1)
+        self.assertEqual(read_json(path)["until"], 104)
 
     def test_query_batch_bound_and_lock(self):
         query = enrichment.settlement_query("Q10", "Q20", ['A" B', "C"])
