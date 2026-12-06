@@ -1,28 +1,69 @@
-"""Bounded, exact-date collection from the data.gov.in national resource."""
+"""Bounded, exact-date collection from the two national data.gov.in feeds."""
 
 import os
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
+from functools import partial
 from http.client import HTTPException
 from pathlib import Path
+from typing import Literal
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener
 
-from .codec import decode, encode, parse_arrival, parse_timestamp, read_json, timestamp, utc_now
+from infra.aws.capture_proxy.handler import (
+    DeadlineHTTPSConnection, ResponseTooLarge, read_page_body,
+)
+
+from .codec import ROOT, decode, digest, encode, parse_arrival, parse_timestamp, read_json, timestamp, utc_now
 from .sigv4 import Credentials, sign_get
 
-RESOURCE_PATH = "/resource/9ef84268-d588-465a-a308-a864a43d0070"
-RESOURCE = f"https://api.data.gov.in{RESOURCE_PATH}"
+SourceId = Literal["daily", "historical"]
+
+
+@dataclass(frozen=True)
+class SourceAdapter:
+    path: str
+    date_filter: str
+    fields: tuple[tuple[str, str], ...]
+
+    def adapt(self, record: dict) -> dict:
+        return {field: record.get(raw_name) for field, raw_name in self.fields}
+
+
+DAILY_FIELDS = (
+    "state", "district", "market", "commodity", "variety", "grade",
+    "arrival_date", "min_price", "max_price", "modal_price",
+)
+SOURCES: dict[SourceId, SourceAdapter] = {
+    "daily": SourceAdapter(
+        "/resource/9ef84268-d588-465a-a308-a864a43d0070",
+        "filters[arrival_date.keyword]", tuple((field, field) for field in DAILY_FIELDS),
+    ),
+    "historical": SourceAdapter(
+        "/resource/35985678-0d79-46b4-9ed6-6f13308a1d24",
+        "filters[Arrival_Date]",
+        (
+            ("state", "State"), ("district", "District"), ("market", "Market"),
+            ("commodity", "Commodity"), ("variety", "Variety"), ("grade", "Grade"),
+            ("arrival_date", "Arrival_Date"), ("min_price", "Min_Price"),
+            ("max_price", "Max_Price"), ("modal_price", "Modal_Price"),
+        ),
+    ),
+}
+RESOURCE_PATH = SOURCES["daily"].path
+UPSTREAM = "https://api.data.gov.in"
+RESOURCE = f"{UPSTREAM}{RESOURCE_PATH}"
 PROXY_REGION = "ap-south-1"
 PROXY_URL_PATTERN = re.compile(rf"https://([a-z0-9]+\.lambda-url\.{PROXY_REGION}\.on\.aws)/?")
 LIMIT = 1000
 MAX_PAGES = 32
 MAX_REQUESTS = 80
-MAX_BODY_BYTES = 8 * 1024 * 1024
+CALLER_TIMEOUT = 70
 MAX_PAGE_ATTEMPTS = 4
 MAX_RETRY_DELAY_SECONDS = 120
 
@@ -61,6 +102,24 @@ class CaptureError(Exception):
         self.attempted_at: datetime | None = None
 
 
+@dataclass(frozen=True)
+class Probe:
+    source: SourceId
+    target: date
+    total: int
+    updated_date: str
+    updated: int | str | None
+    version: int | str | None
+    echoed_date: date | None
+
+
+def _adapter(source: SourceId) -> SourceAdapter:
+    try:
+        return SOURCES[source]
+    except (KeyError, TypeError):
+        raise CaptureError("unknown_source") from None
+
+
 def load_key(root: Path) -> str:
     key = os.environ.get("DATA_GOV_IN_API_KEY")
     if key is None:
@@ -82,6 +141,12 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+class _DeadlineHTTPSHandler(HTTPSHandler):
+    def https_open(self, request):
+        connection = partial(DeadlineHTTPSConnection, deadline=time.monotonic() + request.timeout)
+        return self.do_open(connection, request, context=self._context)
+
+
 def _natural(value) -> int:
     if type(value) is int and value >= 0:
         return value
@@ -94,9 +159,9 @@ def _source_update(value) -> datetime | None:
     return parse_timestamp(value) if value is not None else None
 
 
-def _validate_dates(records: list[dict], target: date) -> bool:
+def _validate_dates(records: list[dict], target: date, adapter: SourceAdapter) -> bool:
     try:
-        return all(isinstance(row, dict) and parse_arrival(row.get("arrival_date")) == target
+        return all(isinstance(row, dict) and parse_arrival(adapter.adapt(row)["arrival_date"]) == target
                    for row in records)
     except ValueError:
         return False
@@ -131,29 +196,60 @@ def _capture_proxy() -> tuple[str, Credentials] | None:
 
 
 class LivePages:
-    def __init__(self, key: str, target: date):
+    def __init__(self, key: str, target: date, source: SourceId = "daily"):
+        self.adapter = _adapter(source)
+        self.source = source
         self.key = key
         self.target = target
         self.requests = 0
         self.next_request = 0.0
-        self.opener = build_opener(_NoRedirect())
+        self.opener = build_opener(_NoRedirect(), _DeadlineHTTPSHandler())
         self.proxy = _capture_proxy()
 
-    def _request(self, offset: int) -> Request:
+    def _request(self, offset: int, limit: int) -> Request:
+        date_filter = f"{self.target.day:02d}/{self.target.month:02d}/{self.target.year:04d}"
         params = {
-            "format": "json", "limit": str(LIMIT), "offset": str(offset),
-            "filters[arrival_date.keyword]": self.target.strftime("%d/%m/%Y"),
+            "format": "json", "limit": str(limit), "offset": str(offset),
+            self.adapter.date_filter: date_filter,
         }
         headers = {"User-Agent": "MandiPulse/1.0", "Accept": "application/json"}
         if self.proxy is None:
             query = urlencode({"api-key": self.key, **params})
-            return Request(f"{RESOURCE}?{query}", headers=headers)
+            return Request(f"{UPSTREAM}{self.adapter.path}?{query}", headers=headers)
         host, credentials = self.proxy
-        url, signed_headers = sign_get(host, RESOURCE_PATH, params, {"x-datagov-key": self.key},
+        url, signed_headers = sign_get(host, self.adapter.path, params, {"x-datagov-key": self.key},
                                       credentials, utc_now(), region=PROXY_REGION, service="lambda")
         return Request(url, headers=headers | signed_headers)
 
     def __call__(self, offset: int) -> dict:
+        return self._fetch(offset, LIMIT)
+
+    def probe(self) -> Probe:
+        page = _parse_page(self._fetch(0, 1), 1)
+        if page.offset != 0:
+            raise CaptureError("offset_drift")
+        if not _page_count_matches(page, 1):
+            raise CaptureError("page_count_mismatch")
+        if page.limit != 1:
+            raise CaptureError("probe_limit_mismatch")
+        if page.count != min(page.total, 1):
+            raise CaptureError("probe_count_mismatch")
+        if page.updated_date is None:
+            raise CaptureError("missing_source_version")
+        if not _validate_dates(page.records, self.target, self.adapter):
+            raise CaptureError("arrival_date_drift")
+        return Probe(self.source, self.target, page.total, page.updated_date, page.updated,
+                     page.version, self.target if page.records else None)
+
+    def collect(self, probe_result: Probe | None = None, *, now=utc_now) -> Capture:
+        """Fetch a complete feed version, sharing the probe's request budget."""
+        if probe_result is None:
+            probe_result = self.probe()
+        if probe_result.source != self.source or probe_result.target != self.target:
+            raise CaptureError("probe_target_mismatch")
+        return _collect_pages(self.target, self, now, self.source, probe_result, self.probe)
+
+    def _fetch(self, offset: int, limit: int) -> dict:
         for attempt in range(MAX_PAGE_ATTEMPTS):
             if self.requests >= MAX_REQUESTS:
                 raise CaptureError("request_budget_exceeded")
@@ -162,27 +258,31 @@ class LivePages:
             self.requests += 1
             status, retry_after = None, None
             try:
-                with self.opener.open(self._request(offset), timeout=25) as response:
+                request = self._request(offset, limit)
+                deadline = time.monotonic() + CALLER_TIMEOUT
+                with self.opener.open(request, timeout=CALLER_TIMEOUT) as response:
                     if response.status != 200:
                         raise CaptureError("unexpected_http_status")
-                    expected_bytes = getattr(response, "length", None)
-                    data = response.read(MAX_BODY_BYTES + 1)
-                if len(data) > MAX_BODY_BYTES:
-                    raise CaptureError("oversized_response")
-                if expected_bytes is not None and len(data) < expected_bytes:
-                    raise HTTPException("Response ended before Content-Length")
+                    data = read_page_body(response, deadline)
+                literal_key = self.key.encode("ascii")
+                if literal_key in data:
+                    raise CaptureError("credential_in_response")
                 body = decode(data)
-                if self.key.encode("ascii") in encode(body):
+                if literal_key in encode(body):
                     raise CaptureError("credential_in_response")
                 return body
             except HTTPError as error:
                 status = error.code
                 retry_after = error.headers.get("Retry-After") if error.headers else None
                 error.close()
+                if 300 <= status < 400:
+                    raise CaptureError("http_redirect") from None
                 if status not in (408, 429) and not 500 <= status < 600:
                     raise CaptureError("http_client_error") from None
             except (OSError, HTTPException):
                 pass
+            except ResponseTooLarge:
+                raise CaptureError("oversized_response") from None
             except (ValueError, RecursionError):
                 raise CaptureError("invalid_json_response") from None
             detail = "network_error"
@@ -197,10 +297,69 @@ class LivePages:
         raise AssertionError("Retry loop must return or raise")
 
 
-def collect_pages(target: date, fetch_page, now=utc_now) -> Capture:
+def probe(source: SourceId, target: date, *, key: str | None = None) -> Probe:
+    """Return metadata from a limit-1 request without exposing its row."""
+    _adapter(source)
+    return LivePages(load_key(ROOT) if key is None else key, target, source).probe()
+
+
+@dataclass(frozen=True)
+class _Page:
+    total: int
+    offset: int
+    count: int
+    limit: int
+    records: list[dict]
+    updated_date: str | None
+    updated: int | str | None
+    version: int | str | None
+    source_updated_at: datetime | None
+
+
+def _parse_page(body: dict, requested_limit: int) -> _Page:
+    if not isinstance(body, dict) or body.get("status") != "ok" or body.get("error"):
+        raise CaptureError("api_body_error")
+    try:
+        updated_date = body.get("updated_date")
+        updated = body.get("updated")
+        epoch = None if updated is None else _natural(updated)
+        parsed_date = _source_update(updated_date)
+        if parsed_date is None and epoch is not None:
+            parsed_date = datetime.fromtimestamp(epoch, timezone.utc)
+        version = body.get("version")
+        if version is not None and type(version) not in (str, int):
+            raise ValueError
+        return _Page(
+            _natural(body["total"]), _natural(body["offset"]), _natural(body["count"]),
+            _natural(body.get("limit", requested_limit)), body["records"], updated_date,
+            updated, version, parsed_date,
+        )
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        raise CaptureError("invalid_page_metadata") from None
+
+
+def _page_count_matches(page: _Page, limit: int) -> bool:
+    return (isinstance(page.records, list) and page.count == len(page.records)
+            and page.count <= min(page.limit, limit) and page.offset + page.count <= page.total)
+
+
+def collect_pages(target: date, fetch_page: Callable[[int], dict], now: Callable[[], datetime] = utc_now,
+                  *, source: SourceId | None = None) -> Capture:
+    if isinstance(fetch_page, LivePages):
+        if fetch_page.target != target or (source is not None and source != fetch_page.source):
+            raise CaptureError("transport_target_mismatch")
+        source = fetch_page.source
+    return _collect_pages(target, fetch_page, now, "daily" if source is None else source)
+
+
+def _collect_pages(target: date, fetch_page: Callable[[int], dict], now: Callable[[], datetime],
+                   source: SourceId, probe_result: Probe | None = None,
+                   reprobe: Callable[[], Probe] | None = None) -> Capture:
+    adapter = _adapter(source)
     requests = 0
     for restart in range(2):
         records = []
+        seen_pages = set()
         expected, source_token, updated = None, None, None
 
         def failure(reason: str, status: str | None = None) -> CaptureError:
@@ -212,48 +371,53 @@ def collect_pages(target: date, fetch_page, now=utc_now) -> Capture:
             try:
                 body = fetch_page(offset)
                 requests += 1
+                page = _parse_page(body, LIMIT)
+                if source == "daily" and probe_result is None:
+                    # Preserve the legacy daily comparison of normalized timestamps and epochs.
+                    epoch = None if page.updated is None else _natural(page.updated)
+                    page_token = (page.source_updated_at, epoch, page.version)
+                else:
+                    page_token = (page.updated_date, page.updated, page.version)
+                if expected is None:
+                    expected, source_token, updated = page.total, page_token, page.source_updated_at
+                if page.offset != offset:
+                    raise CaptureError("offset_drift")
             except CaptureError as error:
                 raise failure(str(error)) from None
-            if not isinstance(body, dict) or body.get("status") != "ok" or body.get("error"):
-                raise failure("api_body_error")
-            try:
-                total = _natural(body["total"])
-                page_offset = _natural(body["offset"])
-                count = _natural(body["count"])
-                limit = _natural(body.get("limit", LIMIT))
-                page = body["records"]
-                epoch = body.get("updated")
-                if epoch is not None:
-                    epoch = _natural(epoch)
-                page_updated = _source_update(body.get("updated_date"))
-                if page_updated is None and epoch is not None:
-                    page_updated = datetime.fromtimestamp(epoch, timezone.utc)
-                page_token = (page_updated, epoch)
-            except (KeyError, TypeError, ValueError, OverflowError, OSError):
-                raise failure("invalid_page_metadata") from None
-            if expected is None:
-                expected, source_token, updated = total, page_token, page_updated
-            if page_offset != offset:
-                raise failure("offset_drift")
-            if total != expected or page_token != source_token:
-                if restart == 0:
-                    break
-                raise failure("source_rollover", "partial")
-            if not isinstance(page, list) or count != len(page) or count > min(limit, LIMIT) or offset + count > total:
+            if probe_result is not None:
+                expected = probe_result.total
+                source_token = (probe_result.updated_date, probe_result.updated, probe_result.version)
+            if page.total != expected or page_token != source_token:
+                if restart:
+                    reason = "probe_version_drift" if probe_result is not None else "source_rollover"
+                    raise failure(reason, "partial")
+                if reprobe is not None:
+                    try:
+                        probe_result = reprobe()
+                    except CaptureError as error:
+                        raise failure(str(error)) from None
+                break
+            if not _page_count_matches(page, LIMIT):
                 raise failure("page_count_mismatch")
-            if total == 0:
+            if page.total == 0:
                 raise failure("no_rows", "empty")
-            if not page:
+            if not page.records:
                 raise failure("empty_page", "partial")
-            if offset + count < total and page_updated is None:
+            incomplete = offset + page.count < page.total
+            if incomplete and page.source_updated_at is None:
                 raise failure("missing_source_version", "partial")
-            if total > MAX_PAGES * LIMIT or (limit < LIMIT and offset + count < total):
+            if page.total > MAX_PAGES * LIMIT or (page.limit < LIMIT and incomplete):
                 raise failure("page_cap_or_budget", "partial")
-            if not _validate_dates(page, target):
-                if restart == 0:
+            if not _validate_dates(page.records, target, adapter):
+                if source == "daily" and probe_result is None and restart == 0:
                     break
                 raise failure("arrival_date_drift", "partial")
-            records.extend(page)
+            # Sort only the row digests. Keep multiplicity and leave archive order intact.
+            page_digest = digest(sorted(digest(row) for row in page.records))
+            if page_digest in seen_pages:
+                raise failure("repeated_page", "partial")
+            seen_pages.add(page_digest)
+            records.extend(page.records)
             if len(records) == expected:
                 return Capture(target, now(), updated, records, getattr(fetch_page, "requests", requests))
         else:
@@ -305,7 +469,7 @@ def _read_snapshot(snapshot, metadata, fetched_at: datetime, target: date) -> Ca
                            received=len(records), updated=updated)
     if not records:
         raise CaptureError("no_rows", status="empty", expected=0, updated=updated)
-    if not _validate_dates(records, target):
+    if not _validate_dates(records, target, SOURCES["daily"]):
         raise CaptureError("arrival_date_drift", status="partial", expected=expected,
                            received=len(records), updated=updated)
     return Capture(target, fetched_at, updated, records, request_count)
