@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 from .archive import Archive, Receipt
 from .codec import IST, decode, digest, encode, parse_iso_date, parse_timestamp, read_json
-from .collect import SOURCES
+from .collect import SOURCES, SourceId
 from .coverage import Coverage, Registry
 from .reporting import CROP_REPORT_WINDOW_DAYS
 from .screen import Disposition, MarketCrop, Prices, Quote, ReceiptScreen, SourceLot, screen_receipt
@@ -112,8 +112,9 @@ def observations_shard(observations: dict[date, Observations], older_dates: dict
 
 # Bump for changes to screening, priority, identity, counts or window semantics.
 MERGE_REVISION = "mp36.1"
-CHECKPOINT_VERSION = 1
+CHECKPOINT_VERSION = 2
 Lot = tuple[tuple[str, ...], str, str, str]  # (reviewed ID,) or exact source market, then exact lot
+MergedMarketCrop = tuple[tuple[str, ...], str]
 
 
 class Reference(NamedTuple):
@@ -181,15 +182,10 @@ class MergedDay:
 
 
 def _read_screens(archive: Archive, day: date, needed: set[str] | None = None) -> dict[str, ScreenedReceipt]:
-    screens = {}
-    for receipt, rows in archive.iter_complete_receipts(day):
-        ref = receipt.receipt_sha256
-        if needed is None or ref in needed:
-            screens[ref] = ScreenedReceipt(receipt, screen_receipt(
-                rows, day, adapt=SOURCES[receipt.source].adapt))
-    if needed is not None and screens.keys() != needed:
-        raise ValueError(f"Incomplete receipt restore for {day}")
-    return screens
+    return {
+        receipt.receipt_sha256: ScreenedReceipt(receipt, screen_receipt(rows, day, adapt=SOURCES[receipt.source].adapt))
+        for receipt, rows in archive.iter_complete_receipts(day, receipt_ids=needed)
+    }
 
 
 def _source(receipt: Receipt) -> str:
@@ -388,11 +384,25 @@ class CurrentQuote:
         return self.through_date != self.observation.quote_date
 
 
+class OlderProvenance(NamedTuple):
+    feed: SourceId
+    source: str
+    source_market: tuple[str, str, str]
+    commodity_codes: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class OlderObservation:
+    market_crop: MergedMarketCrop
+    quote_date: date
+    provenance: OlderProvenance
+
+
 @dataclass
 class MergedWindow:
     through: date
     days: dict[date, MergedDay]
-    older_last_quotes: dict[tuple[tuple[str, ...], str], date]
+    _older_quotes: dict[tuple[MergedMarketCrop, OlderProvenance], date]
     older_inventory: dict[str, list[str]]
     config_revision: str
 
@@ -415,6 +425,23 @@ class MergedWindow:
                         current[lot] = CurrentQuote(self.through, decision)
         return current
 
+    def older_last_quotes(
+        self, eligible: Callable[[OlderObservation], bool] | None = None,
+    ) -> dict[MergedMarketCrop, date]:
+        """Newest eligible older date per market and exact crop label.
+
+        The predicate can read market_crop, quote_date and provenance (winning feed,
+        source, exact source market labels and supplied commodity codes). Without a
+        predicate, any accepted price qualifies. Only the newest date per provenance
+        is retained. If a dated policy rejects it but would admit an earlier date of
+        that same provenance, replay returns no older date for that provenance.
+        """
+        latest = {}
+        for (market_crop, provenance), day in self._older_quotes.items():
+            if eligible is None or eligible(OlderObservation(market_crop, day, provenance)):
+                latest[market_crop] = max(latest.get(market_crop, date.min), day)
+        return latest
+
     def pilot_serving_crops(self, coverage: Coverage) -> dict[str, list[str]]:
         """Apply the pilot's exact pins and exclusions to reports, including unquoted markets."""
         reported = defaultdict(set)
@@ -435,8 +462,8 @@ class MergedWindow:
             "schemaVersion": CHECKPOINT_VERSION, "algorithmRevision": MERGE_REVISION,
             "configRevision": self.config_revision, "throughDate": str(self.through),
             "olderInventory": self.older_inventory,
-            "olderLastQuotes": [[market, crop, str(day)]
-                                for (market, crop), day in sorted(self.older_last_quotes.items())],
+            "olderLastQuotes": [[market, crop, provenance, str(day)]
+                                for ((market, crop), provenance), day in sorted(self._older_quotes.items())],
             "days": {str(day): {
                 "historicalReceipt": merged.historical,
                 "receipts": {ref: _pack_receipt(part) for ref, part in merged.receipts.items()},
@@ -480,7 +507,11 @@ def replay_window(archive: Archive, through: date, registry: Registry, *, execut
         old_first = previous_through - timedelta(days=CROP_REPORT_WINDOW_DAYS - 1)
         prefix = {d: ids for d, ids in older_inventory.items() if d < str(old_first)}
         if old_first <= first and cache["olderInventory"] == prefix:
-            older_last = {(tuple(market), crop): parse_iso_date(d) for market, crop, d in cache["olderLastQuotes"]}
+            older_last = {
+                ((tuple(market), crop), OlderProvenance(feed, source, tuple(source_market), tuple(codes))):
+                parse_iso_date(day)
+                for market, crop, (feed, source, source_market, codes), day in cache["olderLastQuotes"]
+            }
             covered_before = old_first
 
     days = {}
@@ -499,7 +530,12 @@ def replay_window(archive: Archive, through: date, registry: Registry, *, execut
         else:
             for decision in merged.lots.values():
                 if decision.prices is not None:
-                    older_last[decision.lot[:2]] = day
+                    winner = decision.winner
+                    part = parts[winner.receipt]
+                    codes = part.screen.lots[winner.key].commodity_codes
+                    provenance = OlderProvenance(part.receipt.source, decision.source, winner.key[:3],
+                                                 tuple(sorted(codes)))
+                    older_last[decision.lot[:2], provenance] = day
     if days[through].status is None:
         raise ValueError("Window must end on an observed arrival date")
     return MergedWindow(through, days, older_last, older_inventory, registry.revision)
