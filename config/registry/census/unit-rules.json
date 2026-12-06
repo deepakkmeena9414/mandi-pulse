@@ -1,0 +1,84 @@
+{
+  "count_risk_states": {
+    "Banana": [
+      "Andhra Pradesh",
+      "Maharashtra",
+      "Tamil Nadu",
+      "Uttar Pradesh",
+      "West Bengal"
+    ],
+    "Orange": [
+      "Tamil Nadu",
+      "Uttar Pradesh",
+      "West Bengal"
+    ]
+  },
+  "excluded": {
+    "bundle": "per_bundle",
+    "counted leaves": "per_count_or_bundle",
+    "counted nuts": "per_count",
+    "cut flower": "per_stem_or_bunch",
+    "egg": "per_count",
+    "flower": "stem_bunch_or_mixed_pack",
+    "fodder": "bundle_or_load",
+    "liquid sweetener": "volume_or_pack",
+    "livestock": "per_head",
+    "oil": "volume_or_pack",
+    "wood": "piece_stack_or_volume"
+  },
+  "pending": {
+    "leafy": "bunch_or_weight_unresolved",
+    "loose flower": "loose_flower_unit_unverified",
+    "mature coconut": "count_or_weight_unresolved",
+    "mixed vegetables": "trade_form_unidentified",
+    "seafood": "trade_weight_unverified",
+    "unclassified": "trade_form_unidentified"
+  },
+  "policy_prices": {
+    "Bajra(Pearl Millet/Cumbu)": 2900,
+    "Barley(Jau)": 2150,
+    "Bengal Gram(Gram)(Whole)": 5875,
+    "Black Gram(Urd Beans)(Whole)": 8200,
+    "Copra": 12027,
+    "Cotton": 8267,
+    "Green Gram(Moong)(Whole)": 8780,
+    "Groundnut": 7517,
+    "Groundnut pods(raw)": 7517,
+    "Gurellu": 10052,
+    "Indian Colza(Sarson)": 6200,
+    "Jowar(Sorghum)": 4023,
+    "Jute": 5925,
+    "Lentil(Masur)(Whole)": 7000,
+    "Maize": 2410,
+    "Mustard": 6200,
+    "Paddy(Common)": 2441,
+    "Paddy(Fine/Superfine/Grade A)": 2461,
+    "Ragi(Finger Millet)": 5205,
+    "Red gram/Arhar/Tur(whole)": 8450,
+    "Safflower": 6540,
+    "Sesamum(Sesame,Gingelly,Til)": 10346,
+    "Soyabean": 5708,
+    "Sugarcane": 365,
+    "Sunflower/Sunflower Seed": 8343,
+    "Wheat": 2585
+  },
+  "weight_categories": [
+    "cane",
+    "cereal",
+    "fibre",
+    "flour",
+    "forest produce",
+    "fruit",
+    "herb",
+    "nut",
+    "oilseed",
+    "plant product",
+    "pseudocereal",
+    "pulse",
+    "seed",
+    "spice",
+    "starch",
+    "sugar",
+    "vegetable"
+  ]
+}
