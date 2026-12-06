@@ -26,6 +26,10 @@ def make_subset(font, family, filename, codepoints, weight, glyph_ids=None):
     options.layout_features = ["*"]
     if "Latin" in family:
         options.layout_features = ["ccmp", "tnum"]
+        # Upstream classifies this spacing punctuation as a mark, so HarfBuzz
+        # zeroes its advance even though hmtx supplies a width.
+        middle_dot = font.getBestCmap()[0x00B7]
+        font["GDEF"].table.GlyphClassDef.classDefs[middle_dot] = 1  # Base glyph
     if "Numerals" in family:
         options.layout_features = ["ccmp", "kern", "tnum"]
     if glyph_ids is not None:

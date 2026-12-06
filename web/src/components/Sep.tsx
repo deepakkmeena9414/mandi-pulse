@@ -1,15 +1,26 @@
 import { Fragment } from 'react'
 
 export function Sep() {
-  return <><span className="sep sep-mark" aria-hidden="true" />{' '}</>
+  return <span className="sep"><span className="sep-mark" aria-hidden="true" />{' '}</span>
 }
 
 export function TextSep() {
-  return <span className="sep sep-text" aria-hidden="true">{' · '}</span>
+  return <span className="sep">{' '}<span aria-hidden="true">·</span>{' '}</span>
 }
 
-export function SeparatedText({ text, literal = false }: { text: string; literal?: boolean }) {
+export function SeparatedText({ text, literal = false, questionSuffix = '' }: {
+  text: string; literal?: boolean; questionSuffix?: string
+}) {
   const Separator = literal ? TextSep : Sep
-  return text.split(/\s*·\s*/).map((part, index) =>
-    <Fragment key={index}>{index > 0 && <Separator />}{part}</Fragment>)
+  const parts = text.split(/\s*·\s*/)
+  return parts.map((part, index) => {
+    const lastWordStart = questionSuffix && index === parts.length - 1
+      ? part.search(/\S+\s*$/)
+      : -1
+    return <Fragment key={index}>{index > 0 && <Separator />}
+      {lastWordStart < 0 ? part : <>{part.slice(0, lastWordStart)}
+        <span className="lot-question">{part.slice(lastWordStart).trimEnd()}{questionSuffix}</span>
+      </>}
+    </Fragment>
+  })
 }

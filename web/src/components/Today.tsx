@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { Check, Clock3, Info, Leaf, MapPin, Scale, Store, Truck } from 'lucide-react'
 import type { Catalogue, District, ReleaseBundle, Market, Quote, Route } from '../lib/contracts'
@@ -144,9 +144,17 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const cropName = crop.names[language]
   const displayLot = (selection: typeof options[number]) => lotDisplayParts(crop, selection, language, t.gradeA)
   const [, variety, grade] = lot ? displayLot(lot) : [cropName, '', '']
-  const lotName = [cropName, variety, grade].filter(Boolean).join(' · ')
-  const lotLabel = <>{cropName}{variety && <><Separator /><span className="lot-qualifier"><SeparatedText text={variety} /></span></>}
-    {grade && <><Separator /><span className="lot-qualifier"><SeparatedText text={grade} /></span></>}</>
+  const lotParts = [cropName, variety, grade].filter(Boolean)
+  const lotName = lotParts.join(' · ')
+  const lotLabel = (suffix = '') => lotParts.map((part, index) => {
+    const ending = index === lotParts.length - 1 ? suffix : ''
+    return <Fragment key={index}>
+      {index > 0 && <Separator />}
+      <span className={index > 0 ? 'lot-qualifier' : undefined}>
+        <SeparatedText text={part} questionSuffix={ending} />
+      </span>
+    </Fragment>
+  })
   const pickerLotLabel = (selection: typeof options[number]) => {
     const [name, variety, grade] = displayLot(selection)
     return [name, [variety, grade].filter(Boolean).join(' / ')].filter(Boolean).join(' · ').replace(/\s*·\s*/g, ' · ')
@@ -338,7 +346,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
 
   const lotRow = lot && <>
     <div className="hero-lot">
-      <p>{assumed ? t.assumedLot : t.chooseLot} <b>{lotLabel}</b>{assumed && t.confirmLotSuffix}</p>
+      <p>{assumed ? t.assumedLot : t.chooseLot} <b>{lotLabel(assumed ? t.confirmLotSuffix : '')}</b></p>
       {lotConfirmed ? <span className="confirmed" ref={confirmStatus} tabIndex={-1} role="status" aria-label={t.lotConfirmed}>
         <Check size={17} aria-hidden="true" />{t.confirmedShort}
       </span> : matching.length > 0 && <button ref={confirmButton} aria-label={`${t.confirmShort}. ${t.confirmAssumedLot}`}
@@ -485,7 +493,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           <h1 ref={title} tabIndex={-1}>{fresh ? nearestBest && currentComparison ? t.nearestBest : t.todayHeadline : t.savedHeadline}</h1></div>
         <div className="context-chips">
           <button className="chip" aria-label={`${districtName}, ${t.changeArea}`} onClick={changeArea}><MapPin size={17} aria-hidden="true" />{districtName}</button>
-          <button className="chip" onClick={lot ? () => { setChangingLot(true); changeLotButton.current?.focus() } : changeArea}><Leaf size={17} aria-hidden="true" /><span>{lotLabel}</span></button>
+          <button className="chip" onClick={lot ? () => { setChangingLot(true); changeLotButton.current?.focus() } : changeArea}><Leaf size={17} aria-hidden="true" /><span>{lotLabel()}</span></button>
           {markets.length > 0 ? <button className="chip" onClick={openEditor}>
             <Scale size={17} aria-hidden="true" />{load}</button> : <span className="chip"><Scale size={17} aria-hidden="true" />{load}</span>}
         </div>

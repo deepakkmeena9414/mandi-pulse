@@ -622,6 +622,22 @@ it('puts spaces around the quote-date separators in the comparison text', async 
   expect(host.querySelector('.hero-source-link')?.textContent).toContain(' · 6 Dec')
 })
 
+it.each([
+  ['en', 'FAQ?'],
+  ['hi', 'FAQ है?'],
+] as const)('keeps the last lot word and question mark together in %s', async (language, ending) => {
+  saveSettings({ ...loadSettings(), ...selection, language, lot: { ...yellowLot, confirmed: false } })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero-lot')).toBeTruthy())
+  const prompt = host.querySelector('.hero-lot p')
+  expect(prompt?.querySelector('.sep [aria-hidden="true"]')?.textContent).toBe('·')
+  const lastWord = prompt?.querySelector('.lot-question')
+  expect(lastWord?.textContent).toBe(ending)
+  expect(prompt?.textContent?.endsWith(ending)).toBe(true)
+  const css = readFileSync(new FileURL('./vivid.css', import.meta.url), 'utf8')
+  expect(css).toMatch(/\.lot-question\s*\{[^}]*white-space:\s*nowrap/)
+})
+
 it('uses a native compact disclosure for the itemised national calculation', async () => {
   saveSettings({ ...loadSettings(), ...selection })
   await open()
