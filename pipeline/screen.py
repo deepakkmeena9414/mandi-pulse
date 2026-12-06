@@ -1,6 +1,7 @@
 """Screen exact source identities and nominal rupees per quintal."""
 
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -68,7 +69,8 @@ def _candidates(scopes: dict[tuple, set[str]]) -> list[list[str]]:
     return result
 
 
-def screen(rows: list[dict], target: date, coverage: Coverage) -> Screened:
+def screen(rows: list[dict], target: date, coverage: Coverage, *,
+           adapt: Callable[[dict], dict] | None = None) -> Screened:
     seen = set()
     rows_by_key = Counter()
     prices_by_key = defaultdict(set)
@@ -79,9 +81,10 @@ def screen(rows: list[dict], target: date, coverage: Coverage) -> Screened:
     crop_labels = set()
     crop_reports: set[MarketCrop] = set()
     unknown_states, unknown_crops, unknown_markets = set(), set(), set()
-    for index, raw in enumerate(rows):
-        identity = encode(raw)
-        fields = tuple(raw.get(field) for field in KEY_FIELDS)
+    for index, original in enumerate(rows):
+        identity = encode(original)
+        row = original if adapt is None else adapt(original)
+        fields = tuple(row.get(field) for field in KEY_FIELDS)
         market_crop = fields[:4]
         has_market_crop = all(isinstance(value, str) and value.strip() for value in market_crop)
         key = fields if has_market_crop and all(
@@ -120,7 +123,7 @@ def screen(rows: list[dict], target: date, coverage: Coverage) -> Screened:
             arrival = None
             reasons.append("invalid_arrival_date")
         try:
-            prices = tuple(_price(raw.get(field)) for field in PRICE_FIELDS)
+            prices = tuple(_price(row.get(field)) for field in PRICE_FIELDS)
             low, modal, high = prices
             if low < 0 or modal < 0 or high < 0:
                 reasons.append("negative_price")
@@ -140,7 +143,7 @@ def screen(rows: list[dict], target: date, coverage: Coverage) -> Screened:
             prices = None
             reasons.append("invalid_price")
         if key is not None:
-            triple = prices if prices is not None else encode([raw.get(field) for field in PRICE_FIELDS])
+            triple = prices if prices is not None else encode([row.get(field) for field in PRICE_FIELDS])
             prices_by_key[key].add(triple)
         records.append((index, key, arrival, prices, reasons))
 

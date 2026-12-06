@@ -76,6 +76,7 @@ class Capture:
     records: list[dict]
     request_count: int
     seed: bool = False
+    probe: "Probe | None" = None
 
     def metadata(self) -> dict:
         metadata = {
@@ -419,7 +420,8 @@ def _collect_pages(target: date, fetch_page: Callable[[int], dict], now: Callabl
             seen_pages.add(page_digest)
             records.extend(page.records)
             if len(records) == expected:
-                return Capture(target, now(), updated, records, getattr(fetch_page, "requests", requests))
+                return Capture(target, now(), updated, records, getattr(fetch_page, "requests", requests),
+                               probe=probe_result)
         else:
             raise failure("page_budget_exceeded", "partial")
     raise AssertionError("Restart loop must return or raise")

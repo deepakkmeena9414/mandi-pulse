@@ -11,12 +11,15 @@ from contextlib import redirect_stdout
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from email.message import Message
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, call, patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from infra.aws.capture_proxy import handler as proxy
 from pipeline import collect
+from pipeline.archive import Archive
 from pipeline.codec import ROOT, encode, read_json
 from pipeline.sigv4 import EMPTY_PAYLOAD_HASH, Credentials, sign_get
 
@@ -532,6 +535,28 @@ class FeedTests(unittest.TestCase):
                 self.assertEqual([query["offset"] for query in queries], [["0"], ["0"], ["1"], ["0"], ["0"]])
                 self.assertEqual([query["limit"] for query in queries], [["1"], ["1000"], ["1000"], ["1"], ["1000"]])
                 self.assertEqual((capture.records, capture.request_count), ([second, third], 5))
+
+    def test_receipt_uses_probe_that_completed_capture(self, _sleep):
+        old, current = self.raw[:2]
+        for change in ({"updated_date": "2026-12-06T01:00:00Z"}, {"version": "v2"}):
+            with self.subTest(change=change), TemporaryDirectory() as directory:
+                collector = collect.LivePages(KEY, HISTORICAL_DAY, "historical")
+                responses = (
+                    page([old], limit=1, version="v1"), page([current], **({"version": "v1"} | change)),
+                    page([current], limit=1, **({"version": "v1"} | change)),
+                    page([current], **({"version": "v1"} | change)),
+                )
+                with patch.object(collector.opener, "open", side_effect=map(page_response, responses)):
+                    initial = collector.probe()
+                    capture = collector.collect(initial)
+                archive = Archive(Path(directory))
+                with self.assertRaises(TypeError):
+                    archive.store_source(capture, initial)
+                receipt = archive.store_source(capture)
+                self.assertEqual(receipt.metadata["updated_date"], change.get("updated_date", UPDATE))
+                self.assertEqual(receipt.metadata["sourceToken"], {"updated": "1796513687",
+                                                                   "version": change.get("version", "v1")})
+                self.assertEqual(receipt.read_records(), [current])
 
     def test_second_probe_version_drift_fails_closed(self, _sleep):
         collector = collect.LivePages(KEY, HISTORICAL_DAY, "historical")
