@@ -5,6 +5,9 @@ import os
 import re
 import tempfile
 import zlib
+from collections import Counter
+from collections.abc import Iterator
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime
 from hashlib import sha256
@@ -16,6 +19,7 @@ from .coverage import Coverage
 from .screen import Quote, Screened, screen
 
 SCREEN_VERSION = 4
+SOURCE_SCREEN_VERSION = 5
 ADAPTER_VERSION = 1
 HASH = re.compile(r"[0-9a-f]{64}")
 LEGACY_FIELDS = {"arrivalDate", "fetchedAt", "sourceUpdatedAt", "total", "requestCount", "recordsSha256"}
@@ -184,11 +188,13 @@ class Receipt:
 
     def screened(self, coverage: Coverage) -> Screened:
         records = self.read_records()
-        path = self.directory / f"screened-v{SCREEN_VERSION}" / coverage.revision / f"{self.receipt_sha256}.json"
+        version = SOURCE_SCREEN_VERSION if self.schema_version == 2 else SCREEN_VERSION
+        path = self.directory / f"screened-v{version}" / coverage.revision / f"{self.receipt_sha256}.json"
         if not path.exists():
             if self.schema_version == 2:
-                records = [SOURCES[self.source].adapt(row) for row in records]
-            result = screen(records, self.day, coverage)
+                result = screen(records, self.day, coverage, adapt=SOURCES[self.source].adapt)
+            else:
+                result = screen(records, self.day, coverage)
             write_json(path, {
                 "quotes": [[q.market, q.commodity, q.variety, q.grade, q.prices] for q in result.quotes],
                 "quarantine": result.quarantine, "quality": result.quality, "review": result.review,
@@ -220,9 +226,11 @@ class Archive:
         self._store_raw(receipt, content)
         return self._commit(receipt, coverage)
 
-    def store_source(self, capture: Capture, probe: Probe, *, page_size: int = LIMIT) -> Receipt:
-        """Commit with the probe for the version that completed, including after a re-probe."""
-        if (probe.source not in SOURCES or probe.target != capture.arrival_date or probe.echoed_date != probe.target
+    def store_source(self, capture: Capture, *, page_size: int = LIMIT) -> Receipt:
+        """Commit with the completed capture's own probe."""
+        probe = capture.probe
+        if (probe is None or probe.source not in SOURCES or probe.target != capture.arrival_date
+                or probe.echoed_date != probe.target
                 or parse_timestamp(probe.updated_date) != capture.source_updated_at):
             raise ValueError("Capture and source probe disagree")
         metadata = {
@@ -239,12 +247,11 @@ class Archive:
         # A forced re-fetch can discover changed rows even with identical upstream metadata.
         version_fields = ("resourceId", "adapterVersion", "updated_date", "sourceToken",
                           "expectedTotal", "captureKind")
-        for existing in sorted(self._read_day(probe.target), key=lambda item: item.version_order, reverse=True):
-            if all(existing.metadata.get(field) == candidate.metadata[field] for field in version_fields):
-                existing.read_records()
-                if existing.raw_path == candidate.raw_path:
-                    return existing
-                break
+        existing = self._latest_source_receipt(probe.target, probe.source, seed=capture.seed)
+        if existing and all(existing.metadata.get(field) == metadata[field] for field in version_fields):
+            existing.read_records()
+            if existing.raw_path == candidate.raw_path:
+                return existing
         self._store_raw(candidate, content)
         return self._commit(candidate)
 
@@ -273,13 +280,34 @@ class Archive:
         directory = self.path / day.isoformat()
         return [Receipt.read(directory, path) for path in sorted((directory / "captures").glob("*.json"))]
 
+    def _latest_source_receipt(self, day: date, source: SourceId, *, seed: bool = False) -> Receipt | None:
+        receipts = (receipt for receipt in self._read_day(day) if receipt.source == source and receipt.is_seed == seed)
+        return max(receipts, key=lambda receipt: receipt.version_order, default=None)
+
     def complete_receipts(self, day: date) -> list[Receipt]:
         """Return verified receipts ordered by source, then version (newest first)."""
+        return [receipt for receipt, _ in self.iter_complete_receipts(day)]
+
+    def iter_complete_receipts(self, day: date) -> Iterator[tuple[Receipt, list[dict]]]:
+        """Yield each verified receipt with its original rows in the same order."""
         receipts = sorted(self._read_day(day), key=lambda receipt: receipt.version_order, reverse=True)
         receipts.sort(key=lambda receipt: receipt.source)
+        remaining = Counter(receipt.raw_path for receipt in receipts)
+        shared_rows: dict[Path, list[dict]] = {}
         for receipt in receipts:
-            receipt.read_records()
-        return receipts
+            path = receipt.raw_path
+            records = shared_rows.get(path)
+            if records is None:
+                records = read_raw(path)
+            receipt.validate_records(records)
+            remaining[path] -= 1
+            if remaining[path]:
+                # Keep shared rows private until the last receipt referencing this blob.
+                shared_rows[path] = records
+                yield receipt, deepcopy(records)
+            else:
+                shared_rows.pop(path, None)
+                yield receipt, records
 
     def check_unchanged(self, probe: Probe, attempted_at: datetime) -> UnchangedCheck | None:
         """Journal an unchanged check for a verified version without creating a receipt."""
@@ -287,23 +315,24 @@ class Archive:
             return None
         parse_timestamp(probe.updated_date)
         resource = _resource_id(probe.source)
-        for receipt in sorted(self._read_day(probe.target), key=lambda item: item.version_order, reverse=True):
-            metadata = receipt.metadata
-            if (receipt.is_seed or metadata.get("resourceId") != resource
-                    or metadata.get("updated_date") != probe.updated_date or receipt.total != probe.total
-                    or metadata["sourceToken"] != {"updated": probe.updated, "version": probe.version}):
-                continue
-            receipt.read_records()
-            check = {
-                "sourceId": probe.source, "targetDate": probe.target.isoformat(),
-                "attemptedAt": timestamp(attempted_at), "status": "unchanged",
-                "receiptSha256": receipt.receipt_sha256,
-            }
-            path = self.path / probe.target.isoformat() / "checks" / f"{digest(check)}.json"
-            if not path.exists():
-                write_json(path, check)
-            return UnchangedCheck(receipt, parse_timestamp(check["attemptedAt"]))
-        return None
+        receipt = self._latest_source_receipt(probe.target, probe.source)
+        if receipt is None:
+            return None
+        metadata = receipt.metadata
+        if (metadata.get("resourceId") != resource
+                or metadata.get("updated_date") != probe.updated_date or receipt.total != probe.total
+                or metadata["sourceToken"] != {"updated": probe.updated, "version": probe.version}):
+            return None
+        receipt.read_records()
+        check = {
+            "sourceId": probe.source, "targetDate": probe.target.isoformat(),
+            "attemptedAt": timestamp(attempted_at), "status": "unchanged",
+            "receiptSha256": receipt.receipt_sha256,
+        }
+        path = self.path / probe.target.isoformat() / "checks" / f"{digest(check)}.json"
+        if not path.exists():
+            write_json(path, check)
+        return UnchangedCheck(receipt, parse_timestamp(check["attemptedAt"]))
 
     def receipts(self, window_days: int) -> dict[date, list[Receipt]]:
         """Read v1 pilot receipts in the window ending on the newest pilot day."""

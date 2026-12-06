@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from pipeline.archive import Archive, Receipt, write_json
+from pipeline.archive import Archive, Receipt, read_raw, write_json
 from pipeline.codec import ROOT, digest, encode, parse_timestamp, read_json
 from pipeline.collect import SOURCES, Capture, Probe
 from pipeline.coverage import Coverage
@@ -40,7 +40,7 @@ class ArchiveTests(unittest.TestCase):
         if rows is None:
             rows = self.historical if probe.source == "historical" else self.daily
         return self.archive.store_source(
-            Capture(DAY, fetched_at, parse_timestamp(probe.updated_date), rows, 2, seed), probe)
+            Capture(DAY, fetched_at, parse_timestamp(probe.updated_date), rows, 2, seed, probe=probe))
 
     def test_legacy_daily_and_seed_keep_original_bytes_and_hashes(self):
         canonical = encode(self.daily)
@@ -123,6 +123,65 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(reverted.raw_path, second.raw_path)
         self.assertEqual(self.archive.complete_receipts(DAY), [reverted, third, second, first])
 
+    def test_unchanged_check_considers_only_latest_live_receipt(self):
+        one_row = replace(self.probe(), total=1)
+        self.store(one_row, rows=self.historical[:1])
+        latest = self.store(fetched_at=FETCH + timedelta(minutes=1))
+        self.store(one_row, rows=self.historical[:1], fetched_at=FETCH + timedelta(minutes=2), seed=True)
+        self.store(self.probe("daily"), fetched_at=FETCH + timedelta(minutes=3))
+        attempted_at = FETCH + timedelta(minutes=4)
+        self.assertIsNone(self.archive.check_unchanged(one_row, attempted_at))
+        self.assertEqual(self.archive.check_unchanged(self.probe(), attempted_at).receipt, latest)
+
+    def test_return_to_earlier_row_count_commits_newest_revision(self):
+        one_row = replace(self.probe(), total=1)
+        first = self.store(one_row, rows=self.historical[:1])
+        second = self.store(fetched_at=FETCH + timedelta(minutes=1))
+        fetched_at = FETCH + timedelta(minutes=2)
+        replacement = self.store(one_row, rows=self.historical[:1], fetched_at=fetched_at)
+        self.assertNotEqual(replacement.receipt_sha256, first.receipt_sha256)
+        self.assertEqual(replacement.fetched_at, fetched_at)
+        self.assertEqual(replacement.raw_path, first.raw_path)
+        self.assertEqual(self.archive.complete_receipts(DAY), [replacement, second, first])
+        self.assertEqual(replacement.read_records(), self.historical[:1])
+        self.assertEqual(len(list(self.root.glob("*/*.json.gz"))), 2)
+
+    def test_historical_duplicates_use_original_rows_before_adapting(self):
+        invalid = self.historical[0] | {"Modal_Price": "invalid"}
+        distinct = invalid | {"Commodity_Code": 999}
+        receipt = self.store(replace(self.probe(), total=3), rows=[invalid, distinct, invalid])
+        coverage = Coverage(ROOT)
+        old_cache = receipt.directory / "screened-v4" / coverage.revision / f"{receipt.receipt_sha256}.json"
+        write_json(old_cache, {"quotes": [], "quarantine": [{"rowIndex": 0, "reasons": ["invalid_price"]}],
+                               "quality": {"exactDuplicates": 2, "quarantined": 1},
+                               "review": {}, "cropReports": []})
+        result = receipt.screened(coverage)
+        self.assertEqual(result.quality["exactDuplicates"], 1)
+        self.assertEqual(result.quality["quarantined"], 2)
+        self.assertEqual(result.quality["reasons"], {"exact_duplicate": 1, "invalid_price": 2})
+        self.assertEqual(result.quarantine, [{"rowIndex": index, "reasons": ["invalid_price"]}
+                                             for index in (0, 1)])
+        self.assertEqual(receipt.screened(coverage).quarantine, result.quarantine)
+
+    def test_complete_receipt_rows_are_verified_once_and_isolated(self):
+        shared = [self.historical[0] | {"extra": {"value": 7}}, self.historical[1]]
+        older = self.store(rows=shared)
+        newer = self.store(self.probe(updated="2026-11-29T10:01:00Z"), rows=shared)
+        distinct = self.store(self.probe(updated="2026-11-29T10:02:00Z"))
+        with patch("pipeline.archive.read_raw", wraps=read_raw) as verify:
+            enumerated = self.archive.iter_complete_receipts(DAY)
+            verify.assert_not_called()
+            first, records = next(enumerated)
+            self.assertEqual((first, records), (distinct, self.historical))
+            verify.assert_called_once_with(distinct.raw_path)
+            second, records = next(enumerated)
+            self.assertEqual((second, records), (newer, shared))
+            records[0]["extra"]["value"] = 99
+            third, records = next(enumerated)
+            self.assertEqual((third, records), (older, shared))
+            self.assertEqual(list(enumerated), [])
+            self.assertEqual([call.args[0] for call in verify.call_args_list], [distinct.raw_path, newer.raw_path])
+
     def test_same_raw_blob_uses_separate_source_screen_caches(self):
         raw = [row | historical for row, historical in zip(self.daily, self.historical)]
         daily = self.store(self.probe("daily"), rows=raw)
@@ -132,7 +191,7 @@ class ArchiveTests(unittest.TestCase):
         daily_result = daily.screened(coverage)
         with patch("pipeline.archive.screen", return_value=daily_result) as screen:
             historical.screened(coverage)
-            screen.assert_called_once_with([SOURCES["historical"].adapt(row) for row in raw], DAY, coverage)
+            screen.assert_called_once_with(raw, DAY, coverage, adapt=SOURCES["historical"].adapt)
             historical.screened(coverage)
             screen.assert_called_once()
 
@@ -186,7 +245,9 @@ class ArchiveTests(unittest.TestCase):
         for metadata in (replace(probe, total=3), replace(probe, updated_date="2026-11-29T10:01:00Z"),
                          replace(probe, version="https://example.invalid/?credential=synthetic")):
             with self.assertRaises(ValueError):
-                self.archive.store_source(capture, metadata)
+                self.archive.store_source(replace(capture, probe=metadata))
+        with self.assertRaises(ValueError):
+            self.archive.store_source(capture)
         self.assertEqual(list(self.root.iterdir()), [])
 
 

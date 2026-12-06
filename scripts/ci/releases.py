@@ -144,14 +144,12 @@ class Releases:
             raise ValueError("Requested bundle is unavailable")
 
     def restore_archive(self, archive: Path, site: Path, target: date) -> None:
+        last = parse_iso_date(read_json(site / VERSION / "latest.json")["arrivalDate"])
         archive.mkdir(parents=True, exist_ok=True)
-        try:
-            last = parse_iso_date(read_json(site / VERSION / "latest.json")["arrivalDate"])
-        except FileNotFoundError:
-            last = target
         latest = max(last, target)
         days = {latest - timedelta(days=offset) for offset in range(30)} | {target}
-        with TemporaryDirectory(dir=archive.parent) as temporary, ThreadPoolExecutor(max_workers=6) as pool:
+        with (TemporaryDirectory(prefix=".restore-", dir=archive) as temporary,
+              ThreadPoolExecutor(max_workers=6) as pool):
             staging = Path(temporary)
             raw_transfers, receipt_transfers = [], []
             for tag in sorted({f"data-archive-{day:%Y-%m}" for day in days}):
@@ -269,7 +267,7 @@ class Releases:
             pack(site, previous, bundle)
             by_month: dict[str, tuple[list[Path], list[Path]]] = {}
             for day in sorted(archive.iterdir()):
-                if not day.is_dir():
+                if day.name.startswith(".restore-") or not day.is_dir():
                     continue
                 tag = f"data-archive-{parse_iso_date(day.name):%Y-%m}"
                 raw, receipts = by_month.setdefault(tag, ([], []))

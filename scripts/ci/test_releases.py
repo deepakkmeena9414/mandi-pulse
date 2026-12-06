@@ -417,7 +417,7 @@ class ReleaseTests(unittest.TestCase):
         fetched = parse_timestamp("2026-12-02T01:00:00Z") + timedelta(minutes=fetch_delay)
         rows = [{"Arrival_Date": day.strftime("%d/%m/%Y"), "Commodity_Code": "0012"}]
         probe = Probe("historical", day, 1, update, None, "2.0", day)
-        receipt = Archive(archive).store_source(Capture(day, fetched, parse_timestamp(update), rows, 2), probe)
+        receipt = Archive(archive).store_source(Capture(day, fetched, parse_timestamp(update), rows, 2, probe=probe))
         return receipt, probe
 
     def test_interrupted_raw_upload_recovers_before_bundle_and_keeps_pilot_pointer(self):
@@ -472,8 +472,46 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(reused.fetched_at, recovered.fetched_at)
         self.assertEqual(encode(reused.read_records()), encode(receipt.read_records()))
 
+    def test_restore_stages_inside_archive_with_read_only_parent(self):
+        self.publish_bundle(610, fetched_at="2026-11-29T12:00:00Z")
+        storage = Releases()
+        site = self.root / "restored"
+        storage.get_bundle(site, "")
+        parent = self.root / "read-only"
+        archive = parent / "archive"
+        archive.mkdir(parents=True)
+        parent.chmod(0o555)
+        self.addCleanup(parent.chmod, 0o755)
+
+        def temporary_directory(*, dir, **options):
+            # Root can bypass chmod. Apply the same parent permission in privileged test runs.
+            if dir == parent:
+                raise PermissionError("archive parent is read-only")
+            return TemporaryDirectory(dir=dir, **options)
+
+        with patch("scripts.ci.releases.TemporaryDirectory", side_effect=temporary_directory):
+            storage.restore_archive(archive, site, DAY)
+        self.assertEqual(list(archive.iterdir()), [archive / str(DAY)])
+        self.assertEqual(len(Archive(archive).complete_receipts(DAY)), 1)
+
+    def test_restore_stops_without_pointer_when_a_newer_bundle_exists(self):
+        newer = self.publish_bundle(611, fetched_at="2026-11-29T12:00:00Z")
+        storage = Releases()
+        site, archive = self.root / "restored", self.root / "archive"
+        storage.get_bundle(site, "")
+        (site / VERSION / "latest.json").unlink()
+        with patch.object(storage, "download", wraps=storage.download) as download:
+            with self.assertRaises(FileNotFoundError):
+                storage.restore_archive(archive, site, DAY - timedelta(days=1))
+        download.assert_not_called()
+        self.assertFalse(archive.exists())
+        storage.get_bundle(self.root / "still-current", "")
+        self.assertEqual(read_json(self.root / "still-current" / VERSION / "latest.json"), newer)
+
     def test_restore_rejects_corrupt_hash_count_and_format_without_installing_receipt(self):
         day = date(2026, 12, 1)
+        site = self.root / "site"
+        write_json(site / VERSION / "latest.json", {"arrivalDate": str(DAY)})
         receipt, _ = self.store_historical(self.root / "source", day)
         release = "data-archive-2026-12"
         raw_name = f"{day}-{receipt.raw_path.name}"
@@ -494,7 +532,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assets[release] = {raw_name: asset(raw_name, 1, blob), name: asset(name, 2, encode(metadata))}
                 archive = self.root / label
                 with self.assertRaisesRegex(ValueError, message):
-                    Releases().restore_archive(archive, self.root / "no-bundle", day)
+                    Releases().restore_archive(archive, site, day)
                 self.assertEqual(list(archive.iterdir()), [])
 
 
