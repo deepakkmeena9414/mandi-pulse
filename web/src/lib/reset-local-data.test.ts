@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest'
-import { clearLocalData } from './reset-local-data'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { release } from '../../fixtures/nov-29'
+
+beforeEach(() => { vi.resetModules() })
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -9,11 +11,12 @@ afterEach(() => {
   localStorage.clear()
 })
 
-it.each([true, false])('clears only app data and matches the exact worker scope (%s)', async (exactScope) => {
+it('clears only preferences and validated saved data, keeping the shell and registration', async () => {
+  const { clearLocalData } = await import('./reset-local-data')
   vi.stubEnv('BASE_URL', '/mandi-pulse/')
   const scope = new URL('/mandi-pulse/', location.origin).href
   const unregister = vi.fn().mockResolvedValue(true)
-  const getRegistration = vi.fn().mockResolvedValue({ scope: exactScope ? scope : location.origin + '/', unregister })
+  const getRegistration = vi.fn().mockResolvedValue({ scope, unregister })
   Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration } })
   const names = new Set([
     'mandi-pulse-validated-v1', 'mandi-pulse-shell-0123456789abcdef', 'mandi-pulse-shell-fedcba9876543210',
@@ -29,10 +32,80 @@ it.each([true, false])('clears only app data and matches the exact worker scope 
 
   await clearLocalData()
 
-  expect([...names]).toEqual(['another-app', 'mandi-pulse-shell-unrelated'])
+  expect([...names]).toEqual([
+    'mandi-pulse-shell-0123456789abcdef', 'mandi-pulse-shell-fedcba9876543210', 'another-app', 'mandi-pulse-shell-unrelated',
+  ])
   expect(localStorage.getItem('mandi-pulse.settings.v1')).toBeNull()
   expect(localStorage.getItem('mandi-pulse.install-dismissed')).toBeNull()
   expect(localStorage.getItem('other-site-settings')).toBe('untouched')
-  expect(getRegistration).toHaveBeenCalledWith(scope)
-  expect(unregister).toHaveBeenCalledTimes(Number(exactScope))
+  expect(getRegistration).not.toHaveBeenCalled()
+  expect(unregister).not.toHaveBeenCalled()
+})
+
+it('rejects settings from a stale document even before its storage event is delivered', async () => {
+  const { loadSettings, saveSettings, settingsKey } = await import('./settings')
+  const { clearLocalData } = await import('./reset-local-data')
+  const oldSettings = { ...loadSettings(), districtId: 'hoshiarpur', cropId: 'radish',
+    trip: { ...loadSettings().trip, loadQuintals: 17 } }
+  expect(saveSettings(oldSettings)).toBe(true)
+  await clearLocalData()
+
+  expect(saveSettings({ ...oldSettings, textScale: 115 })).toBe(false)
+  expect(localStorage.getItem(settingsKey)).toBeNull()
+  vi.resetModules()
+  const freshTab = await import('./settings')
+  expect(freshTab.loadSettings()).toMatchObject({ cropId: null, districtId: null, lot: null })
+  expect(freshTab.saveSettings({ ...freshTab.loadSettings(), textScale: 115 })).toBe(true)
+})
+
+it('drops a price copy whose cache handle arrives after the reset', async () => {
+  const { loadCatalogue } = await import('./published')
+  const { clearLocalData } = await import('./reset-local-data')
+  const put = vi.fn()
+  let releaseCache!: () => void
+  let didOpen!: () => void
+  const opening = new Promise<void>((resolve) => { didOpen = resolve })
+  vi.stubGlobal('caches', {
+    keys: async () => ['mandi-pulse-validated-v1'],
+    delete: vi.fn().mockResolvedValue(true),
+    open: () => new Promise((resolve) => {
+      releaseCache = () => resolve({ put })
+      didOpen()
+    }),
+  })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(release.catalogue)))
+  const load = loadCatalogue(release.manifest)
+  await opening
+  await clearLocalData()
+  releaseCache()
+  expect(await load).toEqual(release.catalogue)
+  expect(put).not.toHaveBeenCalled()
+})
+
+it('restarts a listening document once the cross-tab reset completes', async () => {
+  const { localDataIsCurrent, resetSignalKey, watchLocalDataReset } = await import('./local-data')
+  const { clearLocalData } = await import('./reset-local-data')
+  expect(localDataIsCurrent()).toBe(true)
+  const restart = vi.fn()
+  const unsubscribe = watchLocalDataReset(restart)
+  const signal = (key: string) => window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }))
+  let finishDeletion!: (deleted: boolean) => void
+  vi.stubGlobal('caches', {
+    delete: () => new Promise<boolean>((resolve) => { finishDeletion = resolve }),
+  })
+
+  try {
+    const reset = clearLocalData()
+    signal(resetSignalKey)
+    expect(localDataIsCurrent()).toBe(false)
+    expect(restart).not.toHaveBeenCalled()
+    finishDeletion(true)
+    await reset
+    signal('other-app')
+    expect(restart).not.toHaveBeenCalled()
+    signal(resetSignalKey)
+    expect(restart).toHaveBeenCalledOnce()
+  } finally {
+    unsubscribe()
+  }
 })

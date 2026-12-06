@@ -1,4 +1,5 @@
 import type { Language, Lot } from './contracts'
+import { localDataIsCurrent } from './local-data'
 import { DEFAULT_LOAD_QUINTALS, DEFAULT_MINIMUM_GAIN_PER_TRIP, isInRange } from './trip'
 
 export type Theme = 'system' | 'light' | 'dark'
@@ -51,6 +52,7 @@ function numberInRange(value: unknown, min: number, max = Infinity) {
 }
 
 export function loadSettings(): Settings {
+  if (!localDataIsCurrent()) return initial
   try {
     const raw: unknown = JSON.parse(window.localStorage.getItem(settingsKey) ?? 'null')
     if (!isObject(raw)) return initial
@@ -93,6 +95,7 @@ export function loadSettings(): Settings {
 }
 
 export function saveSettings(settings: Settings) {
+  if (!localDataIsCurrent()) return false
   try {
     window.localStorage.setItem(settingsKey, JSON.stringify(settings))
     return true

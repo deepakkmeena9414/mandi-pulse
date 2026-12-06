@@ -1,6 +1,7 @@
 import { trailingDates } from './calendar'
 import type { Catalogue, HealthReport, Manifest, ReleaseBundle } from './contracts'
 import { legacyDefaultSelection } from './example-costs'
+import { localDataIsCurrent } from './local-data'
 import * as validate from './validate'
 
 const dataBase = 'data/v1/'
@@ -52,17 +53,11 @@ async function request(path: string, stable = false) {
   }
 }
 
-let cacheWritesPaused = false
-
-export function pauseCacheWrites() {
-  cacheWritesPaused = true
-  return () => { cacheWritesPaused = false }
-}
-
 async function save(key: string, value: unknown) {
-  if (cacheWritesPaused) return false
+  if (!localDataIsCurrent()) return false
   try {
     const cache = await caches.open(validatedCacheName)
+    if (!localDataIsCurrent()) return false
     await cache.put(appUrl(`__saved/${key}`), Response.json(value))
     return true
   } catch {
@@ -71,22 +66,23 @@ async function save(key: string, value: unknown) {
 }
 
 async function saved(key: string) {
+  if (!localDataIsCurrent()) return null
   const response = await caches.match(appUrl(`__saved/${key}`), { cacheName: validatedCacheName })
-  return response ? await response.json() as unknown : null
+  const value = response ? await response.json() as unknown : null
+  return localDataIsCurrent() ? value : null
 }
 
 export async function loadAboutManifest(offline: boolean): Promise<Manifest | null> {
   if (!offline) {
     try {
       return validate.manifest(await request(latestPath, true))
-    } catch { /* Try the last validated comparison. */ }
+    } catch { /* Try validated saved data. */ }
   }
   try {
     const documents = await saved('catalogue')
-    return validate.record(documents) ? validate.manifest(documents[latestPath]) : null
-  } catch {
-    return null
-  }
+    if (validate.record(documents)) return validate.manifest(documents[latestPath])
+  } catch { /* Health can have its own validated manifest. */ }
+  return (await readSavedHealth())?.manifest ?? null
 }
 
 type Read = (path: string) => Promise<unknown>

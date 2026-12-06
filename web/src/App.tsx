@@ -5,6 +5,7 @@ import type { Messages } from './i18n/en'
 import type { Catalogue, ReleaseBundle } from './lib/contracts'
 import { formatters } from './lib/format'
 import { todayInIst } from './lib/market-data'
+import { localDataIsCurrent, reopenFirstView, watchLocalDataReset } from './lib/local-data'
 import { firstOpenSelection, loadBundle, loadHealth, supportedSelection } from './lib/published'
 import type { Selection } from './lib/published'
 import { legacyDefaultSelection } from './lib/example-costs'
@@ -103,6 +104,7 @@ function LocalizedApp() {
   const format = useMemo(() => formatters(settings.language), [settings.language])
 
   function update(patch: Partial<Settings>) {
+    if (!localDataIsCurrent()) return
     const next = { ...latestSettings.current, ...patch }
     latestSettings.current = next
     setSettings(next)
@@ -110,6 +112,7 @@ function LocalizedApp() {
   }
 
   useEffect(() => () => stopSpeech.current?.(), [])
+  useLayoutEffect(() => watchLocalDataReset(reopenFirstView), [])
 
   useEffect(() => {
     const changeRoute = () => setRoute(window.location.hash)
@@ -221,7 +224,7 @@ function LocalizedApp() {
 
   const crop = release?.catalogue.crops.find(({ id }) => id === cropId)
   const district = release?.catalogue.districts.find(({ id, stateId }) => id === districtId && crop?.stateIds.includes(stateId))
-  const speechCatalogue = release?.catalogue ?? (isHealth ? healthCatalogue : null)
+  const speechCatalogue = release?.catalogue ?? (isPublic ? healthCatalogue : null)
 
   const localDistricts = new Set(district ? [district.id, ...district.neighbourIds] : [])
   const voiceMarkets = district ? (release?.markets[district.stateId]?.markets ?? []).filter(
@@ -330,6 +333,7 @@ function LocalizedApp() {
   }
 
   function dismissInstall() {
+    if (!localDataIsCurrent()) return
     installDismissed.current = true
     setInstall(null)
     try {
@@ -337,8 +341,9 @@ function LocalizedApp() {
     } catch { /* The banner remains dismissed in this session. */ }
   }
 
+  const offlineLoadError = useCatalogueDefault ? t.noSavedPrices : t.errorOfflineBody
   const loadError = selectedData?.status === 'error'
-    ? offline ? t.errorOfflineBody : selectedData.invalid ? t.invalidData : t.errorBody
+    ? offline ? offlineLoadError : selectedData.invalid ? t.invalidData : t.errorBody
     : undefined
   const changeAlert = (trip: Settings['trip'], alertWhenPays: boolean) => update({ trip, alertWhenPays })
 
@@ -415,7 +420,7 @@ function LocalizedApp() {
               initialStep={voiceFailure ? 2 : undefined} notice={voiceFailure ? t[voiceFailure] : undefined}
               cancel={switchingArea && !districtId && (settings.districtId || landing) ? cancelArea : undefined} /></LazyPanel>}
       </main>
-      <BottomNav route={route} speak={speak} speechDisabled={isHealth && !speechCatalogue} t={t} />
+      <BottomNav route={route} speak={speak} speechDisabled={isPublic && !speechCatalogue} t={t} />
       {languageMenu && <DetailSheet title={t.chooseLanguage} onClose={() => setLanguageMenu(false)} t={t}>
         <div className="stack compact language-menu">
           <LanguageGrid language={settings.language} choose={(language) => {

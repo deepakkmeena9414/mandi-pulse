@@ -244,6 +244,27 @@ describe('published health', () => {
 })
 
 describe('About release details', () => {
+  it('uses a validated Health-only snapshot offline and rejects a mismatched snapshot', async () => {
+    expect(await loadHealth()).toMatchObject({ manifest, saved: false })
+    const healthKey = [...stored.keys()].find((key) => key.endsWith('/__saved/health'))!
+    const snapshot = await stored.get(healthKey)!.clone().json()
+    offline = true
+    fetchFile.mockClear()
+    expect(await loadAboutManifest(true)).toEqual(manifest)
+    expect(fetchFile).not.toHaveBeenCalled()
+
+    stored.set(healthKey, Response.json({ ...snapshot, manifest: { ...manifest, arrivalDate: '2026-11-28' } }))
+    expect(await loadAboutManifest(true)).toBeNull()
+  })
+
+  it('falls back from an invalid comparison manifest to valid saved Health', async () => {
+    await loadHealth()
+    await loadBundle(selection)
+    const key = [...stored.keys()].find((url) => url.endsWith('/__saved/catalogue'))!
+    stored.set(key, Response.json({ [latest]: { ...manifest, releaseId: 'invalid' } }))
+    expect(await loadAboutManifest(true)).toEqual(manifest)
+  })
+
   it('reads only the public manifest on direct entry and falls back to validated data offline', async () => {
     expect(await loadAboutManifest(false)).toEqual(manifest)
     expect(fetchFile.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(['/mandi-pulse/' + latest])

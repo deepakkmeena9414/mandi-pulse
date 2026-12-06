@@ -12,3 +12,20 @@
 .about dl { display: grid; gap: 8px; min-inline-size: 0; }
 .about dt { font-weight: 700; }
 .about dd { margin: 0; overflow-wrap: anywhere; }
+.clear-data-dialog {
+  box-sizing: border-box;
+  inline-size: min(28rem, calc(100% - 32px));
+  max-block-size: calc(100% - 32px);
+  margin: auto;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--outline);
+  border-radius: 16px;
+  padding: 16px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.clear-data-dialog::backdrop { background: var(--backdrop); }
+.clear-data-dialog .actions { margin-block-start: 8px; }
+.clear-data-dialog .actions > * { flex: 1 1 auto; }
+.clear-data-dialog .clear-data-confirm:enabled { border-color: var(--loss); color: var(--loss); }

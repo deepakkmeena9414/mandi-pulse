@@ -83,8 +83,8 @@ Before the first stored bundle, both workflows can build from `data/snapshots/20
 ## Public trust checks after deploy
 
 - Open `/mandi-pulse/#/about` in a fresh browser profile before choosing a crop or district. Switch to Hindi and dark mode. Compare the data date, capture time and release ID with `data/v1/latest.json`. Check that the app build matches the first seven characters of the deployed commit.
-- Check the same route offline once the service worker finishes installing. Use a spare profile to cancel and then confirm “Clear data on this phone”. Reconnect first. The reset removes the app’s preferences and offline caches, then reloads the default first-open view and downloads fresh files. It leaves other Pages projects alone.
-- Verify the two government links, OpenStreetMap attribution, both font licence files and all three issue forms. Check the Pages URL preview and 512 px icon. The project publishes `/mandi-pulse/robots.txt`. Crawlers read robots rules from the origin root, so any origin-wide rule is managed separately by the Pages origin owner. [Google robots.txt placement](https://developers.google.com/crawling/docs/robots-txt/create-robots-txt)
+- Check the same route offline once the service worker finishes installing. In a spare profile, open the app in two tabs and cancel, then confirm “Clear data on this phone” while offline. Both tabs should return to the first screen with the shell still available. Check that the app’s preferences, install dismissal and saved prices are cleared and that storage for other Pages projects survives. Reconnect to download prices again.
+- Verify the two government links, OpenStreetMap attribution, both font licence files and all three issue forms. Check the Pages URL preview and 512 px icon.
 - In DevTools, reload the built site with saved language and theme. Check there is exactly one CSP meta before the startup script and there are no CSP violations during Today, Settings, About, map, detail and offline reload. Check service worker registration and the same-origin data and font requests.
 
 ### Changing Content Security Policy
