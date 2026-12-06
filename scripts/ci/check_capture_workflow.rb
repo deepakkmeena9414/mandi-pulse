@@ -2,14 +2,15 @@ require "yaml"
 require "json"
 require "time"
 
-workflow = YAML.safe_load_file(".github/workflows/capture.yml")
+read_utf8 = ->(path) { File.read(path, encoding: "UTF-8") }
+workflow = YAML.safe_load(read_utf8.call(".github/workflows/capture.yml"))
 capture = workflow.fetch("jobs").fetch("capture")
 steps = capture.fetch("steps")
 step = ->(id) { steps.find { |entry| entry["id"] == id } }
 
-schedule = JSON.parse(File.read("config/capture-schedule.json"))
-dispatcher = JSON.parse(File.read("infra/aws/dispatcher/dispatcher.json"))
-coverage = JSON.parse(File.read("config/coverage.json"))
+schedule = JSON.parse(read_utf8.call("config/capture-schedule.json"))
+dispatcher = JSON.parse(read_utf8.call("infra/aws/dispatcher/dispatcher.json"))
+coverage = JSON.parse(read_utf8.call("config/coverage.json"))
 triggers = workflow.fetch("on")
 crons = triggers.fetch("schedule").map { |entry| entry.fetch("cron") }
 abort "Keep the pilot clock and the additional fallback crons" unless
@@ -94,9 +95,22 @@ abort "Slot execution must handle both OIDC failure and denied allowance" unless
 
 save = steps.find { |step| step.fetch("run", "").include?("-m scripts.ci.releases save ") }
 result = steps.find { |step| step["id"] == "result" }
+bundle = step.call("bundle")
 abort "Save the failure bundle before reporting a failed run" unless
   save && save["if"] == "steps.mode.outputs.mode == 'daily'" && result && steps.index(aws) < steps.index(aws_failure) &&
     steps.index(aws_failure) < steps.index(save) && steps.index(save) < steps.index(result) &&
-    result["if"] == "steps.mode.outputs.mode == 'daily' && (steps.aws.outcome == 'failure' || steps.collect.outputs.status == '1')"
+    bundle && steps.index(slot) < steps.index(bundle) && steps.index(bundle) < steps.index(result) &&
+    result["if"].include?("steps.aws_failure.outcome == 'success'") &&
+    result["if"].include?("steps.collect.outputs.status == '1'") && result["if"].include?("steps.slot.outputs.status == '1'")
 
-puts "Capture workflow YAML, triggers, queued title, fallback schedule, runner and OIDC checks passed."
+outcomes = steps.select { |entry| entry.fetch("name", "").start_with?("Capture outcome ") }
+                .to_h { |entry| [entry["name"].split.fetch(2), entry.fetch("if")] }
+abort "Report capture outcome and scope for both routes" unless
+  outcomes.keys.sort == %w[failure no-op success verified-recovery] &&
+    outcomes["success"].include?("steps.bundle.outcome == 'success'") &&
+    outcomes["success"].include?("steps.collect.outputs.status == '0'") &&
+    outcomes["success"].include?("steps.slot.outputs.status == '0'") &&
+    outcomes["no-op"].include?("steps.mode.outputs.mode == 'skip'") &&
+    outcomes["verified-recovery"].include?("inputs.recover == true")
+
+puts "Capture workflow YAML, triggers, queued title, fallback schedule, runner, OIDC and outcomes passed."

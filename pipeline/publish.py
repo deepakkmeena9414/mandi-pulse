@@ -6,8 +6,9 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from itertools import combinations
 from pathlib import Path
+from typing import Protocol
 
-from .archive import Archive, Receipt, write_json
+from .archive import Receipt, write_json
 from .codec import digest, encode, parse_iso_date, parse_timestamp, read_json, timestamp
 from .collect import CaptureError
 from .coverage import Coverage
@@ -304,6 +305,10 @@ def _resolve_health(site: Path, manifest: dict | None) -> dict | None:
 def _preserve_newer_attempt(health: dict, previous: dict | None) -> dict:
     if previous is None or _attempt_order(previous) <= _attempt_order(health):
         return health
+    return _with_attempt(health, previous)
+
+
+def _with_attempt(health: dict, previous: dict) -> dict:
     target = parse_iso_date(previous["targetDate"])
     return {
         **health,
@@ -333,8 +338,14 @@ def _install_release(directory: Path, release_id: str, shards: dict) -> None:
         os.rename(staged, directory)
 
 
-def publish(archive: Archive, site: Path, config: Coverage, attempted_at: datetime,
-            receipt: Receipt) -> dict:
+class PublicationInputs(Protocol):
+    def receipts(self, window_days: int) -> dict[date, list[Receipt]]: ...
+
+
+def publish(archive: PublicationInputs, site: Path, config: Coverage, attempted_at: datetime,
+            receipt: Receipt, *, final_dates: frozenset[date] | None = None,
+            preserve_attempt: bool = False) -> dict:
+    """Rebuild v1, allowing slot callers to apply already-admitted finals and preserve live health."""
     receipts = archive.receipts(CROP_REPORT_WINDOW_DAYS)
     archived_day = max(receipts)
     stable = site / "data/v1"
@@ -365,7 +376,7 @@ def publish(archive: Archive, site: Path, config: Coverage, attempted_at: dateti
         active[capture_day] = selected
         candidate = candidates[digest(selected.metadata)]
         restored = observations.get(capture_day)
-        if restored and restored.keeps_priority_over(candidate):
+        if restored and capture_day not in (final_dates or ()) and restored.keeps_priority_over(candidate):
             retained_days.add(capture_day)
         else:
             observations[capture_day] = candidate
@@ -384,10 +395,13 @@ def publish(archive: Archive, site: Path, config: Coverage, attempted_at: dateti
         attempted_at, receipt.day, "ok", "same_day_thinner_capture" if retained else None,
         attempt["total"], attempt["total"], attempt["sourceUpdatedAt"], config,
     )
-    if prior_manifest and (day not in observations or (receipt.day == day and day in retained_days)):
+    if prior_manifest and (day not in observations or
+                           (receipt.day == day and day in retained_days and final_dates is None)):
         # Keep the pointer for a retained current-day attempt or a legacy restore without active observations.
         assert prior_health is not None
-        health = _preserve_newer_attempt({**prior_health, **attempt_health}, prior_health)
+        health = prior_health if preserve_attempt else _preserve_newer_attempt(
+            {**prior_health, **attempt_health}, prior_health
+        )
         write_json(stable / "health.json", health)
         return prior_manifest
 
@@ -436,7 +450,11 @@ def publish(archive: Archive, site: Path, config: Coverage, attempted_at: dateti
     shards["manifest.json"] = manifest
     _install_release(site / base_path, release_id, shards)
 
-    health = _preserve_newer_attempt({**attempt_health, **report}, prior_health)
+    health = {**attempt_health, **report}
+    if preserve_attempt and prior_health is not None:
+        health = _with_attempt(health, prior_health)
+    else:
+        health = _preserve_newer_attempt(health, prior_health)
     write_json(latest_path, manifest)
     # After the pointer commits, the release's own health is available if this write is interrupted.
     try:

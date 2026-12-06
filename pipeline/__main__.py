@@ -60,7 +60,19 @@ def run(target: date, offline: Path | None, archive_path: Path, site: Path, *, s
 
 
 def _slot_command(args) -> int:
-    from .slot import STORE_ERRORS, Schedule, finish_slot, prepare_slot, route
+    from .slot import STORE_ERRORS, Schedule, finish_slot, prepare_slot, recover_slot, route
+
+    def output(**fields: str) -> None:
+        if path := os.environ.get("GITHUB_OUTPUT"):
+            with Path(path).open("a") as stream:
+                for key, value in fields.items():
+                    stream.write(f"{key}={value}\n")
+
+    def bundle_saved() -> None:
+        output(bundle_saved="true")
+
+    def job_id() -> str:
+        return f"{int(os.environ['GITHUB_RUN_ID'])}-{int(os.environ['GITHUB_RUN_ATTEMPT'])}"
 
     try:
         if args.command == "slot-prepare":
@@ -73,15 +85,25 @@ def _slot_command(args) -> int:
                          event, os.environ.get("CAPTURE_CRON", ""), marker, os.environ.get("REQUESTED_DATE", ""),
                          os.environ.get("RECOVER") == "true", schedule)
             role = False
+            scope = ""
             if mode == "slot":
-                job = f"{int(os.environ['GITHUB_RUN_ID'])}-{int(os.environ['GITHUB_RUN_ATTEMPT'])}"
-                mode, role = prepare_slot(args.ticket, started=parse_timestamp(os.environ["CAPTURE_STARTED_AT"]),
-                                          marker=marker, fallback=event == "schedule", job=job, schedule=schedule)
-            with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-                output.write(f"mode={mode}\nrole={str(role).lower()}\n")
+                started = parse_timestamp(os.environ["CAPTURE_STARTED_AT"])
+                fallback = event == "schedule"
+                slot_key = schedule.slot(started, marker, fallback=fallback).isoformat(timespec="seconds")
+                scope = f"slot {slot_key}"
+                output(scope=scope)
+                mode, role = prepare_slot(args.ticket, started=started, marker=marker, fallback=fallback,
+                                          job=job_id(), schedule=schedule)
+            output(mode=mode, role=str(role).lower())
+            return 0
+        if args.command == "slot-recover":
+            if not recover_slot(args.date, args.archive_dir, args.output_dir, args.prior_dir,
+                                job=job_id(), bundle_saved=bundle_saved, now=utc_now()):
+                output(archive_only="true")
             return 0
         return finish_slot(args.ticket, args.archive_dir, args.output_dir, args.prior_dir,
-                           transport_failure=args.transport_failure)
+                           transport_failure=args.transport_failure,
+                           fallback_enabled=args.fallback_enabled, bundle_saved=bundle_saved)
     except (CaptureError, *STORE_ERRORS):
         # Storage or validation errors may contain unsanitized repository responses or local paths.
         print("Slot capture stopped: invalid dispatch, unreadable allowance or unavailable capture storage.",
@@ -102,10 +124,14 @@ def main() -> int:
     prepare.add_argument("--ticket", type=Path, required=True)
     slot = subcommands.add_parser("slot-run", help="Run and commit a reserved two-feed slot")
     slot.add_argument("--ticket", type=Path, required=True)
-    slot.add_argument("--archive-dir", type=Path, required=True)
-    slot.add_argument("--output-dir", type=Path, required=True)
-    slot.add_argument("--prior-dir", type=Path, required=True)
     slot.add_argument("--transport-failure", choices=("aws_role_assumption_failed", "proxy_allowance_exhausted"))
+    slot.add_argument("--fallback-enabled", action="store_true")
+    recovery = subcommands.add_parser("slot-recover", help="Rebuild a slot bundle from verified archive receipts")
+    recovery.add_argument("--date", type=_date_argument, required=True)
+    for slot_command in (slot, recovery):
+        slot_command.add_argument("--archive-dir", type=Path, required=True)
+        slot_command.add_argument("--output-dir", type=Path, required=True)
+        slot_command.add_argument("--prior-dir", type=Path, required=True)
     args = parser.parse_args()
     if args.command != "run":
         return _slot_command(args)

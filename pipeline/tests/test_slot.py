@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from unittest.mock import patch
 
-from pipeline.__main__ import run
+from pipeline.__main__ import main, run
 from pipeline.archive import Archive
 from pipeline.codec import ROOT, parse_timestamp, read_json, timestamp
 from pipeline.collect import SOURCES, Capture, CaptureError, Probe
@@ -55,7 +55,10 @@ def rows_for(source, day, total):
             "commodity": "Wheat", "variety": f"Variety {i}", "grade": "FAQ",
             "arrival_date": day.strftime("%d/%m/%Y"), "min_price": 1900, "modal_price": 2000, "max_price": 2100,
         }
-        rows.append({raw: record[normalized] for normalized, raw in SOURCES[source].fields})
+        row = {raw: record[normalized] for normalized, raw in SOURCES[source].fields}
+        if source == "historical":
+            row["Commodity_Code"] = "1"
+        rows.append(row)
     return rows
 
 
@@ -85,7 +88,9 @@ class ScriptedPages:
         self.request("full")
         if (self.source, self.day) in self.suite.crossings:
             self.suite.clock = self.suite.crossings.pop((self.source, self.day))
-        rows = rows_for(self.source, self.day, probe.total)
+        rows = [dict(row) for row in self.suite.rows.get(
+            (self.source, self.day), rows_for(self.source, self.day, probe.total)
+        )]
         if (self.source, self.day) in self.suite.silent_edits:
             modal = dict(SOURCES[self.source].fields)["modal_price"]
             rows[0][modal] = 2050
@@ -103,6 +108,7 @@ class SlotTests(unittest.TestCase):
         self.releases = MemoryReleases()
         self.clock = START
         self.feed = {}
+        self.rows = {}
         self.events = []
         self.crossings = {}
         self.silent_edits = set()
@@ -116,20 +122,217 @@ class SlotTests(unittest.TestCase):
     def journal(self):
         return Journal(self.releases, self.root)
 
-    def coordinator(self, *, clock=START, marker=MARKER, state=None, allowance=None):
+    def coordinator(self, *, clock=START, marker=MARKER, state=None, allowance=None, fallback_enabled=False):
         self.clock = clock
         budget = FetchBudget(allowance if allowance is not None else {str(D): JOB_CALLS, str(D + DAY): JOB_CALLS},
                              1440, now=lambda: self.clock, monotonic=lambda: 0)
         return Coordinator(self.archive, state if state is not None else self.journal().state, self.schedule,
                            self.schedule.slot(clock, marker, fallback=False), budget,
                            lambda source, day, stop: ScriptedPages(self, source, day, stop, budget),
-                           started=clock)
+                           started=clock, fallback_enabled=fallback_enabled)
 
     def set_feed(self, source, day, count=2, *, token=1, updated=START):
         self.feed[source, day] = (count, token, updated)
 
     def seed(self):
         run(NOVEMBER_SEED, ROOT / "data/fixtures/punjab-markets.json", self.archive.path, self.site, seed=True)
+
+    def set_rows(self, source, day, rows, **version):
+        self.rows[source, day] = rows
+        self.set_feed(source, day, len(rows), **version)
+
+    def publish_slot(self, coordinator):
+        coordinator.due_work()
+        history = coordinator.warm_history(fetch=False)
+        shadow = replay(coordinator, Registry(ROOT / "config/registry"), None)
+        publish_pilot(coordinator, self.site, coordinator.slot_health(history), shadow)
+        return shadow
+
+    def public(self, shard):
+        manifest = read_json(self.site / "data/v1/latest.json")
+        return read_json(self.site / manifest["basePath"] / shard)
+
+    def test_projection_checks_winning_feed_code_and_scope(self):
+        self.seed()
+        target = D - DAY
+        rows = rows_for("historical", target, 5)
+        rows[1]["Commodity_Code"] = "999"
+        del rows[2]["Commodity_Code"]
+        rows[4].update(Variety=rows[3]["Variety"], Commodity_Code="999")
+        self.set_rows("historical", target, rows)
+        # Wheat is reviewed for Punjab historical, but outside the Punjab daily scope.
+        self.set_feed("daily", D)
+        _, window = self.publish_slot(self.coordinator())
+        observations = self.public("quote-observations.json")["days"]
+        self.assertEqual([row[2] for row in observations[str(target)]["quotes"]], ["Variety 0"])
+        self.assertEqual(observations[str(D)]["quotes"], [])
+        self.assertEqual(len(window.days[target].lots), 4)
+        self.assertEqual(self.archive.complete_receipts(target)[0].read_records(), rows)
+
+    def test_reporting_only_mandi_keeps_nearest_baseline(self):
+        self.seed()
+        target = D - DAY
+        rows = rows_for("historical", target, 3)
+        for row, district, market in zip(rows, ("Sangrur", "Patiala", "Sangrur"),
+                                         ("Ahmedgarh APMC", "Ghanaur", "Moonak")):
+            row.update(District=district, Market=market, Variety="Other")
+        rows[0]["Grade"] = ""
+        self.set_rows("historical", target, rows)
+        self.publish_slot(self.coordinator())
+        markets = {m["id"]: m for m in self.public("markets/pb.json")["markets"]}
+        self.assertIn("wheat", markets["pb-ahmedgarh"]["cropIds"])
+        self.assertNotIn("pb-ahmedgarh", {q["marketId"] for q in self.public("quotes/pb/wheat.json")["quotes"]})
+
+    def test_admitted_historical_withdrawal_replaces_served_lot(self):
+        self.seed()
+        target = D - DAY
+        self.set_feed("historical", target, 4)
+        first = self.coordinator()
+        self.publish_slot(first)
+        self.assertEqual(len(self.public("quotes/pb/wheat.json")["quotes"]), 4)
+        later = START + timedelta(hours=9)
+        self.set_feed("historical", target, 3, token=2, updated=later)
+        second = self.coordinator(clock=later, state=first.state)
+        self.publish_slot(second)
+        self.assertEqual(second.due["historical", target]["status"], "ok")
+        self.assertEqual([q["variety"] for q in self.public("quotes/pb/wheat.json")["quotes"]],
+                         ["Variety 0", "Variety 1", "Variety 2"])
+
+    def test_thinner_intraday_projection_retains_last_good_capture(self):
+        self.seed()
+        # A complete intraday revision with fewer accepted lots must still pass the legacy guard.
+        rows = rows_for("daily", D, 4)
+        for row in rows:
+            row.update(state="Madhya Pradesh", district="Dewas", market="Dewas")
+        self.set_rows("daily", D, rows)
+        first = self.coordinator()
+        self.publish_slot(first)
+        previous = read_json(self.site / "data/v1/latest.json")
+        later = START + timedelta(hours=9)
+        thinner = [dict(row, **{"min_price": 0, "modal_price": 20, "max_price": 30}) for row in rows]
+        self.set_rows("daily", D, thinner[:3], token=2, updated=later)
+        self.publish_slot(self.coordinator(clock=later, state=first.state))
+        self.assertEqual(read_json(self.site / "data/v1/latest.json"), previous)
+
+    def test_reporting_presence_survives_thinner_intraday_capture(self):
+        self.seed()
+        rows = rows_for("daily", D, 4)
+        for row in rows:
+            row.update(state="Madhya Pradesh", district="Dewas", market="Dewas")
+        self.set_rows("daily", D, rows)
+        first = self.coordinator()
+        self.publish_slot(first)
+        prior = read_json(self.site / "data/v1/latest.json")
+        prior_quotes = self.public("quotes/mp/wheat.json")["quotes"]
+        later = START + timedelta(hours=9)
+        thinner = [dict(row, min_price=0, modal_price=20, max_price=30) for row in rows[:2]]
+        thinner.append(dict(rows[0], state="Punjab", district="Sangrur", market="Ahmedgarh APMC", grade=""))
+        self.set_rows("daily", D, thinner, token=2, updated=later)
+        self.publish_slot(self.coordinator(clock=later, state=first.state))
+        market = next(m for m in self.public("markets/pb.json")["markets"] if m["id"] == "pb-ahmedgarh")
+        self.assertIn("wheat", market["cropIds"])
+        self.assertEqual(self.public("quotes/mp/wheat.json")["quotes"], prior_quotes)
+        self.assertEqual(read_json(self.site / "data/v1/latest.json")["fetchedAt"], prior["fetchedAt"])
+
+    def test_historical_correction_publishes_during_daily_failure_and_survives_retry(self):
+        self.seed()
+        target = D - DAY
+        self.set_feed("historical", target)
+        self.set_feed("daily", D)
+        first = self.coordinator()
+        self.publish_slot(first)
+        before = read_json(self.site / "data/v1/latest.json")
+        self.assertEqual(before["arrivalDate"], str(D))
+        later = START + timedelta(hours=9)
+        self.set_feed("historical", target, token=2, updated=later)
+        self.feed.pop(("daily", D))
+        self.silent_edits.add(("historical", target))
+        second = self.coordinator(clock=later, state=first.state)
+        self.publish_slot(second)
+        self.assertEqual(self.public("quote-observations.json")["days"][str(target)]["quotes"][0][-1][1], 2050)
+        manifest = read_json(self.site / "data/v1/latest.json")
+        self.assertEqual((manifest["arrivalDate"], manifest["fetchedAt"]), (before["arrivalDate"], before["fetchedAt"]))
+        health = read_json(self.site / "data/v1/health.json")
+        self.assertEqual((health["targetDate"], health["status"]), (str(D), "empty"))
+        self.set_feed("daily", D)
+        self.publish_slot(self.coordinator(clock=later + timedelta(hours=6), state=second.state))
+        self.assertEqual(self.public("quote-observations.json")["days"][str(target)]["quotes"][0][-1][1], 2050)
+
+    def test_mixed_capture_times_stay_in_shadow(self):
+        self.seed()
+        target = D - DAY
+        fetched = parse_timestamp("2026-12-10T15:15:00+05:30")
+        rows = rows_for("daily", target, 2)
+        for row in rows:
+            row.update(state="Madhya Pradesh", district="Dewas", market="Dewas")
+        daily = self.archive.store_source(Capture(target, fetched, fetched, rows, 2, probe=Probe(
+            "daily", target, 2, timestamp(fetched), None, 1, target
+        )))
+        rows = rows_for("historical", target, 2)
+        rows[1]["Variety"] = "Variety 2"
+        for row in rows:
+            row.update(State="Madhya Pradesh", District="Dewas", Market="Dewas")
+        self.set_rows("historical", target, rows)
+        merged, _ = self.publish_slot(self.coordinator())
+        daily_only = next(lot for lot in merged.lots.values() if lot.daily_only)
+        self.assertEqual((daily_only.winner.receipt, daily_only.fetched_at),
+                         (daily.receipt_sha256, timestamp(fetched)))
+        self.assertEqual([q["variety"] for q in self.public("quotes/mp/wheat.json")["quotes"]],
+                         ["Variety 0", "Variety 2"])
+
+    def test_archive_only_slot_recovery_uses_v2_and_preserves_live_failure(self):
+        self.seed()
+        target = D - DAY
+        self.set_feed("historical", target)
+        coordinator = self.coordinator()
+        coordinator.due_work()
+        receipt = self.archive.complete_receipts(target)[0]
+        self.assertEqual(receipt.schema_version, 2)
+        coordinator.due_work(transport_failure="aws_role_assumption_failed")
+        publish_pilot(coordinator, self.site, coordinator.slot_health({}), None)
+        prior_health = read_json(self.site / "data/v1/health.json")
+        control = self.releases
+        storage = self.releases
+        self.events.clear()
+        with (patch("sys.argv", ["pipeline", "slot-recover", "--date", str(target), "--archive-dir",
+                                str(self.archive.path), "--output-dir", str(self.site), "--prior-dir", str(self.site)]),
+              patch("pipeline.slot.ControlReleases", return_value=control),
+              patch("pipeline.slot.Releases", return_value=storage), patch("pipeline.__main__.utc_now", return_value=START),
+              patch.object(storage, "restore_archive", create=True) as restore,
+              patch.object(storage, "save", create=True) as save,
+              patch.dict(os.environ, {"GITHUB_RUN_ID": "47", "GITHUB_RUN_ATTEMPT": "1"})):
+            try:
+                status = main()
+            except SystemExit as error:
+                status = error.code
+            self.assertEqual(status, 0)
+        restore.assert_called()
+        save.assert_called_once()
+        manifest = read_json(self.site / "data/v1/latest.json")
+        self.assertEqual((manifest["arrivalDate"], manifest["fetchedAt"]), (str(target), timestamp(receipt.fetched_at)))
+        health = read_json(self.site / "data/v1/health.json")
+        for field in ("targetDate", "attemptedAt", "status", "reason", "slotHealth", "sourceAttempts"):
+            self.assertEqual(health[field], prior_health[field])
+        self.assertEqual(health["captureHistory"]["throughDate"], str(target))
+        self.assertEqual(self.events, [])
+
+    def test_slot_recovery_routes_without_role_or_reservation(self):
+        for mode, default in (("slot", ""), ("auto", "slot")):
+            self.assertEqual(route(mode, default, "workflow_dispatch", "", "", str(D - DAY), True,
+                                   self.schedule), "slot-recover")
+
+    def test_incomplete_slot_retry_includes_enabled_fallback(self):
+        afternoon = parse_timestamp("2026-12-11T15:15:05+05:30")
+        coordinator = self.coordinator(clock=afternoon, marker="2026-12-11T15:15:00+05:30",
+                                       fallback_enabled=True)
+        coordinator.due_work()
+        health = coordinator.slot_health({})
+        self.assertEqual(health["status"], "incomplete")
+        self.assertEqual(health["nextAttemptAt"], "2026-12-11T10:45:00Z")
+        self.assertEqual(coordinator.due["daily", D]["nextAttemptAt"], health["nextAttemptAt"])
+        after_fallback = afternoon + timedelta(hours=1)
+        self.assertEqual(self.schedule.next(after_fallback, fallbacks=True), "2026-12-11T11:45:00Z")
+        self.assertEqual(self.schedule.next(after_fallback), "2026-12-11T15:45:00Z")
 
     def test_early_dispatch_validation_and_empty_probe(self):
         with self.assertRaisesRegex(ValueError, "future capture slot"):

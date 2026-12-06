@@ -158,6 +158,63 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(prepare_slot(ticket, started=started + timedelta(hours=1), marker="", fallback=True,
                                       job="812-1", schedule=schedule), ("skip", False))
 
+    def test_slot_recovery_rejects_corrupt_raw_then_rebuilds_from_release(self):
+        from pipeline.coverage import Coverage
+        from pipeline.publish import record_failure
+        from pipeline.slot import ReleaseArchive, recover_slot
+
+        served = self.publish_bundle(820, fetched_at="2026-11-29T12:00:00Z", seed=True)
+        runner = self.root / "archive-recovery"
+        site, prior, archive = (runner / name for name in ("site", "prior", "archive"))
+        storage = Releases()
+        storage.get_bundle(site, "")
+        shutil.copytree(site, prior)
+        day, target = date(2026, 12, 11), date(2026, 12, 10)
+        now = parse_timestamp("2026-12-11T15:15:00+05:30")
+        fetched = parse_timestamp("2026-12-11T06:15:05+05:30")
+        updated = "2026-12-11T00:00:00Z"
+        failure = CaptureError("aws_role_assumption_failed")
+        record_failure(site, Coverage(ROOT), now, day, failure)
+        failure_health = read_json(site / VERSION / "health.json")
+        records = [{"State": "Punjab", "District": "Ludhiana", "Market": "Ludhiana", "Commodity": "Wheat",
+                    "Commodity_Code": "1", "Variety": variety, "Grade": "FAQ", "Arrival_Date": "10/12/2026",
+                    "Min_Price": 1900, "Modal_Price": 2000, "Max_Price": 2100} for variety in ("Other", "Dara")]
+        probe = Probe("historical", target, len(records), updated, None, "fixture", target)
+        receipt = ReleaseArchive(archive, storage).store_source(
+            Capture(target, fetched, parse_timestamp(updated), records, 2, probe=probe)
+        )
+        # A fresh runner has only the Release assets after the original runner lost its workspace.
+        shutil.rmtree(archive)
+        monthly = self.assets["data-archive-2026-12"]
+        name = f"{target}-{receipt.raw_path.name}"
+        metadata, body = monthly[name]
+        corrupt = gzip.compress(encode([{}]), mtime=0)
+        monthly[name] = ({**metadata, "size": len(corrupt), "digest": "sha256:" + sha256(corrupt).hexdigest()},
+                         corrupt)
+        saved = []
+
+        def mark_saved():
+            saved.append(True)
+
+        with (patch("pipeline.slot.load_key", side_effect=AssertionError("Recovery must not load the key")),
+              patch("pipeline.slot.SlotPages", side_effect=AssertionError("Recovery must not probe"))):
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                recover_slot(target, archive, site, prior, job="821-1", bundle_saved=mark_saved, now=now)
+            self.assertEqual(read_json(site / VERSION / "latest.json"), served)
+            self.assertEqual(saved, [])
+            monthly[name] = (metadata, body)
+            self.assertTrue(recover_slot(target, archive, site, prior, job="822-1", bundle_saved=mark_saved, now=now))
+        self.assertEqual(saved, [True])
+        rebuilt = runner / "restored"
+        Releases().get_bundle(rebuilt, "bundle-2026-12-822-1.zip")
+        manifest = read_json(rebuilt / VERSION / "latest.json")
+        quotes = read_json(rebuilt / manifest["basePath"] / "quotes/pb/wheat.json")["quotes"]
+        self.assertEqual((manifest["arrivalDate"], parse_timestamp(manifest["fetchedAt"])), (str(target), fetched))
+        self.assertEqual([quote["variety"] for quote in quotes], ["Dara", "Other"])
+        health = read_json(rebuilt / VERSION / "health.json")
+        for field in ("targetDate", "status", "reason", "attemptedAt", "nextAttemptAt"):
+            self.assertEqual(health[field], failure_health[field])
+
     def test_recovers_complete_receipt_after_only_bundle_upload_fails(self):
         served = self.publish_bundle(200, fetched_at="2026-11-29T12:00:00Z", seed=True)
         self.fail_bundle = "bundle-2026-11-201-1.zip"
@@ -605,7 +662,8 @@ class DeployWorkflowTests(unittest.TestCase):
         checkout = definition.split("uses: actions/checkout@", 1)[1].split("      - ", 1)[0]
         self.assertRegex(checkout, r"(?m)^\s+ref: \$\{\{ github\.sha \}\}$")
         self.assertIn("if: needs.revision.outputs.current == 'true'", definition)
-        check = dedent(definition.split("        run: |\n", 1)[1].split("\n\n  build:", 1)[0])
+        step = definition.split("        id: check\n", 1)[1].split("\n      - ", 1)[0]
+        check = dedent(step.split("        run: |\n", 1)[1])
         revision_a, revision_b = "a" * 40, "b" * 40
         for head, expected in ((revision_a, "true"), (revision_b, "false")):
             with self.subTest(head=head), TemporaryDirectory(dir=TEST_TMP) as directory:
