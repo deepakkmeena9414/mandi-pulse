@@ -4,6 +4,8 @@ import { Check, Clock3, Info, Leaf, MapPin, Scale, Store, Truck } from 'lucide-r
 import type { Catalogue, District, ReleaseBundle, Market, Quote, Route } from '../lib/contracts'
 import { districtCentreLabel, lotDisplayParts } from '../lib/display-labels'
 import { distanceLabel } from '../lib/distance-label'
+import type { V2Comparison } from '../lib/published-v2'
+import { ObservationDate } from './NationalDated'
 import type { Formatters } from '../lib/format'
 import { allQuotes, districtMarkets, lotKey, lotOptions, sameLot } from '../lib/market-data'
 import type { Settings, TripSettings } from '../lib/settings'
@@ -22,6 +24,8 @@ import { LazyPanel, PanelBoundary } from './LazyPanel'
 import type { AlertPreview } from './Alerts'
 import type { MapMarket } from './MarketMap'
 
+const NationalTrip = lazy(() => import('./NationalTrip'))
+const NationalMandi = lazy(() => import('./NationalMandi'))
 const Receipt = lazy(() => import('./Receipt').then(({ Receipt }) => ({ default: Receipt })))
 const TripEditor = lazy(() => import('./TripEditor').then(({ TripEditor }) => ({ default: TripEditor })))
 const MandiDetail = lazy(() => import('./MandiDetail').then(({ MandiDetail }) => ({ default: MandiDetail })))
@@ -47,9 +51,12 @@ interface Props {
   now: number
   format: Formatters
   t: Messages
+  national?: V2Comparison
+  gross?: () => void
+  nearbyDistrict?: (id: string) => void
 }
 
-export function Today({ release, district, crop, settings, saveTrip, saveLot, changeArea, selectCrop, currentDate, now, format, t, detailId, view, changeAlert, focusLot }: Props) {
+export function Today({ release, district, crop, settings, saveTrip, saveLot, changeArea, selectCrop, currentDate, now, format, t, detailId, view, changeAlert, focusLot, national, gross, nearbyDistrict }: Props) {
   const { language } = settings
   const [draft, setDraft] = useState<TripSettings | null>(null)
   const [changingLot, setChangingLot] = useState(false)
@@ -100,7 +107,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     overrides[id]?.oneWayKm ?? routes.find(({ marketId }) => marketId === id)?.oneWayKm ?? null
   const coveredIds = new Set(covered.map(({ id }) => id))
   const rankableLots = lotOptions(quotes.filter(({ marketId }) => coveredIds.has(marketId) && oneWayKm(marketId) !== null))
-  const pilotFixture = release.manifest.releaseId === pilotExample.fixtureReleaseId && pilotDistrict
+  const pilotFixture = !national && release.manifest.releaseId === pilotExample.fixtureReleaseId && pilotDistrict
   const lot = savedLot ?? (pilotFixture ? options.find((option) => sameLot(option, pilotExample.lot)) : undefined)
     ?? rankableLots[0] ?? options[0]
   const selectedKey = lot ? lotKey(lot) : ''
@@ -141,12 +148,12 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const candidates = markets.map((market) => ({
     mandiId: market.id,
     oneWayKm: oneWayKm(market.id, routes),
-    feePct: overrides[market.id]?.feePct ?? market.feePct ?? exampleFeePct,
+    feePct: overrides[market.id]?.feePct ?? market.feePct ?? (national ? null : exampleFeePct),
     modalPerQuintal: lookup.get(market.id)?.modal ?? null,
   }))
   const result = compareTrips(candidates, { ...trip, ratePerVehicleKm: rate }, { fresh, lotConfirmed: lotConfirmed && !illustrative })
   useEffect(() => {
-    if (!rankingRef.current || sparksNear) return
+    if (!rankingRef.current || sparksNear || national) return
     if (typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting) {
@@ -156,7 +163,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     }, { rootMargin: '0px 0px 100px' })
     observer.observe(rankingRef.current)
     return () => observer.disconnect()
-  }, [view, sparksNear, release.manifest.releaseId, result.ranked.length])
+  }, [view, sparksNear, release.manifest.releaseId, result.ranked.length, national])
   const assumed = !lotConfirmed
   const leading = result.ranked[0]
   const leadingQuote = leading ? lookup.get(leading.mandiId) : undefined
@@ -183,7 +190,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const travelMinutes = answer ? answer.oneWayKm * 60 / 36 : 0
   const baseline = markets.find(({ id }) => id === result.baselineId)
   function usesExampleFee(market: Market) {
-    return overrides[market.id]?.feePct === undefined && (market.feePct === null || market.feeSource === 'illustrative')
+    return overrides[market.id]?.feePct === undefined && ((!national && market.feePct === null) || market.feeSource === 'illustrative')
   }
   function usesExampleCosts(market: Market) {
     return exampleRate || usesExampleFee(market) || (baseline !== undefined && usesExampleFee(baseline))
@@ -227,9 +234,9 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     setDraft({ ...settings.trip, vehicleId: vehicle?.id ?? '' })
   }
 
-  function closeEditor(save: boolean) {
-    if (save && draft) {
-      saveTrip(draft)
+  function closeEditor(save: boolean, updated = draft) {
+    if (save && updated) {
+      saveTrip(updated)
       setAnnouncement(`${t.updated} ${preview.replaceAll(" · ", ", ")}`)
     }
     setDraft(null)
@@ -238,9 +245,18 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     requestAnimationFrame(() => edit.current?.focus())
   }
 
+  function observation(quote: Quote | undefined) {
+    return national?.observations.find((row) => quote && row.marketId === quote.marketId && sameLot(row, quote))
+  }
+
+  function rowProvenance(quote: Quote | undefined) {
+    const row = observation(quote)
+    return row ? <ObservationDate {...{ row, format, t }} /> : null
+  }
+
   function carriedLabel(quote: Quote | undefined) {
     if (!quote?.carriedForward || !quote.arrivalDate) return null
-    return <>{t.stale}<Sep /><time dateTime={quote.arrivalDate}>{format.shortDate(quote.arrivalDate)}</time></>
+    return <>{national ? <time dateTime={quote.arrivalDate}>{fill(t.lastQuoteOn, { date: format.shortDate(quote.arrivalDate) })}</time> : <>{t.stale}<Sep /><time dateTime={quote.arrivalDate}>{format.shortDate(quote.arrivalDate)}</time></>}</>
   }
 
   function row(market: Market, quote: Quote, estimate: TripEstimate, rank?: number) {
@@ -257,9 +273,9 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           <div className="market-name">
             <h3>{name}</h3>
             <p className="meta">{distance == null ? method : <>{format.number(distance)} {t.km}<Sep /><SeparatedText text={method} /></>}</p>
-            {quote.carriedForward && <p className="meta row-quote-date">{carriedLabel(quote)}</p>}
+            {national ? rowProvenance(quote) : quote.carriedForward && <p className="meta row-quote-date">{carriedLabel(quote)}</p>}
           </div>
-          {sparksNear && <PanelBoundary fallback={null}><Suspense fallback={null}><Sparkline
+          {!national && sparksNear && <PanelBoundary fallback={null}><Suspense fallback={null}><Sparkline
             key={`${release.manifest.releaseId}/${market.id}/${selectedKey}`} manifest={release.manifest}
             stateId={district.stateId} cropId={crop.id} quote={quote} /></Suspense></PanelBoundary>}
           <div className="market-amount">
@@ -356,10 +372,12 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             const market = localMarketById.get(quote.marketId)!
             const otherLot = reason === 'otherLots'
             const note = otherLot ? displayLot(quote).filter(Boolean).join(' · ')
-              : reason === 'outsideCropCoverage' ? t.cropCoverageReason : reason === 'distanceUnknown' ? t.enterDistance : t.unrankedCosts
+              : reason === 'outsideCropCoverage' ? t.cropCoverageReason : reason === 'distanceUnknown' ? [t.enterDistance,
+                national && candidateById.get(market.id)?.feePct === null ? t.nationalFeeUnknown : ''].filter(Boolean).join(' · ')
+                : national && candidateById.get(market.id)?.feePct === null ? t.nationalFeeUnknown : t.unrankedCosts
             const content = <>
               <div className="market-name"><strong>{market.names[language]}</strong><p className="meta"><SeparatedText text={note} /></p>
-                {quote.carriedForward && <p className="meta row-quote-date">{carriedLabel(quote)}</p>}</div>
+                {national ? rowProvenance(quote) : quote.carriedForward && <p className="meta row-quote-date">{carriedLabel(quote)}</p>}</div>
               <div className="market-amount">
                 <strong className="amount">{format.rupees(quote.modal)}<small>{t.unitQ}</small></strong>
                 <span className="meta">{t.modal}</span>
@@ -375,8 +393,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     })}
   </section>
   if (view === 'alerts') {
-    const quotedGain = currentComparison ? answer?.gainPerTrip ?? null : null
-    const nearestSummary = currentComparison && nearestMargin && leadingMarket
+    const quotedGain = currentComparison && (!national || (verified && !missesArrivalWindow)) ? answer?.gainPerTrip ?? null : null
+    const nearestSummary = !national && currentComparison && nearestMargin && leadingMarket
       ? `${t.nearestBest}. ${leadingMarket.names[language]} · ${nearestMargin}.` : undefined
     const alertPreview: AlertPreview | undefined = quotedGain !== null && quotedGain > 0 && leadingMarket && baseline
       ? { market: leadingMarket.names[language], crop: lotName, gain: quotedGain, baseline: baseline.names[language], load, date: arrivalDate,
@@ -416,6 +434,15 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     const distance = manual ?? detailRoute?.oneWayKm ?? null
     const origin = manual === undefined && distance !== null ? `${example ? t.exampleOrigin : t.origin} · ${districtName}` : undefined
     const distanceMethod = distanceLabel(detailRoute, manual, example, t)
+    const row = observation(detailQuote)
+    if (national && row) return <LazyPanel key={detailId} sheet t={t} back={backToComparison}>
+      <NationalMandi comparison={national} row={row} market={detailMarket} {...{ format, t, origin }}
+        distance={distance === null ? distanceMethod : `${format.number(distance)} ${t.km} · ${distanceMethod}`}
+        name={detailMarket.names[language]} estimate={detailEstimate} {...{ load }}
+        feeUnknown={detailMarket.feePct === null && detailOverride?.feePct === undefined}
+        exampleRate={exampleRate ? fill(t.exampleAsOf, { date: format.shortDate(vehicle?.asOf ?? arrivalDate) }) : undefined}
+        nearest={baseline?.names[language]} close={() => window.location.replace(returnRoute)} />
+    </LazyPanel>
     return <LazyPanel key={detailId} sheet t={t} back={backToComparison}><MandiDetail
       key={`${release.manifest.releaseId}/${detailId}/${selectedKey}`} {...{
         release, district, cropId: crop.id, market: detailMarket, quote: detailQuote, estimate: detailEstimate,
@@ -461,6 +488,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       {matching.length === 0 ? <>
         <section className="state-panel">
           <Store size={28} aria-hidden="true" /><h2>{t.noQuotes}</h2>
+          {national && !shard?.lastQuoteDate && <p>{t.lastQuoteUnknown}</p>}
           {shard?.lastQuoteDate && <p>{fill(t.lastCropQuote, { crop: cropName })}<Sep />
             <time dateTime={shard.lastQuoteDate}>{format.shortDate(shard.lastQuoteDate)}</time></p>}
           {alternativeCrops.length > 0 ? <>
@@ -468,6 +496,14 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             <div className="context-chips">{alternativeCrops.map(({ id, names }) =>
               <button className="chip" type="button" key={id} onClick={() => selectCrop(id)}>{names[language]}</button>)}</div>
           </> : <button className="button soft" onClick={changeArea}>{t.changeArea}</button>}
+          {national && nearbyDistrict && district.neighbourIds.length > 0 && <>
+            <p>{t.nearbyDistricts}</p>
+            <div className="national-actions">{district.neighbourIds.map((id) => {
+              const place = release.catalogue.districts.find((item) => item.id === id)
+              return place && <button key={id} className="button" onClick={() => nearbyDistrict(id)}>{place.names[language]}</button>
+            })}</div>
+          </>}
+          {gross && <button className="button" onClick={gross}>{t.reportedPrices}</button>}
         </section>
         {lotRow}
         {ranking}
@@ -513,17 +549,30 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             {arrivalDate > currentDate && <p>{t.futureNote}</p>}
           </>}
           {lotRow}
+          {national && rowProvenance(heroQuote)}
           <div className="hero-source">
             <a className="hero-source-link date-link" href="#/health">
               <Clock3 size={15} aria-hidden="true" />
               <span>{freshness}{latestQuoteDate && <><Sep /><time dateTime={latestQuoteDate}>{format.shortDate(latestQuoteDate)}</time></>}
-                {baseline && <><Sep /><span className="baseline">{baselineLeads ? t.baseline : fill(t.versusMarket, { market: baseline.names[language] })}
+                {baseline && <><Sep /><span className="baseline">{national ? `${t.baseline} · ${baseline.names[language]}` : baselineLeads ? t.baseline : fill(t.versusMarket, { market: baseline.names[language] })}
                   {!baselineLeads && baselineQuote?.carriedForward && <><Sep />{carriedLabel(baselineQuote)}</>}</span></>}
               </span>
             </a>
           </div>
         </section>
-        {leading && leadingMarket && leadingQuote && <Suspense fallback={null}><Receipt estimate={leading} market={leadingMarket.names[language]} modal={leadingQuote.modal}
+        {national && leading && leadingQuote && <details className="state-panel national-receipt">
+          <summary>{t.howCalculated}</summary>
+          <dl className="stack compact">
+            <div><dt>{t.modal}</dt><dd>{format.rupees(leadingQuote.modal)}{t.unitQ}</dd></div>
+            <div><dt>{t.transport} · {format.number(2 * leading.oneWayKm)} {t.km}</dt><dd>{format.rupees(leading.freightPerQuintal)}{t.unitQ}</dd></div>
+            <div><dt>{t.feeOnGross}</dt><dd>{format.rupees(leading.feePerQuintal)}{t.unitQ}
+              {leadingMarket?.feeAsOf && overrides[leading.mandiId]?.feePct === undefined && <> · {format.date(leadingMarket.feeAsOf)}</>}</dd></div>
+            <div><dt>{t.origin}</dt><dd>{overrides[leading.mandiId]?.oneWayKm === undefined ? districtName : t.manual}</dd></div>
+            <div><dt>{t.netTrip} · {load}</dt><dd>{format.rupees(leading.netPerTrip)}</dd></div>
+          </dl>
+          <p>{t.rateNote}</p>
+        </details>}
+        {!national && leading && leadingMarket && leadingQuote && <Suspense fallback={null}><Receipt estimate={leading} market={leadingMarket.names[language]} modal={leadingQuote.modal}
           baseline={baseline?.names[language]} baselineEstimate={baselineEstimate} winner={Boolean(best)} vehicle={vehicle?.names[language]}
           exampleFee={leadingMarket.feePct === null && overrides[leadingMarket.id]?.feePct === undefined}
           priceDate={carriedLabel(leadingQuote)} baselineDate={carriedLabel(baselineQuote)}
@@ -532,7 +581,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           <span className="trip-icon"><Truck size={24} aria-hidden="true" /></span>
           <div><h2>{vehicle && <>{vehicle.names[language]}<Sep /></>}{load}</h2>
             <p className="meta">{rate == null ? t.missingCosts : <>{format.number(rate)} {t.rateUnit}
-              {exampleRate && <><Sep />{t.sampleCost}</>}</>}</p></div>
+              {exampleRate && <><Sep />{national ? fill(t.exampleAsOf, { date: format.shortDate(vehicle?.asOf ?? arrivalDate) }) : t.sampleCost}</>}</>}</p></div>
           <button className="button soft" onClick={openEditor}>{t.edit}</button>
         </section>}
         {ranking}
@@ -559,7 +608,11 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
         </div>
       </DetailSheet>}
       <p className="sr-only" aria-live="polite">{announcement}</p>
-      {draft && <LazyPanel t={t} back={() => closeEditor(false)} sheet reopen loading={t.loadingTrip}><TripEditor trip={draft} districtId={district.id} vehicles={vehicles} markets={markets} routes={routes} exampleDistanceIds={exampleDistanceIds}
+      {draft && national && <LazyPanel t={t} back={() => closeEditor(false)} sheet reopen loading={t.loadingTrip}>
+        <NationalTrip {...{ trip: draft, districtId: district.id, vehicles, markets, routes, language, t, format, preview }}
+          change={setDraft} save={(updated) => closeEditor(true, updated)} close={() => closeEditor(false)} />
+      </LazyPanel>}
+      {draft && !national && <LazyPanel t={t} back={() => closeEditor(false)} sheet reopen loading={t.loadingTrip}><TripEditor trip={draft} districtId={district.id} vehicles={vehicles} markets={markets} routes={routes} exampleDistanceIds={exampleDistanceIds}
         language={language} t={t} format={format} preview={preview} change={setDraft} close={closeEditor} /></LazyPanel>}
       {detailSheet()}
     </article>

@@ -3,7 +3,7 @@ import { trailingDates } from './calendar'
 import { jsonResponse } from './json-response'
 import { localDataIsCurrent } from './local-data'
 import { sameLot, v2DistrictMarkets } from './market-data'
-import { validatedV2CacheName as v2CacheName } from './published'
+import { validatedV2CacheName as v2CacheName } from './v2-reader'
 import { id, record, requireValid } from './validate'
 import * as check from './validate-v2'
 

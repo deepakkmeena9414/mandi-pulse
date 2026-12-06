@@ -156,6 +156,11 @@
 
 :root:lang(hi) { --app-font: "Anek Rupee", "Anek Numerals", "Noto Sans", system-ui, sans-serif; }
 :root:lang(hi) :is(.logo b, h1) { font-family: "Anek Hindi", var(--app-font); }
+:root[data-national]:not(:lang(hi)) {
+  --app-font: "Anek Rupee", "Anek Latin", "Anek Hindi", "Noto Sans", system-ui, sans-serif;
+}
+:root[data-national]:lang(hi) { --app-font: "Noto Sans", system-ui, sans-serif; }
+:root[data-national][data-choose-language]:not(:lang(hi)) { --app-font: "Noto Sans", system-ui, sans-serif; }
 :root[data-text-scale="115"] { font-size: 115%; }
 :root[data-text-scale="130"] { font-size: 130%; }
 

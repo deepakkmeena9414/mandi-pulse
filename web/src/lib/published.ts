@@ -4,12 +4,13 @@ import { legacyDefaultSelection } from './example-costs'
 import { jsonResponse } from './json-response'
 import { localDataIsCurrent } from './local-data'
 import * as validate from './validate'
+import { loadV2Reader } from './v2-reader'
 
 const dataBase = 'data/v1/'
 const latestPath = `${dataBase}latest.json`
 const healthPath = `${dataBase}health.json`
 export const validatedCacheName = 'mandi-pulse-validated-v1'
-export const validatedV2CacheName = 'mandi-pulse-validated-v2'
+export { validatedV2CacheName } from './v2-reader'
 
 export interface Selection {
   cropId: string | null
@@ -301,7 +302,7 @@ export function publishedReader(schema: 'v1'): typeof pilotReader
 export function publishedReader(schema: 'v2'): Promise<typeof import('./published-v2')>
 export function publishedReader(schema: PublishedSchema): typeof pilotReader | Promise<typeof import('./published-v2')>
 export function publishedReader(schema: PublishedSchema = 'v1') {
-  return schema === 'v2' ? import('./published-v2') : pilotReader
+  return schema === 'v2' ? loadV2Reader() : pilotReader
 }
 
 const pilotReader = { loadBundle, loadCatalogue, loadHealth, loadHistory, loadAboutManifest, readCoverage }

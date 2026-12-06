@@ -1,0 +1,37 @@
+.national {
+  line-height: 1.5;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.national h1, .national h2, .national h3 { line-height: 1.35; }
+.national-heading { display: grid; gap: 8px; }
+.national .language-tile b[lang="hi"] { font-family: "Noto Sans", system-ui, sans-serif; }
+.national-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.national-actions > *, .national .button, .national input, .national select { min-block-size: 48px; }
+.national-options { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.national-options .button { display: grid; width: 100%; text-align: start; justify-items: start; white-space: normal; }
+.national-options small { color: var(--secondary); }
+.national-field { display: grid; gap: 4px; min-inline-size: 0; }
+.national-field :is(input, select) { inline-size: 100%; min-inline-size: 0; }
+.national-dates { display: grid; gap: 4px; border-inline-start: 2px solid var(--divider); padding-inline-start: 8px; }
+.national-dates[data-stale="true"] { border-color: var(--stale); }
+.national-observation { display: block; color: var(--secondary); }
+.national-observation > span { display: block; }
+.national .hero-source .date-link { min-block-size: 48px; }
+.national .rank-list .market-heading { min-block-size: 48px; }
+.national .market-name { min-inline-size: 0; }
+.national .market-heading { min-inline-size: 0; }
+.national-gross article { display: grid; gap: 8px; }
+.national-gross h2 { font-size: 1.125rem; }
+.national .search-row { display: flex; gap: 8px; align-items: start; }
+.national .search-box { position: relative; min-inline-size: 0; flex: 1; }
+.national .search-box svg { position: absolute; inset-inline-start: 12px; inset-block-start: 15px; color: var(--secondary); pointer-events: none; }
+.national .search-box input { padding-inline-start: 40px; }
+.national .search-box input::-webkit-search-cancel-button { display: none; }
+.national-area { min-block-size: 85vh; }
+.national-loading { margin-block-start: 8px; padding: 16px; }
+.national-loading .skeleton { background: var(--divider); }
+.national-loading .skeleton + .skeleton { margin-block-start: 16px; }
+.national-receipt > summary { min-block-size: 48px; cursor: pointer; }
+.national-receipt[open] > summary { margin-block-end: 8px; }
+:root:lang(hi) .national h1 { line-height: 1.55; }

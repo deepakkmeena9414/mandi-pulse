@@ -1,3 +1,6 @@
+import { loadV2Reader } from '../lib/v2-reader'
+import { CoverageDate } from './NationalDated'
+import type { V2Entry } from '../lib/published-v2'
 import { Check, Copy } from 'lucide-react'
 import { Sep, SeparatedText } from './Sep'
 import { useEffect, useRef, useState } from 'react'
@@ -237,4 +240,57 @@ function MarketCoverage({ manifest, catalogue, currentDate, language, t, format,
       </>}
     </div>
   </section>
+}
+
+export function NationalHealth({ entry, offline, currentDate, format, t }: {
+  entry?: V2Entry
+  offline: boolean
+  currentDate: string
+  format: Formatters
+  t: Messages
+}) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [load, setLoad] = useState<{ attempt: number; value: NationalHealthResult | 'error' }>()
+  const value = load?.attempt === attempt ? load.value : undefined
+  const current = value && value !== 'error' ? value : undefined
+  useEffect(() => { heading.current?.focus() }, [])
+  useEffect(() => {
+    let active = true
+    void loadV2Reader().then(async (reader) => {
+      const base = entry ?? await reader.loadEntry()
+      if (!active) return
+      const details = await reader.loadHealth(base).catch(() => null)
+      if (active) setLoad({ attempt, value: { entry: base, details } })
+    }).catch(() => { if (active) setLoad({ attempt, value: 'error' }) })
+    return () => { active = false }
+  }, [entry, attempt, offline])
+  const datedEntry = current?.entry ?? entry
+  const report = current?.details?.status ?? datedEntry?.health
+  const slotLabels = { ok: t.attemptOk, failed: t.attemptFailed, late: t.overdue, pending: t.loading }
+  const feedLabels = { awaiting_final: t.awaitingFinal, ok: t.attemptOk, empty: t.attemptEmpty,
+    partial: t.attemptPartial, failed: t.attemptFailed, unchanged: t.feedUnchanged }
+  return <article className="health national stack">
+    <header><h1 tabIndex={-1} ref={heading}>{t.health}</h1><a className="button" href="#/about">{t.about}</a></header>
+    {datedEntry && <CoverageDate entry={datedEntry} {...{ currentDate, format, t }} saved={offline} />}
+    {!value && <div className="skeleton" role="status" aria-busy="true"><span className="sr-only">{t.loading}</span></div>}
+    {(value === 'error' || (current && !current.details)) && <section className="state-panel" role="alert">
+      <h2>{t.healthError}</h2><p>{offline ? t.errorOfflineBody : t.errorBody}</p>
+      <button className="button" onClick={() => setAttempt(attempt + 1)}>{t.retry}</button>
+    </section>}
+    {report && <section className="state-panel stack compact">
+      <h2>{t.healthLast}</h2>
+      <p>{slotLabels[report.dueSlot.status]} · <time dateTime={report.dueSlot.scheduledAt}>{format.timestamp(report.dueSlot.scheduledAt)} IST</time></p>
+      {!!report.incidents.length && <p>{t.updateFailed}</p>}
+      {current?.details && <p>{fill(t.healthMarketCount, { count: format.number(current.details.release.reportingMarkets) })}</p>}
+      <ul className="stack compact" role="list">{report.feeds.map(({ source, targetDate, checkedAt, status }) =>
+        <li key={source + targetDate}>{source === 'daily' ? t.dailyFeed : t.historicalFeed} · {format.shortDate(targetDate)}
+          {' · '}{feedLabels[status]} · <time dateTime={checkedAt}>{format.timestamp(checkedAt)} IST</time></li>)}</ul>
+    </section>}
+  </article>
+}
+
+type NationalHealthResult = {
+  entry: V2Entry
+  details: Awaited<ReturnType<typeof import('../lib/published-v2')['loadHealth']>> | null
 }

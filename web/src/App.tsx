@@ -2,7 +2,7 @@ import { lazy, Suspense, use, useEffect, useEffectEvent, useLayoutEffect, useMem
 import { CircleAlert, Moon, Sun, WifiOff, X } from 'lucide-react'
 import { en } from './i18n/en'
 import type { Messages } from './i18n/en'
-import type { Catalogue, ReleaseBundle } from './lib/contracts'
+import type { Catalogue, Manifest, ReleaseBundle } from './lib/contracts'
 import { formatters } from './lib/format'
 import { todayInIst } from './lib/market-data'
 import { localDataIsCurrent, reopenFirstView, watchLocalDataReset } from './lib/local-data'
@@ -22,6 +22,10 @@ import { LazyPanel, PanelBoundary } from './components/LazyPanel'
 import type { VoiceState } from './components/VoiceOverlay'
 import { matchTranscript, startRecognition } from './lib/voice'
 import type { VoiceFailure } from './lib/voice'
+
+// The v1 reader and pilot flow remain the default build.
+const nationalEnabled = import.meta.env.MODE === 'national'
+const NationalFlow = lazy(() => import('./components/NationalFlow'))
 
 const About = lazy(() => import('./components/About').then(({ About }) => ({ default: About })))
 const Health = lazy(() => import('./components/Health').then(({ Health }) => ({ default: Health })))
@@ -72,6 +76,7 @@ function LocalizedApp() {
   const installDismissed = useRef(false)
   const [voice, setVoice] = useState<VoiceState | null>(null)
   const [voiceFailure, setVoiceFailure] = useState<VoiceFailure | null>(null)
+  const [nationalManifest, setNationalManifest] = useState<Manifest>()
   const [healthCatalogue, setHealthCatalogue] = useState<Catalogue | null>(null)
   const stopSpeech = useRef<(() => void) | undefined>(undefined)
   const voiceDestination = useRef<string | null>(null)
@@ -92,7 +97,7 @@ function LocalizedApp() {
     : requested.cropId && requested.districtId ? `${requested.districtId}/${requested.cropId}` : 'catalogue'
   const selectedData = data?.key === key ? data : lastComparison?.key === key ? lastComparison : null
   const release = selectedData?.status === 'ready' ? selectedData.release : null
-  const preferred = release ? firstOpenSelection(release.catalogue) : undefined
+  const preferred = !nationalEnabled && release ? firstOpenSelection(release.catalogue) : undefined
   const { cropId, districtId } = useCatalogueDefault && preferred ? preferred : requested
   const requestedCrop = requested.cropId
   const requestedDistrict = requested.districtId
@@ -140,7 +145,7 @@ function LocalizedApp() {
     }
   }, [])
 
-  const showBundle = useEffectEvent((selection: Selection, loadedKey: string, result: Awaited<ReturnType<typeof loadBundle>>) => {
+  const showBundle = useEffectEvent(nationalEnabled ? () => {} : (selection: Selection, loadedKey: string, result: Awaited<ReturnType<typeof loadBundle>>) => {
     if (loadedKey !== key || isPublic) return
     if (switchingArea && selection.districtId) {
       if (!supportedSelection(result.release.catalogue, selection)) {
@@ -161,14 +166,14 @@ function LocalizedApp() {
     if (supportedSelection(catalogue, useCatalogueDefault ? firstOpenSelection(catalogue) : selection)) setLastComparison(ready)
   })
 
-  const showLoadError = useEffectEvent((failedKey: string, error: unknown) => {
+  const showLoadError = useEffectEvent(nationalEnabled ? () => {} : (failedKey: string, error: unknown) => {
     if (failedKey !== key) return
     const invalid = error instanceof InvalidBundle
     setData(selectedData?.status === 'ready' ? { ...selectedData, saved: true, invalid } : { key, status: 'error', invalid })
   })
 
   useEffect(() => {
-    if (isPublic) return
+    if (isPublic || nationalEnabled) return
     let active = true
     const selection = requestedCrop && requestedDistrict
       ? { cropId: requestedCrop, districtId: requestedDistrict } : { cropId: null, districtId: null }
@@ -196,6 +201,16 @@ function LocalizedApp() {
     const updateConnection = () => setOffline(!navigator.onLine)
     const updateDate = () => setNow(Date.now())
     const timer = window.setInterval(updateDate, 30_000)
+    let midnight = 0
+    function scheduleMidnight() {
+      const day = todayInIst()
+      const next = Date.parse(`${day}T00:00:00+05:30`) + 86_400_000
+      midnight = window.setTimeout(() => {
+        updateDate()
+        scheduleMidnight()
+      }, Math.max(1, next - Date.now()))
+    }
+    if (nationalEnabled) scheduleMidnight()
     theme.addEventListener('change', updateTheme)
     window.addEventListener('online', updateConnection)
     window.addEventListener('offline', updateConnection)
@@ -203,6 +218,7 @@ function LocalizedApp() {
     document.addEventListener('visibilitychange', updateDate)
     return () => {
       window.clearInterval(timer)
+      window.clearTimeout(midnight)
       theme.removeEventListener('change', updateTheme)
       window.removeEventListener('online', updateConnection)
       window.removeEventListener('offline', updateConnection)
@@ -216,8 +232,14 @@ function LocalizedApp() {
     document.documentElement.dataset.textScale = String(settings.textScale)
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     document.title = t.brand
+    if (nationalEnabled) {
+      const root = document.documentElement
+      root.dataset.national = ''
+      root.toggleAttribute('data-choose-language', !(settings.nationalLanguageChosen || settings.cropId ||
+        settings.districtId || settings.stateId || settings.language === 'hi'))
+    }
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0D1611' : '#F5F6F1')
-  }, [settings.language, settings.textScale, dark, t.brand])
+  }, [settings, dark, t.brand])
 
   useLayoutEffect(() => {
     if (document.scrollingElement) document.scrollingElement.scrollTop = 0
@@ -231,7 +253,7 @@ function LocalizedApp() {
   const voiceMarkets = district ? (release?.markets[district.stateId]?.markets ?? []).filter(
     (market) => market.displayDistrictId !== null && localDistricts.has(market.displayDistrictId),
   ) : []
-  const speechMatch = voice?.transcript
+  const speechMatch = !nationalEnabled && voice?.transcript
     ? matchTranscript(voice.transcript, speechCatalogue?.crops ?? [], voiceMarkets) : null
 
   function stopVoice() {
@@ -378,7 +400,7 @@ function LocalizedApp() {
           <UpdateNotice t={t} />
           {offline && <p className="notice"><WifiOff size={18} aria-hidden="true" />{t.offline}</p>}
           {(storageError || (!isPublic && selectedData?.status === 'ready' && selectedData.cacheUnavailable)) && <p className="notice"><CircleAlert size={18} aria-hidden="true" />{storageError ? t.storage : t.offlineStorage}</p>}
-          {!isPublic && selectedData?.status === 'ready' && (selectedData.saved || attemptFailed) &&
+          {!nationalEnabled && !isPublic && selectedData?.status === 'ready' && (selectedData.saved || attemptFailed) &&
             <div className="notice refresh-notice">
               <p>{selectedData.invalid ? t.invalidSaved : selectedData.saved ? t.savedQuotes : t.updateFailed}</p>
               {!offline && <button className="button" onClick={() => setRetry(retry + 1)}>{t.retry}</button>}
@@ -392,12 +414,15 @@ function LocalizedApp() {
           <button className="icon-button" aria-label={t.dismissInstall} onClick={dismissInstall}><X size={19} aria-hidden="true" /></button>
         </aside>}
         {isAbout ? <LazyPanel key="about" t={t} back={backToComparison}>
-          <About manifest={release?.manifest} {...{ offline, format, t }} language={settings.language} />
+          <About manifest={nationalManifest ?? release?.manifest} {...{ offline, format, t }} language={settings.language} />
         </LazyPanel>
+          : isSettings ? <LazyPanel key="settings" t={t} back={backToComparison}><SettingsScreen {...{ settings, update, t }} /></LazyPanel>
+          : nationalEnabled ? <LazyPanel key="national" t={t} back={backToComparison}>
+            <NationalFlow {...{ settings, update, route, offline, now, currentDate, format, t }} onManifest={setNationalManifest} />
+          </LazyPanel>
           : isHealth ? <LazyPanel key="health" t={t} back={backToComparison}>
           <Health currentDate={currentDate} offline={offline} language={settings.language} format={format} t={t} onCatalogue={setHealthCatalogue} />
         </LazyPanel>
-          : isSettings ? <LazyPanel key="settings" t={t} back={backToComparison}><SettingsScreen {...{ settings, update, t }} /></LazyPanel>
           : view === 'alerts' && !areaDraft && !(release && district && crop)
             ? <LazyPanel key="alerts" t={t} back={backToComparison}><Alerts {...{ settings, format, t }} change={changeAlert}
               previewStatus={loadError ?? (!selectedData && districtId ? t.loading : undefined)}
@@ -422,7 +447,7 @@ function LocalizedApp() {
               initialStep={voiceFailure ? 2 : undefined} notice={voiceFailure ? t[voiceFailure] : undefined}
               cancel={switchingArea && !districtId && (settings.districtId || landing) ? cancelArea : undefined} /></LazyPanel>}
       </main>
-      <BottomNav route={route} speak={speak} speechDisabled={isPublic && !speechCatalogue} t={t} />
+      <BottomNav route={route} speak={nationalEnabled ? () => {} : speak} speechDisabled={nationalEnabled || (isPublic && !speechCatalogue)} t={t} />
       {languageMenu && <DetailSheet title={t.chooseLanguage} onClose={() => setLanguageMenu(false)} t={t}>
         <div className="stack compact language-menu">
           <LanguageGrid language={settings.language} choose={(language) => {
@@ -432,7 +457,7 @@ function LocalizedApp() {
           <a className="button" href="#/settings" onClick={() => setLanguageMenu(false)}>{t.appSettings}</a>
         </div>
       </DetailSheet>}
-      {voice && <LazyPanel sheet reopen t={t} back={() => closeVoice()} onError={stopVoice}><VoiceOverlay state={voice} match={[speechMatch?.crop?.names[settings.language], speechMatch?.market?.names[settings.language]].filter(Boolean).join(' · ')}
+      {!nationalEnabled && voice && <LazyPanel sheet reopen t={t} back={() => closeVoice()} onError={stopVoice}><VoiceOverlay state={voice} match={[speechMatch?.crop?.names[settings.language], speechMatch?.market?.names[settings.language]].filter(Boolean).join(' · ')}
         terms={speechMatch ? [speechMatch.crop, speechMatch.market].flatMap((choice) => choice ? Object.values(choice.names) : []) : []}
         language={settings.language} t={t} close={() => closeVoice()} choose={useVoiceResult} fallback={() => openCropPicker()} /></LazyPanel>}
     </>

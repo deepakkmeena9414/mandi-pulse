@@ -340,6 +340,7 @@ export interface V2GrossPart extends V2Pair {
     names: Names
     sourceTuple: Market['sourceTuple']
     districtId: string | null
+    channel: 'wholesale' | 'other' | null
     reason: 'district_unknown' | 'channel_unverified' | 'comparison_unavailable'
   }[]
   receipts: readonly V2Receipt[]

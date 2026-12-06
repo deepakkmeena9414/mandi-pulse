@@ -308,6 +308,7 @@ export function grossPart(value: unknown, pointer: V2Manifest, state: V2Catalogu
     ...pair(state.id, cropId), partId: literal(part.id), receipts: list(shape(receiptFields)), rows: list(quoteRow),
     markets: list(shape({
       ...identity, sourceTuple: tuple(string, string, string), districtId: nullable(id),
+      channel: nullable(literal('wholesale', 'other')),
       reason: literal('district_unknown', 'channel_unverified', 'comparison_unavailable'),
     })),
   })

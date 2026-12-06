@@ -21,7 +21,10 @@ export function formatters(language: Language) {
     const instant = new Date(value)
     return `${shortDate.format(instant)}, ${shortTime.format(instant)}`
   }
-  return { shortTimestamp, weekdayDate: (value: string) => weekdayDate.format(new Date(value)), shortDate: (value: string) => shortDate.format(new Date(value)), rupees, number: number.format, date: (value: string) => date.format(new Date(value)), timestamp: (value: string) => timestamp.format(new Date(value)) }
+  const istTime = new Intl.DateTimeFormat(locale, {
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kolkata',
+  })
+  return { istTime: (value: string) => istTime.format(new Date(value)), shortTimestamp, weekdayDate: (value: string) => weekdayDate.format(new Date(value)), shortDate: (value: string) => shortDate.format(new Date(value)), rupees, number: number.format, date: (value: string) => date.format(new Date(value)), timestamp: (value: string) => timestamp.format(new Date(value)) }
 }
 
 export type Formatters = ReturnType<typeof formatters>
