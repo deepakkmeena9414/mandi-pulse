@@ -1,8 +1,11 @@
 name: Capture mandi data
+run-name: ${{ inputs.scheduled_slot_ist && format('Capture mandi data {0}', inputs.scheduled_slot_ist) || (github.event_name == 'schedule' && 'Capture mandi data (cron)' || 'Capture mandi data (manual)') }}
 
 'on':
   schedule:
-    - cron: '45 1,11 * * *' # 07:15 and 17:15 IST, matching config/coverage.json
+    - cron: '45 1,11 * * *' # Legacy pilot schedule. 07:15 IST is also the first slot fallback.
+    - cron: '45 10 * * *' # 16:15 IST slot fallback.
+    - cron: '45 16 * * *' # 22:15 IST slot fallback.
   workflow_dispatch:
     inputs:
       arrival_date:
@@ -10,9 +13,19 @@ name: Capture mandi data
         type: string
         required: false
       recover:
-        description: Rebuild from the archived receipt for arrival_date
+        description: Rebuild from verified archive receipts for arrival_date
         type: boolean
         default: false
+      scheduled_slot_ist:
+        description: Original dispatcher slot in IST with a +05:30 offset
+        type: string
+        required: false
+      capture_mode:
+        description: Capture mode override (auto uses normal trigger routing)
+        type: choice
+        options: [auto, daily, slot]
+        default: auto
+        required: false
 
 permissions: {}
 
@@ -32,7 +45,10 @@ jobs:
       ARCHIVE_DIR: pipeline/.tmp/capture/archive
       SITE_DIR: pipeline/.tmp/capture/site
       PRIOR_DIR: pipeline/.tmp/capture/prior
+      SLOT_TICKET: pipeline/.tmp/capture/slot-ticket.json
     steps:
+      - name: Pin the job start clock
+        run: date -u '+CAPTURE_STARTED_AT=%Y-%m-%dT%H:%M:%SZ' >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           clean: true
@@ -42,11 +58,24 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Validate the trigger and reserve slot allowance
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCHEDULED_SLOT_IST: ${{ inputs.scheduled_slot_ist }}
+          REQUESTED_MODE: ${{ inputs.capture_mode }}
+          DEFAULT_CAPTURE_MODE: ${{ vars.CAPTURE_MODE }}
+          REQUESTED_DATE: ${{ inputs.arrival_date }}
+          RECOVER: ${{ inputs.recover }}
+          CAPTURE_CRON: ${{ github.event.schedule }}
+        run: python3 -m pipeline slot-prepare --ticket "$SLOT_TICKET"
       - name: Restore the last published bundle
+        if: steps.mode.outputs.mode != 'skip'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -m scripts.ci.releases get-bundle "$SITE_DIR"
       - name: Prepare seed data on first run
+        if: steps.mode.outputs.mode != 'skip'
         run: |
           if [[ ! -f "$SITE_DIR/data/v1/latest.json" ]]; then
             python3 -m pipeline run --date 2026-11-29 --offline data/snapshots/2026-11-29.json \
@@ -55,6 +84,7 @@ jobs:
           cp -R "$SITE_DIR" "$PRIOR_DIR"
       - name: Restore raw history and resolve the target date
         id: target
+        if: steps.mode.outputs.mode == 'daily'
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_DATE: ${{ inputs.arrival_date }}
@@ -65,11 +95,12 @@ jobs:
             exit 1
           fi
           target="${REQUESTED_DATE:-$(TZ=Asia/Kolkata date +%F)}"
+          [[ "$target" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+          printf 'date=%s\nscope=daily %s\n' "$target" "$target" >> "$GITHUB_OUTPUT"
           python3 -m scripts.ci.releases restore-archive "$ARCHIVE_DIR" "$SITE_DIR" "$target"
-          printf 'date=%s\n' "$target" >> "$GITHUB_OUTPUT"
       - name: Assume the AWS capture role
         id: aws
-        if: inputs.recover != true
+        if: inputs.recover != true && (steps.mode.outputs.mode == 'daily' || steps.mode.outputs.role == 'true')
         continue-on-error: true
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
@@ -81,7 +112,7 @@ jobs:
           output-env-credentials: false
       - name: Record AWS role assumption failure
         id: aws_failure
-        if: steps.aws.outcome == 'failure'
+        if: steps.mode.outputs.mode == 'daily' && steps.aws.outcome == 'failure'
         env:
           CAPTURE_DATE: ${{ steps.target.outputs.date }}
         run: |
@@ -89,7 +120,7 @@ jobs:
           cmp "$PRIOR_DIR/data/v1/latest.json" "$SITE_DIR/data/v1/latest.json"
       - name: Collect, screen, archive and publish
         id: collect
-        if: inputs.recover != true && steps.aws.outcome == 'success'
+        if: steps.mode.outputs.mode == 'daily' && inputs.recover != true && steps.aws.outcome == 'success'
         env:
           # Actions masks repository secrets in logs. An unset secret yields an empty environment value.
           DATA_GOV_IN_API_KEY: ${{ secrets.DATA_GOV_IN_API_KEY }}
@@ -109,15 +140,75 @@ jobs:
           esac
           printf 'status=%s\n' "$capture_status" >> "$GITHUB_OUTPUT"
       - name: Rebuild the public bundle from the archived receipt
-        if: inputs.recover == true
+        if: steps.mode.outputs.mode == 'daily' && inputs.recover == true
         env:
           CAPTURE_DATE: ${{ steps.target.outputs.date }}
         run: python3 -m scripts.ci.releases recover "$ARCHIVE_DIR" "$SITE_DIR" "$CAPTURE_DATE"
       - name: Persist raw revisions and the public bundle
+        id: save
+        if: steps.mode.outputs.mode == 'daily'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -m scripts.ci.releases save "$ARCHIVE_DIR" "$SITE_DIR" "$PRIOR_DIR"
-      - name: Report the collection result
+      - name: Run and commit the reserved two-feed slot
+        id: slot
+        if: steps.mode.outputs.mode == 'slot'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DATA_GOV_IN_API_KEY: ${{ secrets.DATA_GOV_IN_API_KEY }}
+          CAPTURE_PROXY_URL: ${{ vars.CAPTURE_PROXY_URL }}
+          AWS_ACCESS_KEY_ID: ${{ steps.aws.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.aws.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
+          AWS_OUTCOME: ${{ steps.aws.outcome }}
+          RESERVED_ROLE: ${{ steps.mode.outputs.role }}
+          DEFAULT_CAPTURE_MODE: ${{ vars.CAPTURE_MODE }}
+        run: |
+          args=()
+          if [[ "$RESERVED_ROLE" != true ]]; then
+            args+=(--transport-failure proxy_allowance_exhausted)
+          elif [[ "$AWS_OUTCOME" != success ]]; then
+            args+=(--transport-failure aws_role_assumption_failed)
+          fi
+          if [[ "$DEFAULT_CAPTURE_MODE" == slot ]]; then
+            args+=(--fallback-enabled)
+          fi
+          capture_status=0
+          python3 -m pipeline slot-run --ticket "$SLOT_TICKET" --archive-dir "$ARCHIVE_DIR" \
+            --output-dir "$SITE_DIR" --prior-dir "$PRIOR_DIR" "${args[@]}" || capture_status=$?
+          if [[ "$capture_status" != 0 && "$capture_status" != 1 ]]; then
+            exit "$capture_status"
+          fi
+          printf 'status=%s\n' "$capture_status" >> "$GITHUB_OUTPUT"
+      - name: Rebuild the slot bundle from verified archive receipts
+        id: recover_slot
+        if: steps.mode.outputs.mode == 'slot-recover'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_DATE: ${{ inputs.arrival_date }}
+        run: |
+          python3 -m pipeline slot-recover --date "$REQUESTED_DATE" --archive-dir "$ARCHIVE_DIR" \
+            --output-dir "$SITE_DIR" --prior-dir "$PRIOR_DIR"
+      - name: Confirm capture bundle saved
+        if: >-
+          always() && !cancelled() &&
+          (steps.save.outcome == 'success' || steps.slot.outputs.bundle_saved == 'true' ||
+           steps.recover_slot.outputs.bundle_saved == 'true')
+        id: bundle
+        run: 'true'
+      - name: Capture outcome no-op
+        if: steps.mode.outputs.mode == 'skip' || steps.recover_slot.outputs.archive_only == 'true'
+        run: 'true'
+      - name: Capture outcome verified-recovery
+        if: inputs.recover == true && steps.bundle.outcome == 'success'
+        run: 'true'
+      - name: Capture outcome success ${{ steps.mode.outputs.scope || steps.target.outputs.scope }}
+        if: steps.bundle.outcome == 'success' && (steps.collect.outputs.status == '0' || steps.slot.outputs.status == '0')
+        run: 'true'
+      - name: Capture outcome failure ${{ steps.mode.outputs.scope || steps.target.outputs.scope }}
         id: result
-        if: steps.aws.outcome == 'failure' || steps.collect.outputs.status == '1'
+        if: >-
+          always() && !cancelled() &&
+          (failure() || steps.aws_failure.outcome == 'success' ||
+           steps.collect.outputs.status == '1' || steps.slot.outputs.status == '1')
         run: exit 1

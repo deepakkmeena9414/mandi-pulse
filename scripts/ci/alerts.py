@@ -193,6 +193,10 @@ def _capture_attempt(github: GitHub, run_id: int, attempt: int) -> dict:
     return run
 
 
+def _completion_order(run: dict) -> tuple[datetime, int]:
+    return parse_timestamp(run["updated_at"]), int(run["id"])
+
+
 def _completed_captures(github: GitHub, event_run: dict) -> list[dict]:
     # An active rerun replaces its previous result in the workflow list, even with status=completed.
     recent = github.request(f"{CAPTURE_RUNS}?branch=main&per_page=100")["workflow_runs"]
@@ -218,61 +222,163 @@ def _completed_captures(github: GitHub, event_run: dict) -> list[dict]:
         else:
             completed.append(run)
     # GitHub lists by creation time. Order by completion update so a rerun counts when it finishes.
-    return sorted(completed, key=lambda run: (parse_timestamp(run["updated_at"]), run["id"]), reverse=True)
+    return sorted(completed, key=_completion_order, reverse=True)
+
+
+OUTCOME = re.compile(r"Capture outcome (success|verified-recovery|no-op|failure)(?: (.+))?")
+SCOPE_MARKER = re.compile(r"(?m)^<!-- capture-scope: (.+) -->$")
+
+
+def _validate_scope(scope: str) -> str:
+    mode, key = scope.split(" ", 1)
+    if mode == "daily":
+        parse_iso_date(key)
+    elif mode == "slot":
+        if parse_timestamp(key).astimezone(IST).isoformat(timespec="seconds") != key:
+            raise ValueError("Invalid capture slot scope")
+    else:
+        raise ValueError("Unknown capture scope")
+    return scope
+
+
+def _reported_outcome(steps: list[dict]) -> tuple[str, str | None] | None:
+    outcomes = []
+    for step in steps:
+        match = OUTCOME.fullmatch(step["name"].strip())
+        if match is None or step["conclusion"] != ("failure" if match[1] == "failure" else "success"):
+            continue
+        outcome, scope = match.groups()
+        if scope:
+            _validate_scope(scope)
+        if outcome == "success" and scope is None:
+            raise ValueError("Live capture scope unavailable")
+        outcomes.append((outcome, scope))
+    if len(outcomes) > 1:
+        raise ValueError("Conflicting capture outcomes")
+    return outcomes[0] if outcomes else None
+
+
+def _attempt_id(run: dict) -> tuple[int, int]:
+    return int(run["id"]), int(run["run_attempt"])
 
 
 def capture_result(github: GitHub, event_run: dict) -> None:
     runs = _completed_captures(github, event_run)
-    for run in runs:
+    listed = {_attempt_id(run): run for run in runs}
+    pending = list(reversed(runs))
+    link_pattern = re.escape(github.web) + r"/actions/runs/(\d+)/attempts/(\d+)"
+    recoveries: dict[str, dict] = {}
+
+    def link(run: dict) -> str:
+        run_id, attempt = _attempt_id(run)
+        return f"{github.web}/actions/runs/{run_id}/attempts/{attempt}"
+
+    def issue_failure(issue: dict) -> tuple[tuple[int, int], str | None] | None:
+        match = re.search(r"(?m)^\[Capture run\]\(" + link_pattern + r"\)", issue["body"])
+        if not match:
+            return None
+        scoped = SCOPE_MARKER.search(issue["body"])
+        return (int(match[1]), int(match[2])), _validate_scope(scoped[1]) if scoped else None
+
+    def newer_than_failure(run: dict, failure_id: tuple[int, int]) -> bool:
+        failure = listed.get(failure_id)
+        if failure is None:
+            failure = _capture_attempt(github, *failure_id)
+            listed[failure_id] = failure
+        return (failure["conclusion"] in FAILED
+                and parse_timestamp(failure["updated_at"]) < parse_timestamp(run["updated_at"]))
+
+    def reconcile_recovery(run: dict, scope: str | None, *, known_failure: dict | None = None) -> None:
+        def can_close(issue: dict) -> bool:
+            incident = issue_failure(issue)
+            if incident is None:
+                return False
+            failure_id, failure_scope = incident
+            if failure_scope is None and known_failure and failure_id == _attempt_id(known_failure):
+                failure_scope = scope
+            if failure_scope is not None:
+                if failure_scope != scope:
+                    return False
+            elif scope is not None and failure_id[0] != _attempt_id(run)[0]:
+                # A rerun can verify its own setup failure, even if setup ended before recording scope.
+                return False
+            return newer_than_failure(run, failure_id)
+
+        github.reconcile("capture-failed", "Mandi capture failed", incident=None,
+                         recovery=f"A live capture succeeded. [Capture run]({link(run)}).", can_change=can_close)
+
+    def check_previous_attempt() -> None:
+        if attempt > 1:
+            previous_id = (run_id, attempt - 1)
+            if previous_id not in listed:
+                previous = _capture_attempt(github, *previous_id)
+                listed[previous_id] = previous
+                pending.append(previous)
+                pending.sort(key=_completion_order)
+
+    while pending:
+        run = pending.pop()
         conclusion = run["conclusion"]
-        run_id, attempt = int(run["id"]), int(run["run_attempt"])
-        link = f"{github.web}/actions/runs/{run_id}/attempts/{attempt}"
-        jobs_path = f"/actions/runs/{run_id}/attempts/{attempt}/jobs"
+        run_id, attempt = _attempt_id(run)
+        if conclusion not in FAILED | {"success"}:
+            check_previous_attempt()
+            continue
         try:
-            jobs = list(github.pages(jobs_path, "jobs"))
+            jobs = list(github.pages(f"/actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs"))
         except (OSError, HTTPException, ValueError, KeyError, TypeError):
             if conclusion == "success":
                 raise
             jobs = []
         steps = [step for job in jobs for step in job.get("steps", [])]
-
-        def can_change_issue(issue: dict) -> bool:
-            # Delayed events can outlive the workflow list's window. Check the failure named on the issue.
-            issue_link = re.escape(github.web) + r"/actions/runs/(\d+)/attempts/(\d+)"
-            match = re.search(r"(?m)^\[Capture run\]\(" + issue_link + r"\)", issue["body"])
-            if not match:
-                return False
-            failure_id, failure_attempt = map(int, match.groups())
-            if (failure_id, failure_attempt) == (run_id, attempt):
-                return conclusion in FAILED
-            failure = next((item for item in runs if (item["id"], item["run_attempt"]) ==
-                            (failure_id, failure_attempt)), None)
-            if failure is None:
-                failure = _capture_attempt(github, failure_id, failure_attempt)
-            return (failure["conclusion"] in FAILED
-                    and parse_timestamp(failure["updated_at"]) < parse_timestamp(run["updated_at"]))
-
+        outcome = _reported_outcome(steps)
         if conclusion == "success":
+            if outcome is not None:
+                result, scope = outcome
+                if result == "success" and scope is not None:
+                    recoveries.setdefault(scope, run)
+                elif result == "failure":
+                    raise ValueError("Capture outcome contradicts run conclusion")
+                else:
+                    # A no-op or archive-only rerun can replace a failed attempt in the run listing.
+                    check_previous_attempt()
+                continue
+            # Runs from before the explicit handoff remain readable during rollout and reruns.
             successful_steps = {step["name"] for step in steps if step["conclusion"] == "success"}
-            if LIVE_STEP not in successful_steps:
-                if ARCHIVE_STEP in successful_steps:
-                    continue
-                raise ValueError("Successful capture mode unavailable")
+            if LIVE_STEP in successful_steps:
+                reconcile_recovery(run, None)
+                break
+            if ARCHIVE_STEP in successful_steps:
+                check_previous_attempt()
+                continue
+            raise ValueError("Successful capture mode unavailable")
 
-            github.reconcile("capture-failed", "Mandi capture failed", incident=None,
-                             recovery=f"A live capture succeeded. [Capture run]({link}).",
-                             can_change=can_change_issue)
-        else:
-            failing = sorted({step["name"] for step in steps if step["conclusion"] in FAILED})
-            detail = ", ".join(failing) or "Unavailable in job metadata. Check the run for setup or timeout errors."
-            if "Report the collection result" in failing:
-                detail += f" ({LIVE_STEP} reported an incomplete capture.)"
-            github.reconcile("capture-failed", "Mandi capture failed", incident=(
-                f"[Capture run]({link}) finished with `{conclusion}`.\n\n"
-                f"- Failing step(s): {detail}\n\n"
-                "Open the run to inspect the failed step, resolve the cause, and dispatch a new capture.\n"
-            ), can_change=can_change_issue)
-        return
+        scope = outcome[1] if outcome is not None and outcome[0] == "failure" else None
+        if scope is not None and scope in recoveries and newer_than_failure(recoveries[scope], (run_id, attempt)):
+            reconcile_recovery(recoveries.pop(scope), scope, known_failure=run)
+            break
+
+        def can_replace(issue: dict) -> bool:
+            incident = issue_failure(issue)
+            if incident is None:
+                return False
+            failure_id, _ = incident
+            return failure_id == (run_id, attempt) or newer_than_failure(run, failure_id)
+
+        failing = sorted({step["name"] for step in steps if step["conclusion"] in FAILED})
+        detail = ", ".join(failing) or "Unavailable in job metadata. Check the run for setup or timeout errors."
+        if "Report the collection result" in failing:
+            detail += f" ({LIVE_STEP} reported an incomplete capture.)"
+        scope_marker = f"\n<!-- capture-scope: {scope} -->\n" if scope else ""
+        github.reconcile("capture-failed", "Mandi capture failed", incident=(
+            f"[Capture run]({link(run)}) finished with `{conclusion}`.\n{scope_marker}\n"
+            f"- Failing step(s): {detail}\n\n"
+            "Open the run to inspect the failed step, resolve the cause, and dispatch a new capture.\n"
+        ), can_change=can_replace)
+        # A rerun can replace the open issue's failed attempt in the run listing.
+        # Check its recovery even when this listed failure cannot replace the issue.
+        break
+    for scope, run in recoveries.items():
+        reconcile_recovery(run, scope)
 
 
 def main() -> int:
