@@ -32,8 +32,10 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read
     outputs:
       current: ${{ steps.check.outputs.current }}
+      bundle_saved: ${{ steps.bundle.outputs.saved }}
     steps:
       - name: Check whether this revision is still on main
         id: check
@@ -47,10 +49,26 @@ jobs:
             echo "Skipping superseded revision $GITHUB_SHA (main is $head)."
             echo 'current=false' >> "$GITHUB_OUTPUT"
           fi
+      - name: Verify the triggering capture saved a bundle
+        id: bundle
+        if: github.event_name == 'workflow_run' && steps.check.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CAPTURE_RUN_ID: ${{ github.event.workflow_run.id }}
+          CAPTURE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          saved=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CAPTURE_RUN_ID/attempts/$CAPTURE_RUN_ATTEMPT/jobs" \
+            --paginate --jq '.jobs[].steps[]? | select(.name == "Confirm capture bundle saved" and .conclusion == "success") | .name')
+          if [[ -n "$saved" ]]; then
+            echo 'saved=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'saved=false' >> "$GITHUB_OUTPUT"
+          fi
 
   build:
     needs: revision
-    if: needs.revision.outputs.current == 'true'
+    if: needs.revision.outputs.current == 'true' &&
+      (github.event_name != 'workflow_run' || needs.revision.outputs.bundle_saved == 'true')
     outputs:
       attempt: ${{ github.run_attempt }}
     runs-on: ubuntu-latest

@@ -277,6 +277,110 @@ class GitHubTests(unittest.TestCase):
         alerts.capture_result(self.github, failed)
         self.assertIn("Unavailable in job metadata", self.writes()[0][2]["body"])
 
+    def test_explicit_noop_does_not_hide_slot_failure(self):
+        scope = "slot 2026-12-02T15:15:00+05:30"
+        failed = self.run_record(12, "failure")
+        noop = self.run_record(13, "success")
+        self.http.side_effect = [
+            response({"workflow_runs": [noop, failed]}), response(self.outcome_jobs("no-op")),
+            response(self.outcome_jobs("failure", scope)), response([self.capture_issue(12)]), response({}),
+        ]
+        alerts.capture_result(self.github, noop)
+        self.assertEqual(len(self.writes()), 1)
+        self.assertIn(scope, self.writes()[0][2]["body"])
+
+    def test_daily_mode_fallback_noop_has_no_incident(self):
+        for number in (16, 22):
+            with self.subTest(run=number):
+                self.http.reset_mock()
+                noop = self.run_record(number, "success")
+                self.http.side_effect = [
+                    response({"workflow_runs": [noop]}), response(self.outcome_jobs("no-op")),
+                ]
+                alerts.capture_result(self.github, noop)
+                self.assertEqual(self.writes(), [])
+
+    def test_noop_rerun_keeps_preceding_failure_visible(self):
+        scope = "slot 2026-12-02T15:15:00+05:30"
+        failed = self.run_record(12, "failure")
+        noop = self.run_record(12, "success", attempt=2, updated="2026-12-02T12:20:00Z")
+        self.http.side_effect = [
+            response({"workflow_runs": [noop]}), response(self.outcome_jobs("no-op")),
+            response(failed), response(self.outcome_jobs("failure", scope)),
+            response([self.capture_issue(12)]), response({}),
+        ]
+        alerts.capture_result(self.github, noop)
+        self.assertEqual(len(self.writes()), 1)
+        self.assertIn("/runs/12/attempts/1", self.writes()[0][2]["body"])
+
+    def test_successful_slot_rerun_closes_incident_despite_older_unrelated_failure(self):
+        scope = "slot 2026-12-02T21:15:00+05:30"
+        earlier_scope = "slot 2026-12-02T15:15:00+05:30"
+        failure = self.run_record(12, "failure")
+        rerun = self.run_record(12, "success", attempt=2, updated="2026-12-02T12:30:00Z")
+        older = self.run_record(11, "failure")
+        active = self.capture_issue(12)
+        active["body"] += f"\n<!-- capture-scope: {scope} -->"
+
+        def reply(request, **kwargs):
+            path = urlsplit(request.full_url).path
+            if path.endswith("/capture.yml/runs"):
+                return response({"workflow_runs": [rerun, older]})
+            if path.endswith("/12/attempts/2/jobs"):
+                return response(self.outcome_jobs("success", scope))
+            if path.endswith("/11/attempts/1/jobs"):
+                return response(self.outcome_jobs("failure", earlier_scope))
+            if path.endswith("/12/attempts/1"):
+                return response(failure)
+            if path.endswith("/issues") and request.method == "GET":
+                return response([active])
+            if path.endswith("/issues/7/comments"):
+                return response([] if request.method == "GET" else {})
+            if path.endswith("/issues/7") and request.method == "PATCH":
+                return response({})
+            self.fail(f"Unexpected request: {request.method} {path}")
+
+        self.http.side_effect = reply
+        alerts.capture_result(self.github, rerun)
+        writes = self.writes()
+        self.assertEqual([method for method, _, _ in writes], ["POST", "PATCH"])
+        self.assertIn("/runs/12/attempts/2", writes[0][2]["body"])
+        self.assertEqual(writes[1][2]["state"], "closed")
+
+    def test_only_matching_verified_live_slot_success_closes_incident(self):
+        scope = "slot 2026-12-02T15:15:00+05:30"
+        success = self.run_record(14, "success")
+        failed = self.run_record(12, "failure")
+        active = self.capture_issue(12)
+        active["body"] += f"\n<!-- capture-scope: {scope} -->"
+        for outcome, recovery_scope, closes in (
+            ("verified-recovery", scope, False),
+            ("success", "daily 2026-12-02", False),
+            ("success", "slot 2026-12-02T21:15:00+05:30", False),
+            ("success", scope, True),
+        ):
+            with self.subTest(outcome=outcome, recovery_scope=recovery_scope):
+                self.http.reset_mock()
+                def reply(request, **kwargs):
+                    path = urlsplit(request.full_url).path
+                    if path.endswith("/capture.yml/runs"):
+                        return response({"workflow_runs": [success, failed]})
+                    if path.endswith("/14/attempts/1/jobs"):
+                        return response(self.outcome_jobs(outcome, recovery_scope))
+                    if path.endswith("/12/attempts/1/jobs"):
+                        return response(self.outcome_jobs("failure", scope))
+                    if path.endswith("/issues") and request.method == "GET":
+                        return response([active])
+                    return response([] if request.method == "GET" else {})
+                self.http.side_effect = reply
+                alerts.capture_result(self.github, success)
+                self.assertEqual(any(payload.get("state") == "closed" for _, _, payload in self.writes()), closes)
+
+    @staticmethod
+    def outcome_jobs(outcome, scope=""):
+        return {"jobs": [{"steps": [{"name": f"Capture outcome {outcome} {scope}".rstrip(),
+                                     "conclusion": "failure" if outcome == "failure" else "success"}]}]}
+
     def capture_issue(self, run_id, attempt=1):
         return issue("capture-failed", f"[Capture run]({self.github.web}/actions/runs/{run_id}/attempts/{attempt})")
 

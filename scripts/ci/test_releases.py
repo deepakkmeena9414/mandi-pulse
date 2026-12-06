@@ -17,7 +17,7 @@ from zipfile import ZipFile
 
 from pipeline.__main__ import run
 from pipeline.archive import Archive, write_json
-from pipeline.codec import ROOT, digest, encode, parse_timestamp, read_json
+from pipeline.codec import ROOT, decode, digest, encode, parse_timestamp, read_json
 from pipeline.collect import Capture, CaptureError, Probe
 from scripts.ci.releases import VERSION, Releases, main, recover, unpack
 
@@ -94,6 +94,126 @@ class ReleaseTests(unittest.TestCase):
             shutil.copytree(site, prior)
         storage.save(archive, site, prior, f"bundle-2026-11-{run_id}-1.zip")
         return manifest
+
+    def test_two_feed_slot_commits_raw_receipt_bundle_and_shadow_through_release_interfaces(self):
+        from pipeline.slot import ControlReleases, Journal, Schedule, finish_slot, prepare_slot
+
+        self.publish_bundle(810, fetched_at="2026-11-29T12:00:00Z", seed=True)
+        runner = self.root / "slot-runner"
+        runner.mkdir()
+        ticket, site, prior, archive = (runner / name for name in ("ticket", "site", "prior", "archive"))
+        started = parse_timestamp("2026-12-11T06:15:05+05:30")
+        marker = "2026-12-11T06:15:00+05:30"
+        schedule = Schedule()
+        self.assertEqual(prepare_slot(ticket, started=started, marker=marker, fallback=False,
+                                      job="811-1", schedule=schedule), ("slot", True))
+        self.assertEqual(Journal(ControlReleases(), runner).state["usage"], {"2026-12-11": 160})
+        Releases().get_bundle(site, "")
+        shutil.copytree(site, prior)
+
+        class FixturePages:
+            def __init__(self, key, target, source, budget, deadline):
+                self.day, self.source, self.budget = target, source, budget
+                self.target = date(2026, 12, 10)
+
+            def charge(self):
+                key = "2026-12-11"
+                self.budget.calls[key] = self.budget.calls.get(key, 0) + 1
+
+            def probe(self):
+                self.charge()
+                has_rows = self.source == "historical" and self.day == self.target
+                return Probe(self.source, self.day, 2 if has_rows else 0, "2026-12-11T00:00:00Z",
+                             None, "fixture", self.day if has_rows else None)
+
+            def collect(self, probe, *, now):
+                self.charge()
+                records = [{"State": "Punjab", "District": "Ludhiana", "Market": "Ludhiana",
+                            "Commodity": "Wheat", "Variety": variety, "Grade": "FAQ",
+                            "Arrival_Date": "10/12/2026", "Min_Price": 1900, "Modal_Price": 2000,
+                            "Max_Price": 2100}
+                           for variety in ("Other", "Dara")]
+                return Capture(self.day, now(), parse_timestamp(probe.updated_date), records, 2, probe=probe)
+
+        with patch("pipeline.slot.SlotPages", FixturePages), patch("pipeline.slot.load_key", return_value="fixture"):
+            self.assertEqual(finish_slot(ticket, archive, site, prior, transport_failure=None, now=lambda: started), 0)
+
+        monthly = self.assets["data-archive-2026-12"]
+        raw, receipt = [asset for name, (asset, _) in monthly.items() if name.startswith("2026-12-10-")]
+        self.assertTrue(raw["name"].endswith(".json.gz"))
+        self.assertIn("-capture-", receipt["name"])
+        self.assertLess(raw["id"], receipt["id"])
+        self.assertLess(receipt["id"], monthly["bundle-2026-12-811-1.zip"][0]["id"])
+        restored = self.root / "restored-slot"
+        Releases().get_bundle(restored, "")
+        self.assertEqual(read_json(restored / VERSION / "latest.json")["arrivalDate"], "2026-12-10")
+        self.assertEqual(read_json(restored / VERSION / "health.json")["slotHealth"]["slot"], marker)
+        journal = Journal(ControlReleases(), runner)
+        self.assertEqual(journal.state["usage"], {"2026-12-11": 7})
+        self.assertEqual(journal.state["reservations"], {})
+        self.assertEqual(decode(journal.checkpoint()[1])["schemaVersion"], 2)
+        control = self.assets["capture-control-2026-12"]
+        merged = decode(gzip.decompress(control[journal.state["mergedDay"][1]][1]))
+        self.assertEqual((merged["quoteDate"], merged["dayStatus"]), ("2026-12-10", "final"))
+        self.assertEqual(prepare_slot(ticket, started=started + timedelta(hours=1), marker="", fallback=True,
+                                      job="812-1", schedule=schedule), ("skip", False))
+
+    def test_slot_recovery_rejects_corrupt_raw_then_rebuilds_from_release(self):
+        from pipeline.coverage import Coverage
+        from pipeline.publish import record_failure
+        from pipeline.slot import ReleaseArchive, recover_slot
+
+        served = self.publish_bundle(820, fetched_at="2026-11-29T12:00:00Z", seed=True)
+        runner = self.root / "archive-recovery"
+        site, prior, archive = (runner / name for name in ("site", "prior", "archive"))
+        storage = Releases()
+        storage.get_bundle(site, "")
+        shutil.copytree(site, prior)
+        day, target = date(2026, 12, 11), date(2026, 12, 10)
+        now = parse_timestamp("2026-12-11T15:15:00+05:30")
+        fetched = parse_timestamp("2026-12-11T06:15:05+05:30")
+        updated = "2026-12-11T00:00:00Z"
+        failure = CaptureError("aws_role_assumption_failed")
+        record_failure(site, Coverage(ROOT), now, day, failure)
+        failure_health = read_json(site / VERSION / "health.json")
+        records = [{"State": "Punjab", "District": "Ludhiana", "Market": "Ludhiana", "Commodity": "Wheat",
+                    "Commodity_Code": "1", "Variety": variety, "Grade": "FAQ", "Arrival_Date": "10/12/2026",
+                    "Min_Price": 1900, "Modal_Price": 2000, "Max_Price": 2100} for variety in ("Other", "Dara")]
+        probe = Probe("historical", target, len(records), updated, None, "fixture", target)
+        receipt = ReleaseArchive(archive, storage).store_source(
+            Capture(target, fetched, parse_timestamp(updated), records, 2, probe=probe)
+        )
+        # A fresh runner has only the Release assets after the original runner lost its workspace.
+        shutil.rmtree(archive)
+        monthly = self.assets["data-archive-2026-12"]
+        name = f"{target}-{receipt.raw_path.name}"
+        metadata, body = monthly[name]
+        corrupt = gzip.compress(encode([{}]), mtime=0)
+        monthly[name] = ({**metadata, "size": len(corrupt), "digest": "sha256:" + sha256(corrupt).hexdigest()},
+                         corrupt)
+        saved = []
+
+        def mark_saved():
+            saved.append(True)
+
+        with (patch("pipeline.slot.load_key", side_effect=AssertionError("Recovery must not load the key")),
+              patch("pipeline.slot.SlotPages", side_effect=AssertionError("Recovery must not probe"))):
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                recover_slot(target, archive, site, prior, job="821-1", bundle_saved=mark_saved, now=now)
+            self.assertEqual(read_json(site / VERSION / "latest.json"), served)
+            self.assertEqual(saved, [])
+            monthly[name] = (metadata, body)
+            self.assertTrue(recover_slot(target, archive, site, prior, job="822-1", bundle_saved=mark_saved, now=now))
+        self.assertEqual(saved, [True])
+        rebuilt = runner / "restored"
+        Releases().get_bundle(rebuilt, "bundle-2026-12-822-1.zip")
+        manifest = read_json(rebuilt / VERSION / "latest.json")
+        quotes = read_json(rebuilt / manifest["basePath"] / "quotes/pb/wheat.json")["quotes"]
+        self.assertEqual((manifest["arrivalDate"], parse_timestamp(manifest["fetchedAt"])), (str(target), fetched))
+        self.assertEqual([quote["variety"] for quote in quotes], ["Dara", "Other"])
+        health = read_json(rebuilt / VERSION / "health.json")
+        for field in ("targetDate", "status", "reason", "attemptedAt", "nextAttemptAt"):
+            self.assertEqual(health[field], failure_health[field])
 
     def test_recovers_complete_receipt_after_only_bundle_upload_fails(self):
         served = self.publish_bundle(200, fetched_at="2026-11-29T12:00:00Z", seed=True)
@@ -542,7 +662,8 @@ class DeployWorkflowTests(unittest.TestCase):
         checkout = definition.split("uses: actions/checkout@", 1)[1].split("      - ", 1)[0]
         self.assertRegex(checkout, r"(?m)^\s+ref: \$\{\{ github\.sha \}\}$")
         self.assertIn("if: needs.revision.outputs.current == 'true'", definition)
-        check = dedent(definition.split("        run: |\n", 1)[1].split("\n\n  build:", 1)[0])
+        step = definition.split("        id: check\n", 1)[1].split("\n      - ", 1)[0]
+        check = dedent(step.split("        run: |\n", 1)[1])
         revision_a, revision_b = "a" * 40, "b" * 40
         for head, expected in ((revision_a, "true"), (revision_b, "false")):
             with self.subTest(head=head), TemporaryDirectory(dir=TEST_TMP) as directory:
