@@ -5,6 +5,7 @@ import { defineConfig } from 'vitest/config'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
+import { contentSecurityPolicy } from './build/csp'
 
 function offlineShell(): Plugin {
   return {
@@ -14,8 +15,11 @@ function offlineShell(): Plugin {
       order: 'post',
       handler(_options, bundle) {
         const assets = Object.keys(bundle).filter((path) => path === 'index.html' || path.startsWith('assets/')).sort()
-        const icons = ['favicon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']
-        const shell = [...assets, 'manifest.webmanifest', ...icons]
+        const publicAssets = [
+          'favicon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
+          'font-licenses/anek-devanagari.txt', 'font-licenses/noto-sans-devanagari.txt',
+        ]
+        const shell = [...assets, 'manifest.webmanifest', ...publicAssets]
         const worker = readFileSync(new URL('./src/service-worker.js', import.meta.url), 'utf8')
         const manifest = readFileSync(new URL('./public/manifest.webmanifest', import.meta.url))
         const hash = createHash('sha256').update(worker).update(manifest)
@@ -23,7 +27,7 @@ function offlineShell(): Plugin {
           const file = bundle[path]!
           hash.update(file.type === 'asset' ? file.source : file.code)
         }
-        for (const path of icons) {
+        for (const path of publicAssets) {
           hash.update(readFileSync(fileURLToPath(new URL(`./public/${path}`, import.meta.url))))
         }
         this.emitFile({
@@ -37,8 +41,14 @@ function offlineShell(): Plugin {
   }
 }
 
+const commit = process.env.GITHUB_SHA ?? ''
+
 export default defineConfig({
   base: '/mandi-pulse/',
-  plugins: [react(), tailwind(), offlineShell()],
+  // Hash the final HTML before the offline shell hashes and precaches it.
+  plugins: [react(), tailwind(), contentSecurityPolicy(), offlineShell()],
+  define: {
+    __APP_BUILD__: JSON.stringify(/^[a-f0-9]{40}$/i.test(commit) ? commit.slice(0, 7) : 'dev'),
+  },
   test: { setupFiles: ['./src/test-setup.ts'] },
 })

@@ -1,0 +1,16 @@
+[
+  {"Arrival_Date":"04/12/2026","Commodity":"Bottle gourd","Commodity_Code":82,"District":"Kheda","Grade":"FAQ","Market":"Nadiad APMC","Max_Price":1500,"Min_Price":1000,"Modal_Price":1200,"State":"Gujarat","Variety":"Other"},
+  {"Arrival_Date":"04/12/2026","Commodity":"Lak(Teora)","Commodity_Code":96,"District":"Satna","Grade":"FAQ","Market":"Satna APMC","Max_Price":3365,"Min_Price":3095,"Modal_Price":3365,"State":"Madhya Pradesh","Variety":"Tiwada"},
+  {"Arrival_Date":"04/12/2026","Commodity":"Tomato","Commodity_Code":78,"District":"Kheda","Grade":"FAQ","Market":"Nadiad APMC","Max_Price":1500,"Min_Price":1300,"Modal_Price":1400,"State":"Gujarat","Variety":"Tomato"},
+  {"Arrival_Date":"04/12/2026","Commodity":"Lentil(Masur)(Whole)","Commodity_Code":63,"District":"Sagar","Grade":"FAQ","Market":"Sagar APMC","Max_Price":5805,"Min_Price":4205,"Modal_Price":5475,"State":"Madhya Pradesh","Variety":"Masur Dal"},
+  {"Arrival_Date":"04/12/2026","Commodity":"Cucumbar(Kheera)","Commodity_Code":159,"District":"Thirssur","Grade":"FAQ","Market":"Chalakudy Market","Max_Price":3500,"Min_Price":3000,"Modal_Price":3500,"State":"Keralam","Variety":"Cucumbar"},
+  {"Arrival_Date":"04/12/2026","Commodity":"Cucumbar(Kheera)","Commodity_Code":159,"District":"Kottayam","Grade":"FAQ","Market":"Kottayam Market","Max_Price":2600,"Min_Price":2200,"Modal_Price":2400,"State":"Keralam","Variety":"Cucumbar"},
+  {"Arrival_Date":"04/12/2026","Commodity":"Wheat","Commodity_Code":1,"District":"Guna","Grade":"FAQ","Market":"Raghogarh APMC","Max_Price":2830,"Min_Price":2705,"Modal_Price":2810,"State":"Madhya Pradesh","Variety":"Wheat"},
+  {"Arrival_Date":"04/12/2026","Commodity":"Wheat","Commodity_Code":1,"District":"Aligarh","Grade":"FAQ","Market":"Aligarh APMC","Max_Price":2782.2,"Min_Price":2630,"Modal_Price":2668.77,"State":"Uttar Pradesh","Variety":"Dara"},
+  {"Arrival_Date":"04/12/2026","Commodity":"Wheat","Commodity_Code":1,"District":"Lucknow","Grade":"FAQ","Market":"Banthara APMC","Max_Price":3150,"Min_Price":2580,"Modal_Price":2924.1,"State":"Uttar Pradesh","Variety":"Dara"},
+  {"Arrival_Date":"04/12/2026","Commodity":"Wheat","Commodity_Code":1,"District":"Hardoi","Grade":"FAQ","Market":"Madhoganj APMC","Max_Price":2600,"Min_Price":2590,"Modal_Price":2594.42,"State":"Uttar Pradesh","Variety":"Dara"},
+  {"Arrival_Date":"04/12/2026","Commodity":"Wheat","Commodity_Code":1,"District":"Hardoi","Grade":"FAQ","Market":"Hardoi APMC","Max_Price":2975,"Min_Price":2450,"Modal_Price":2615.98,"State":"Uttar Pradesh","Variety":"Dara"},
+  {"Arrival_Date":"04/12/2026","Commodity":"Wheat","Commodity_Code":1,"District":"Amethi","Grade":"FAQ","Market":"Jafarganj APMC","Max_Price":2585,"Min_Price":2400,"Modal_Price":2485.99,"State":"Uttar Pradesh","Variety":"Dara"},
+  {"Arrival_Date":"04/12/2026","Commodity":"Wheat","Commodity_Code":1,"District":"Guna","Grade":"FAQ","Market":"Raghogarh APMC","Max_Price":2830,"Min_Price":2650,"Modal_Price":2830,"State":"Madhya Pradesh","Variety":"Wheat"},
+  {"Arrival_Date":"04/12/2026","Commodity":"Wheat","Commodity_Code":1,"District":"Guna","Grade":"FAQ","Market":"Raghogarh APMC","Max_Price":2830,"Min_Price":2650,"Modal_Price":2830,"State":"Madhya Pradesh","Variety":"Wheat"}
+]

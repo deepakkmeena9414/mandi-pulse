@@ -530,10 +530,12 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
         {ranking}
       </>}
       <footer className="data-note">
-        <button className="source-info meta" onClick={() => setShowInfo(true)} aria-haspopup="dialog">
-          <span>{t.sourceShort}<Sep /><time dateTime={heroCapture}>{captureTime}</time></span>
-          <span><Info size={15} aria-hidden="true" />{t.howCalculated}</span>
-        </button>
+        <div className="source-info meta">
+          <a href="#/about">{t.sourceShort}<Sep /><time dateTime={heroCapture}>{captureTime}</time></a>
+          <button onClick={() => setShowInfo(true)} aria-haspopup="dialog">
+            <Info size={15} aria-hidden="true" />{t.howCalculated}
+          </button>
+        </div>
       </footer>
       {showInfo && <DetailSheet title={t.howCalculated} onClose={() => setShowInfo(false)} t={t}>
         <div className="calculation-info stack compact">

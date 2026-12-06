@@ -72,7 +72,7 @@ Resources:
       Architectures:
         - arm64
       MemorySize: 128
-      Timeout: 24
+      Timeout: 60
       ReservedConcurrentExecutions:
         Fn::If:
           - ReserveCaptureProxyConcurrency
