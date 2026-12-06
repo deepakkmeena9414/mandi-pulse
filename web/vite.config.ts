@@ -53,6 +53,7 @@ const commit = process.env.GITHUB_SHA ?? ''
 
 export default defineConfig({
   base: '/mandi-pulse/',
+  build: { target: ['chrome107', 'edge107', 'firefox104', 'safari16'] },
   // Hash the final HTML before the offline shell hashes and precaches it.
   plugins: [react(), tailwind(), contentSecurityPolicy(), offlineShell()],
   define: {

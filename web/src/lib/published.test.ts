@@ -34,7 +34,7 @@ let offline: boolean
 const fetchFile = vi.fn(async (url: string) => {
   if (offline) throw new TypeError('Network unavailable')
   const path = new URL(url).pathname.replace(/^\/mandi-pulse\//, '')
-  return files.has(path) ? Response.json(files.get(path)) : new Response(null, { status: 404 })
+  return files.has(path) ? new Response(JSON.stringify(files.get(path))) : new Response(null, { status: 404 })
 })
 
 beforeEach(() => {
@@ -65,11 +65,18 @@ afterEach(() => {
 })
 
 describe('published v1 bundle', () => {
-  it('reopens a saved pilot selection from the v1 cache with the v2 switch off', async () => {
+  it.each([false, true])('reopens a saved pilot selection without static Response.json (legacy entry=%s)', async (legacy) => {
+    const LegacyResponse = Response
+    vi.stubGlobal('Response', class extends Response {})
+    Object.defineProperty(Response, 'json', { value: undefined })
     localStorage.setItem(settingsKey, JSON.stringify({ ...selection, trip: { loadQuintals: 17 } }))
     try {
       const settings = loadSettings()
       const before = await loadBundle(settings)
+      expect(before.cacheUnavailable).toBe(false)
+      const [key, entry] = [...stored].find(([key]) => key.endsWith('/__saved/selection/hoshiarpur/radish'))!
+      expect(entry.headers.get('content-type')).toBe('application/json')
+      if (legacy) stored.set(key, LegacyResponse.json(await entry.clone().json()))
       offline = true
       expect(publishedReader()).toBe(publishedReader('v1'))
       await expect(publishedReader().loadBundle(settings)).resolves.toMatchObject({ saved: true, release: before.release })

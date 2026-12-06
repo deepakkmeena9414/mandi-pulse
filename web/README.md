@@ -1,5 +1,7 @@
 # Mandi Pulse web shell
 
+The browser floor for JavaScript and offline operation is Chrome 107, Edge 107, Firefox 104 and Safari 16.0 (including iOS 16.0). The Vite build targets these versions. Vite ships `src/service-worker.js` without transpiling it, so write its syntax and API calls for the floor directly.
+
 On a first install, the service worker takes control of the open app after the shell is cached. Lazy screens can then open offline during the same session.
 
 The worker revalidates each shell request and verifies its SHA-256 against the build, including the final Content Security Policy in `index.html`. A failed install discards the candidate shell cache.

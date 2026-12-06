@@ -1,5 +1,6 @@
 import type { HistoryDay, Lot, V2Catalogue, V2District, V2HistoryPart, V2Manifest, V2Observation, V2Quotes, V2State } from './contracts'
 import { trailingDates } from './calendar'
+import { jsonResponse } from './json-response'
 import { localDataIsCurrent } from './local-data'
 import { sameLot, v2DistrictMarkets } from './market-data'
 import { validatedV2CacheName as v2CacheName } from './published'
@@ -99,7 +100,7 @@ async function save(key: string, document: unknown, checkedAt?: number) {
       if (!localDataIsCurrent()) return false
       if (checkedAt !== undefined && Number(current?.headers.get('x-mandi-checked-at')) > checkedAt) return true
       const headers = checkedAt === undefined ? undefined : { 'x-mandi-checked-at': String(checkedAt) }
-      await cache.put(path, Response.json(document, { headers }))
+      await cache.put(path, jsonResponse(document, headers))
       return true
     }
     // Browser locks serialize selection writes across tabs. The response replacement

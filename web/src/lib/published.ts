@@ -1,6 +1,7 @@
 import { trailingDates } from './calendar'
 import type { Catalogue, HealthReport, Manifest, ReleaseBundle } from './contracts'
 import { legacyDefaultSelection } from './example-costs'
+import { jsonResponse } from './json-response'
 import { localDataIsCurrent } from './local-data'
 import * as validate from './validate'
 
@@ -59,7 +60,7 @@ async function save(key: string, value: unknown) {
   try {
     const cache = await caches.open(validatedCacheName)
     if (!localDataIsCurrent()) return false
-    await cache.put(appUrl(`__saved/${key}`), Response.json(value))
+    await cache.put(appUrl(`__saved/${key}`), jsonResponse(value))
     return true
   } catch {
     return false

@@ -10,6 +10,9 @@ const a = 'a'.repeat(16)
 const b = 'b'.repeat(16)
 const c = 'c'.repeat(16)
 const shellName = (version: string) => 'mandi-pulse-shell-' + version
+const installKey = scope + '__shell/install'
+class FloorResponse extends Response {}
+Object.defineProperty(FloorResponse, 'json', { value: undefined })
 const shellFiles = (version: string) => ({
   'index.html': `<meta http-equiv="Content-Security-Policy" content="script-src 'self'"><script src="assets/${version}.js"></script>`,
   'manifest.webmanifest': '{}',
@@ -51,7 +54,7 @@ function harness() {
         registration, skipWaiting, clients: { claim }, crypto: webcrypto,
         addEventListener: (type: string, listener: (event: Event) => void) => events.set(type, listener),
       },
-      URL, Request, Response,
+      URL, Request, Response: FloorResponse,
       fetch: network,
       caches: {
         keys: async () => [...store.keys()],
@@ -112,8 +115,14 @@ it('claims a first tab after a worker restart without prompting or reloading', a
     container.dispatchEvent(new Event('controllerchange'))
   })
   await sw.worker(a).install()
+  const installed = sw.store.get(shellName(a))?.get(installKey)
+  expect(installed?.headers.get('content-type')).toBe('application/json')
+  expect(await installed?.clone().json()).toEqual({ firstInstall: true, older: [] })
   const restarted = sw.worker(a, true)
   await restarted.activate()
+  const activated = sw.store.get(shellName(a))?.get(installKey)
+  expect(activated?.headers.get('content-type')).toBe('application/json')
+  expect(await activated?.clone().json()).toEqual({ firstInstall: true, older: [], activation: 1 })
   expect(container.controller).toBeTruthy()
   expect(updates.snapshot().status).toBe('idle')
   expect(reload).not.toHaveBeenCalled()
@@ -183,6 +192,7 @@ it.each([false, true])('retains the active cache and discards a superseded waiti
   } else {
     await sw.worker(a).install()
     await sw.worker(a, true).activate()
+    sw.store.get(shellName(a))!.set(installKey, Response.json({ firstInstall: true, older: [], activation: 1 }))
   }
   await sw.worker(b, true).install()
   await sw.worker(c, true).install()

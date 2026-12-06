@@ -2,6 +2,8 @@
 
 This directory contains the BUILD track B foundation and track D data, history and offline app. Follow the UX, JSON and accessibility contracts in [the plan](../docs/02-plan.md) and [design system](../docs/design-system.md).
 
+Follow the [browser floor](README.md) when editing frontend code. Keep Vite's explicit build target aligned with it. Vite ships `src/service-worker.js` without transpiling it, so write its syntax and API calls for the floor directly.
+
 From this directory, use Node.js 20.19+ on the 20.x line or 22.12+ and run `npm ci` to install locked dependencies.
 
 | Command | Effect |

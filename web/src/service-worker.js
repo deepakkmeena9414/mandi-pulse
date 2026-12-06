@@ -11,6 +11,12 @@ const shellUrls = new Set(shell.map((path) => new URL(path, scope).href))
 const indexUrl = new URL('index.html', scope).href
 const assetsUrl = new URL('assets/', scope).href
 
+function jsonResponse(value) {
+  const body = JSON.stringify(value)
+  if (body === undefined) throw new TypeError('Value is not JSON serializable')
+  return new Response(body, { headers: { 'Content-Type': 'application/json' } })
+}
+
 async function verifiedResponse(url, expected) {
   const request = new Request(url, { cache: 'no-cache', mode: 'same-origin', redirect: 'error' })
   const response = await fetch(request)
@@ -35,7 +41,7 @@ async function installShell(firstInstall) {
     }))
     const failure = results.find(({ status }) => status === 'rejected')
     if (failure) throw failure.reason
-    await cache.put(installKey, Response.json({ firstInstall, older }))
+    await cache.put(installKey, jsonResponse({ firstInstall, older }))
   } catch (error) {
     await caches.delete(cacheName)
     throw error
@@ -66,7 +72,7 @@ async function retainShells(installed) {
   }
   const current = await caches.open(cacheName)
   // An installed candidate has no activation number until it actually takes over.
-  await current.put(installKey, Response.json({ ...installed, activation: latestActivation + 1 }))
+  await current.put(installKey, jsonResponse({ ...installed, activation: latestActivation + 1 }))
   const keep = installed.firstInstall ? undefined : predecessor ?? pilot
   await Promise.allSettled(older.filter((name) => name !== keep).map((name) => caches.delete(name)))
 }

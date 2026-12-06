@@ -136,13 +136,25 @@ it('enforces the per-family raw and gzip fixture gates', () => {
   }
 })
 
-it('revalidates a warm pointer without fetching unchanged immutable files', async () => {
+it.each([false, true])('revalidates a warm pointer and reopens offline without static Response.json or Web Locks (legacy entry=%s)', async (legacy) => {
+  const LegacyResponse = Response
+  vi.stubGlobal('Response', class extends Response {})
+  Object.defineProperty(Response, 'json', { value: undefined })
+  vi.stubGlobal('navigator', Object.create(navigator, { locks: { value: undefined } }))
   const reader = await publishedReader('v2')
-  const comparison = (await reader.loadSelection(selection)).comparison
+  const { comparison, cacheUnavailable } = await reader.loadSelection(selection)
+  expect(cacheUnavailable).toBe(false)
+  const [key, entry] = [...copies][0]!
+  expect(entry.headers.get('content-type')).toBe('application/json')
+  expect(entry.headers.get('x-mandi-checked-at')).toBe(String(comparison.entry.checkedAt))
   fetchFile.mockClear()
   const warm = await reader.loadSelection(selection)
   expect(warm.comparison.observations).toEqual(comparison.observations)
   expect(requests()).toEqual([latest, health])
+  if (legacy) {
+    const current = copies.get(key)!
+    copies.set(key, LegacyResponse.json(await current.clone().json(), { headers: current.headers }))
+  }
   offline = true
   await expect(reader.loadSelection(selection)).resolves.toMatchObject({ saved: true, comparison: {
     entry: { pointer: { releaseId: release } }, observations: comparison.observations,
