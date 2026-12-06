@@ -39,6 +39,60 @@ Check Actions for job status and the app's Health page for stale quotes or an ov
 
 Both capture slots stay at 07:15 and 17:15 IST. The exact-date source total measures what the API has published when it answers. The 2 December job completed at 09:09 IST with 238 rows after an 08:30 source update, compared with 5,746 rows on 1 December. The evening slot can pick up additional reports. A thin complete capture on a new date advances the pointer and retains eligible earlier prices. On the same date, a later complete capture with both fewer raw rows and fewer screened pilot quotes leaves the fuller capture active. The stable health report records the newer attempt as complete with `same_day_thinner_capture`.
 
+## Shadow daily merge and replay
+
+Use `pipeline.observations` for the MP-42 comparison writer, MP-43 history writer and MP-47 slot runner. The pilot entry point still calls `select_daily_capture`. The shadow API returns in-memory results and a private Release checkpoint.
+
+| Priority | Decision for the exact source market, commodity, variety, grade and IST arrival date |
+|---|---|
+| Screen one receipt | Identify copies by the entire original row. Coalesce numerically equal valid triples. Differing triples quarantine every row on the key, including ABB, AAB and ABA. Missing or invalid prices, negative values, impossible bounds and modal below 100 block the key. Incomplete identities retain their available fields and rejection reasons. |
+| Latest admitted post-refresh historical receipt | An accepted triple wins. A rejection blocks daily alternatives. A key missing in this replacement falls through to daily. An older historical-only key is withdrawn. The receipt must have an upstream update and capture on or after the next IST midnight, and the arrival day must precede the execution day. |
+| Admitted daily receipts | The newest receipt containing the key decides, including a block. Earlier snapshots fill keys absent from later snapshots. Accepted daily-only observations retain their source and capture time on a final day. |
+| Seed | Supplies labelled examples only while the day has no live receipt. A live receipt removes all seed keys from selection. |
+| Reviewed aliases on the arrival date | Resolve each selected spelling with its own feed. A block on any spelling blocks the canonical market and exact lot. Equal triples coalesce with every applicable reference. Differing triples block with `conflicting_market_alias`. Unresolved markets keep their exact source tuple. |
+
+Source version order is descending upstream update, fetch instant and receipt SHA-256. Legacy receipts with no update use their fetch instant for the first field. Equal accepted aliases use this same priority for primary attribution, with the exact key breaking a same-receipt tie. All cited prices are screened source values. Publication uses the scoped unit decision, current-claim and field-verification gates.
+
+### Consumer API
+
+```python
+from pipeline.observations import merge_day, replay_window
+
+# MP-47 inspects a day or supplies the receipt IDs that passed promotion checks.
+day = merge_day(archive, arrival_day, registry, execution_day=ist_today, receipt_ids=admitted_ids)
+record = day.record()
+
+# inventory maps IST dates to the admitted receipt SHA-256s from the Release journal.
+window = replay_window(archive, newest_promoted_day, registry, execution_day=ist_today,
+                       inventory=inventory, checkpoint=verified_asset)
+actuals = window.history(eligible)   # MP-43, canonical exact lot -> {arrival date: Decision}
+quotes = window.current(eligible)    # MP-42, canonical exact lot -> CurrentQuote
+checkpoint_bytes = window.checkpoint()
+```
+
+`receipt_ids=None` inspects every complete receipt for the day. For visibility, MP-47 supplies the admitted hashes, so it can hold a suspect complete capture in the archive. Pass every window date in the replay inventory, including explicit empty collections for known gaps. Include older contributing dates for last-quote context. The caller obtains this inventory independently of the restored local files. Pin the newest promoted arrival date when correcting an earlier point. A missing required receipt, failed archive verification, unaccounted window date or unobserved endpoint prevents a candidate window from being returned.
+
+The window contains the newest promoted IST arrival date and its 29 predecessors. A missing or blocked series point reads as `actuals.get(lot, {}).get(day)` returning `None`. `eligible` is an optional publisher predicate on the decision. Its references expose the exact feed, original labels and supplied commodity codes for unit review. `CurrentQuote.through_date`, `.observation.quote_date`, `.observation.fetched_at`, `.observation.source` and `.carried` describe the latest eligible observation through age seven inclusive. Carry is a view over actual observations. A day with a blocked current lot can still show a separately dated earlier estimate.
+
+### Merged-day and checkpoint schemas
+
+| Record | Fields and interpretation |
+|---|---|
+| Merged day | `algorithmRevision`, `configRevision`, `quoteDate`, `dayStatus`, `finalizedAt`, `historicalReceipt`, `receipts`, `withdrawn`, `reports`, `counts`, `lots`. Status is `so_far` or `final` for an observed day. A gap has null status. Final refers to the capture time and hash of the winning complete historical refresh, including a correction. |
+| Lot decision | `lot` contains a market identity and exact commodity, variety and grade. The market is a one-element array for a reviewed ID or a three-element exact source tuple. `winner`, `applicable` and `superseded` cite pairs of receipt SHA-256 and six-field source lot. The receipt supplies the arrival date. `source`, `quoteDate`, `fetchedAt`, `disposition`, `prices` (min, modal, max or null), `reasons` and `dailyOnly` describe the decision. `withdrawn` cites superseded keys without a remaining source. |
+| Receipt evidence and reports | The day record indexes original metadata, role, screening counts and incomplete identities by receipt hash. In Python, `day.receipts[ref.receipt].screen.lots[ref.key]` returns the individual disposition and its commodity codes. Reports retain feed, exact place, source crop and dated market identity from applicable receipts, including reports with an invalid price or missing grade. `window.pilot_serving_crops(coverage)` applies pilot pins and exclusions across the 30 dates. |
+| Private Release checkpoint | Canonical JSON bytes with `schemaVersion`, `algorithmRevision`, `configRevision` (registry hash), `throughDate`, `days`, `olderInventory` and `olderLastQuotes`. Each date records the historical replacement hash and a receipt-hash map containing metadata (including raw SHA-256), counts, keyed dispositions, incomplete keys and additional reports. A disposition row contains key, triple or null, reasons, physical rows, exact copies, equivalent rows, invalid-price rows and original commodity codes. Reports derivable from keys are stored once. Older context contains just the admitted receipt hashes per date and the last accepted date per market and crop. |
+
+Pass `checkpoint=None` for raw replay or `(pinned_sha256, canonical_bytes)` for a Release restore. Pin the SHA-256 of the uncompressed checkpoint bytes in the Release inventory. The reader checks the hash, schema, registry revision and algorithm revision before reuse. It reselects the historical replacement from receipt versions on every replay. A changed date can combine cached dispositions with newly restored receipts. A changed older inventory invalidates its older last-quote summary. Keep the checkpoint outside Pages.
+
+### Reconcile counts
+
+`counts.bySource` has entries for historical, daily and seed. The day totals distinguish the union of exact source keys from the number of canonical lots after alias resolution.
+
+- Physical rows partition as `rawRows = acceptedRows + equivalentRows + exactCopies + quarantinedRows`. An accepted row here represents one receipt-local valid key. `invalidPriceRows` includes copies and counts each price-invalid row once even when several reasons apply.
+- Receipt-key occurrences partition as `keyEntries = acceptedKeys + blockedKeys + supersededEntries + inactiveEntries`. The first two count selected source spellings after alias blocking. `blockedRows` includes exact copies on those selected keys. `blockedConflictKeys` and `blockedConflictRows` identify the conflict subset.
+- Distinct keys partition as `distinctKeys = acceptedKeys + blockedKeys + supersededOnlyKeys + inactiveOnlyKeys`. `supersededKeys` also counts keys with an earlier superseded version and a selected later version. `dailyOnlyKeys` counts accepted daily-only keys on a final day. `canonicalLots = acceptedLots + blockedLots` counts coalesced identities once.
+
 ## Coverage and an output tree
 
 The v1 runner uses the pilot coverage configuration. For the MP-38 registry, call `load_coverage(root, use_registry=True)` from `pipeline.coverage`. The opt-in loader exposes feed- and date-specific identity, scoped unit decisions and pending review records. [Registry files and API](../config/registry/README.md)

@@ -84,6 +84,12 @@ Vite copies the staged `web/public/data/` tree into `web/dist/data/`. The app re
 
 Before the first stored bundle, both workflows can build from `data/snapshots/2026-11-29.json` offline. The manifest and health's `lastComplete` report `captureKind: seed` with the original date and fetch time. The first capture run can retain that seed as history. A normal live capture is used once a live revision becomes active.
 
+### Shadow history recovery (MP-36)
+
+Restore the monthly raw assets covering both ends of the 30-date window. Use the admitted receipt inventory and pinned registry revision with `replay_window`. Supply older contributing dates when rebuilding older last-quote context. A verified Release-only checkpoint can supply receipt dispositions for already restored history. An inventory gap, missing required input or corrupt raw hash stops reconstruction. Keep serving the last good bundle and health while restoring inputs. A public v1 observation shard supplies one fetch time per day and lacks the receipt dispositions needed for this replay.
+
+For shadow rollback, keep v1 selected, discard the derived checkpoint, and replay the admitted raw receipts with the corrected algorithm and intended registry. Compare changed dates, blocked lots, counts and receipt references before passing the rebuilt window to a shadow consumer. The current capture and deploy commands continue to serve v1. [Shadow API and schemas](../pipeline/README.md#shadow-daily-merge-and-replay)
+
 ## Public trust checks after deploy
 
 - Open `/mandi-pulse/#/about` in a fresh browser profile before choosing a crop or district. Switch to Hindi and dark mode. Compare the data date, capture time and release ID with `data/v1/latest.json`. Check that the app build matches the first seven characters of the deployed commit.
