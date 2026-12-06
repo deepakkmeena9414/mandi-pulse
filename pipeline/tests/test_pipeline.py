@@ -43,6 +43,7 @@ def fixture(name):
     return FIXTURES / f"{name}.json"
 
 
+@patch.dict(os.environ, clear=True)
 class CollectionTests(unittest.TestCase):
     def page(self, offset=0, total=1, updated="2026-11-29T11:00:42Z", rows=None, **fields):
         if rows is None:

@@ -15,7 +15,7 @@ The token column follows the ledger order **input / cached input / output / reas
 | Review · 2 Dec, 17:03 IST | Codex CLI fix pass for PR #15 | gpt-6.2-sol | high | Older PWA shells and bundle-only restores can affect the dates and prices used in farmer comparisons. | [Review findings](evidence/sessions/20261202-165905-review-carry-forward.md) · [Fix and verification](evidence/sessions/20261202-170334-fix-review-carry-forward.md) | see ledger |
 | Document | | | | | | |
 | Ship | | | | | | |
-| Automate | | | | | | |
+| Automate · 6 Dec 2026 | Codex implementation and offline verification of the Mumbai capture proxy | GPT-6 family | unavailable | Restore unattended capture after the Mac runner session expired. Verify the capture transport, IAM scope and preservation of the existing release behavior. | 77 pipeline, 28 operations and release, and 188 web tests passed. The workflow YAML and rendered Mumbai CloudFormation template passed lint. Deployment and live captures await operator verification. [ADR 0009](docs/adr/0009-aws-capture-proxy.md) · [Offline proxy tests](pipeline/tests/test_capture_proxy.py) · [Deployment runbook](infra/aws/README.md) | unavailable |
 
 For each new run, record date, actual surface/model/effort, choice rationale and the ledger reference. Link a tangible outcome such as a PR and resolved finding, offline test report, release URL or redacted scheduled job. Review session exports for secrets and farmer identifiers before public release. Record subagent execution only when a named role actually runs.
 

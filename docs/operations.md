@@ -2,7 +2,7 @@
 
 ## Owner setup
 
-1. Merge the workflows into the default branch, `main`, and enable repository Actions.
+1. Enable repository Actions. Deploy the Mumbai proxy and set the Actions repository variables `AWS_CAPTURE_ROLE_ARN` and `CAPTURE_PROXY_URL` before merging the capture workflow into `main`. [AWS deployment](../infra/aws/README.md#deploy)
 2. In **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**. Keep the `github-pages` deployment environment restricted to `main` if branch restrictions are configured.
 3. Set the repository Actions secret from an authenticated GitHub CLI checkout. Enter the key at the prompt.
 
@@ -11,19 +11,19 @@
    ```
 
 4. Keep release immutability enforcement disabled for this repository. The publisher appends new assets to each month's releases and leaves uploaded records and receipts in place.
-5. Run **Deploy Pages** on `main` if the merge deployment ran before Pages was enabled. Open the Pages URL and `data/v1/latest.json` and `data/v1/health.json` under it. Run **Capture mandi data** once after setting the secret and check those endpoints again after the deployment completes.
+5. Run **Deploy Pages** on `main` if the merge deployment ran before Pages was enabled. Run **Capture mandi data** once on `main` and check `data/v1/latest.json` and `data/v1/health.json` after Pages deploys the capture. Verify the proxy and both scheduled slots before removing the Mac runner. [Proxy verification](../infra/aws/README.md#verify-after-merging-to-main)
 
 ## Triggers and permissions
 
 | Workflow | Triggers | Token permissions |
 |---|---|---|
 | CI | Pull requests and pushes to `main` | `contents: read` |
-| Capture mandi data | Daily at 07:15 and 17:15 IST (`45 1,11 * * *` UTC) and manual dispatch on `main` | `contents: write` in the capture job for Release assets |
+| Capture mandi data | Daily at 07:15 and 17:15 IST (`45 1,11 * * *` UTC) and manual dispatch on `main`, on GitHub-hosted Ubuntu | `contents: write` for Release assets and `id-token: write` for AWS OIDC in the capture job |
 | Deploy Pages | Pushes to `main`, completed captures on `main` that succeeded or failed, and manual dispatch on `main` | `contents: read` to check the revision and restore bundles. `pages: read` in the build job to resolve the Pages URL. `pages: write` and `id-token: write` in the deployment job. |
 | Watch published data freshness | Every three hours at minute 47 UTC and manual dispatch on `main`, on a GitHub-hosted runner | `contents: read`, `issues: write` |
 | Report capture result | Completed capture on `main`, on a GitHub-hosted runner | `contents: read`, `actions: read` for the workflow and attempt's step metadata, `issues: write` |
 
-Capture runs wait in a single Actions concurrency queue. Each run restores the previous public bundle and relevant raw revisions, queries the exact IST arrival date, screens the rows, archives complete revisions, and uploads a new bundle. The repository secret is available only to the pipeline step and is masked by Actions. A failed or partial collection retains the previous manifest, uploads the changed health when storage is available, and leaves the capture run marked failed. Pages can then deploy that health alongside the last complete prices. Jobs can start late, so use `attemptedAt`, `targetDate`, and `nextAttemptAt` in health to check what happened. Timestamps are UTC. Update the cron and `scheduleIST` in `config/coverage.json` together when changing the slots. [GitHub Actions concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+Capture runs wait in a single Actions concurrency queue. Each run restores the previous public bundle and relevant raw revisions, queries the exact IST arrival date, screens the rows, archives complete revisions, and uploads a new bundle. Only the live collection step uses the masked data.gov.in secret and temporary AWS session credentials. If the role assumption fails, inspect the role ARN, OIDC audience and trust subject. An upstream failure after role assumption appears in the collection result and in the proxy's CloudWatch status logs. A failed or partial collection retains the previous manifest, uploads the changed health when storage is available, and leaves the capture run marked failed. Pages can then deploy that health alongside the last complete prices. Use `attemptedAt`, `targetDate` and `nextAttemptAt` in health to distinguish a late run from a failed attempt. Attempt timestamps are UTC. Update the cron and `scheduleIST` in `config/coverage.json` together when changing the slots. [GitHub Actions concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
 
 The collector retries timeouts, connection errors, truncated HTTP bodies, HTTP 408 and 5xx with 2, 4 and 8 seconds of backoff. HTTP 429 uses 30, 60 and 120 seconds. A longer valid `Retry-After` takes precedence up to 120 seconds, and a server request to wait longer ends that attempt. Each page gets at most four requests, each request has a 25-second socket timeout, and a capture has an 80-request budget and a 30-minute workflow timeout.
 
@@ -32,7 +32,18 @@ The collector retries timeouts, connection errors, truncated HTTP bodies, HTTP 4
 - **`data-stale`** tracks what Pages serves. The watchdog reads `data/v1/latest.json` directly, validates the public v1 pointer, and fetches the referenced catalogue to verify its release identity. It checks the most recent scheduled IST slot with **four hours of grace elapsed**. A live fetch must be at or after that slot and its arrival date must be at least the slot's IST date. With the current schedule, checks expect the morning slot starting at 11:15 IST and the evening slot starting at 21:15 IST. For instance, at 06:00 IST the expected slot is still the previous day's 17:15. The issue appears on the next watchdog run after the grace window and may arrive later if GitHub delays its schedule. A seed or late backfill with an older arrival date cannot satisfy the slot. An invalid pointer or an unavailable or mismatched catalogue fails the watchdog job and leaves any current issue open.
 - **`capture-failed`** tracks capture workflow errors. The hosted reporter links to the run attempt and names any failing steps GitHub exposes. It orders recent completed attempts by completion update, including the preceding result for a queued or running rerun. A successful live capture that completed after the failure linked in the issue comments on and closes the incident. Archive-only recovery and unavailable attempt outcomes leave the issue open. [GitHub workflow attempt API](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt)
 
-Both workflows use the automatic `GITHUB_TOKEN` and create their incident labels on first use. Each maintains one open bot-managed issue for its label. When the Mac's availability cannot be read with the watchdog token, the watchdog reports the latest public capture run's status if available. Use **Settings → Actions → Runners** to confirm whether `india-capture` is online. Wake the Mac, check its runner service, and dispatch **Capture mandi data** on `main`. If capture succeeds and freshness stays overdue, check **Deploy Pages** and the public manifest. Dispatch **Watch published data freshness** to recheck immediately. [Runner API permissions](https://docs.github.com/en/rest/actions/self-hosted-runners#list-self-hosted-runners-for-a-repository), [GitHub schedule behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+Both workflows use the automatic `GITHUB_TOKEN` and create their incident labels on first use. Each maintains one open bot-managed issue for its label. The watchdog includes the latest public capture run's status when available. Inspect that run and the Mumbai proxy logs, then dispatch **Capture mandi data** on `main`. If capture succeeds and freshness stays overdue, check **Deploy Pages** and the public manifest. Dispatch **Watch published data freshness** to recheck immediately. [Proxy verification](../infra/aws/README.md#verify-after-merging-to-main) · [GitHub schedule behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+
+## Retire the Mac runner
+
+Once a hosted live capture and both scheduled slots have succeeded with the Mac offline, open **Settings → Actions → Runners** in the repository. Select the runner labelled `india-capture` and choose **Remove**. On the Mac, run these commands from that runner's installation directory:
+
+```sh
+./svc.sh stop
+./svc.sh uninstall
+```
+
+Run the `./config.sh remove --token …` command shown by GitHub for that runner and confirm it disappears from the runners list. Keep the short-lived removal token out of logs and evidence. [Remove a self-hosted runner](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/remove-runners)
 
 ## Manual capture and recovery
 
@@ -73,6 +84,7 @@ From the repository root, use a fresh temporary workspace for the archive and pu
 ```sh
 python3 -m unittest discover -s pipeline/tests
 python3 -m unittest discover -s scripts/ci
+ruby scripts/ci/check_capture_workflow.rb
 
 mkdir -p pipeline/.tmp
 work="$(mktemp -d pipeline/.tmp/rehearsal.XXXXXX)"

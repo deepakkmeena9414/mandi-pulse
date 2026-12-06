@@ -136,25 +136,34 @@ class GitHubTests(unittest.TestCase):
         close = ("PATCH", prefix, {"state": "closed", "state_reason": "completed"})
         self.assertEqual(self.writes(), [("POST", f"{prefix}/comments", {"body": "Recovered"}), close, close])
 
-    def test_watchdog_fetches_pages_without_auth_and_runner_status_falls_back(self):
+    def test_watchdog_reads_public_pages_and_hosted_capture_status_without_auth(self):
         self.http.side_effect = [
-            response(PAGES_MANIFEST), response(PAGES_CATALOGUE), http_error(403),
+            response(PAGES_MANIFEST), response(PAGES_CATALOGUE),
             response({"workflow_runs": [{"id": 25, "status": "queued", "conclusion": None}]}),
             response([issue("data-stale")]), response({}),
         ]
         with patch("scripts.ci.alerts.utc_now", return_value=ist("2026-12-02T22:00:00")):
             alerts.watchdog(self.github)
-        public, catalogue, runner_api, public_run, *_ = self.requests()
+        public, catalogue, public_run, *_ = self.requests()
         self.assertTrue(public.full_url.startswith(alerts.LATEST_URL + "?watchdog="))
         self.assertEqual(public.get_header("Cache-control"), "no-cache")
         self.assertIsNone(public.get_header("Authorization"))
         self.assertEqual(catalogue.full_url, f"https://deepakkmeena9414.github.io/mandi-pulse/{BASE_PATH}catalogue.json")
         self.assertIsNone(catalogue.get_header("Authorization"))
         self.assertIsNone(public_run.get_header("Authorization"))
-        self.assertEqual(runner_api.get_header("Authorization"), "Bearer fixture-token")
+        self.assertTrue(public_run.full_url.endswith(alerts.CAPTURE_RUNS + "?branch=main&per_page=1"))
         body = self.writes()[0][2]["body"]
-        for fact in ("2026-12-02T17:15", "2026-12-02T07:31", "14.5 hours", "is queued", "Wake the Mac"):
+        for fact in ("2026-12-02T17:15", "2026-12-02T07:31", "14.5 hours", "is queued", "Mumbai proxy"):
             self.assertIn(fact, body)
+
+    def test_watchdog_still_reports_stale_pages_when_capture_status_is_unavailable(self):
+        self.http.side_effect = [
+            response(PAGES_MANIFEST), response(PAGES_CATALOGUE), http_error(403),
+            response([issue("data-stale")]), response({}),
+        ]
+        with patch("scripts.ci.alerts.utc_now", return_value=ist("2026-12-02T22:00:00")):
+            alerts.watchdog(self.github)
+        self.assertIn("Latest run status unavailable", self.writes()[0][2]["body"])
 
     def test_watchdog_recovers_only_after_valid_manifest_and_catalogue(self):
         active = issue("data-stale")

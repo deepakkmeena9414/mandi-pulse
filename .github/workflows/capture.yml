@@ -1,6 +1,6 @@
 name: Capture mandi data
 
-on:
+'on':
   schedule:
     - cron: '45 1,11 * * *' # 07:15 and 17:15 IST, matching config/coverage.json
   workflow_dispatch:
@@ -23,10 +23,11 @@ concurrency:
 jobs:
   capture:
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, india-capture]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: write
+      id-token: write
     env:
       ARCHIVE_DIR: pipeline/.tmp/capture/archive
       SITE_DIR: pipeline/.tmp/capture/site
@@ -38,23 +39,9 @@ jobs:
           persist-credentials: false
       - name: Reset capture workspace
         run: rm -rf pipeline/.tmp/capture
-      - name: Make GitHub CLI available to release steps
-        run: |
-          if ! command -v gh >/dev/null; then
-            test -x /opt/homebrew/bin/gh
-            printf '%s\n' /opt/homebrew/bin >> "$GITHUB_PATH"
-          fi
-      - name: Select the runner's Python
-        run: |
-          if [[ -x /opt/homebrew/bin/python3 ]]; then
-            python=/opt/homebrew/bin/python3
-          elif ! python=$(command -v python3); then
-            echo 'Capture requires Python 3.12 or newer. No python3 was found on the runner.' >&2
-            exit 1
-          fi
-          "$python" --version
-          "$python" -c 'import sys; sys.exit("Capture requires Python 3.12 or newer.") if sys.version_info < (3, 12) else None'
-          dirname "$python" >> "$GITHUB_PATH"
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
       - name: Restore the last published bundle
         env:
           GH_TOKEN: ${{ github.token }}
@@ -80,12 +67,27 @@ jobs:
           target="${REQUESTED_DATE:-$(TZ=Asia/Kolkata date +%F)}"
           python3 -m scripts.ci.releases restore-archive "$ARCHIVE_DIR" "$SITE_DIR" "$target"
           printf 'date=%s\n' "$target" >> "$GITHUB_OUTPUT"
+      - name: Assume the AWS capture role
+        id: aws
+        if: inputs.recover != true
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_CAPTURE_ROLE_ARN }}
+          aws-region: ap-south-1
+          role-session-name: mandi-capture-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 1800
+          output-credentials: true
+          output-env-credentials: false
       - name: Collect, screen, archive and publish
         id: collect
         if: inputs.recover != true
         env:
           # Actions masks repository secrets in logs. An unset secret yields an empty environment value.
           DATA_GOV_IN_API_KEY: ${{ secrets.DATA_GOV_IN_API_KEY }}
+          CAPTURE_PROXY_URL: ${{ vars.CAPTURE_PROXY_URL }}
+          AWS_ACCESS_KEY_ID: ${{ steps.aws.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.aws.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
           CAPTURE_DATE: ${{ steps.target.outputs.date }}
         run: |
           capture_status=0
