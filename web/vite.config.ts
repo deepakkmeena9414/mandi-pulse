@@ -11,6 +11,15 @@ function offlineShell(): Plugin {
   return {
     name: 'mandi-pulse-offline-shell',
     apply: 'build',
+    buildStart() {
+      // The pilot entry has no national UI yet. Keep the opt-in reader available as a lazy build entry.
+      this.emitFile({
+        type: 'chunk',
+        name: 'published-v2',
+        id: fileURLToPath(new URL('./src/lib/published-v2.ts', import.meta.url)),
+        preserveSignature: 'strict',
+      })
+    },
     generateBundle: {
       order: 'post',
       handler(_options, bundle) {

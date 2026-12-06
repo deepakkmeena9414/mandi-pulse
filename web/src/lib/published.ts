@@ -8,6 +8,7 @@ const dataBase = 'data/v1/'
 const latestPath = `${dataBase}latest.json`
 const healthPath = `${dataBase}health.json`
 export const validatedCacheName = 'mandi-pulse-validated-v1'
+export const validatedV2CacheName = 'mandi-pulse-validated-v2'
 
 export interface Selection {
   cropId: string | null
@@ -290,3 +291,16 @@ export async function loadHealth(activeManifest?: Manifest): Promise<HealthSnaps
     throw error
   }
 }
+
+export type PublishedSchema = 'v1' | 'v2'
+
+/** The pilot route keeps using the v1 API. Consumers must explicitly request v2. */
+export function publishedReader(): typeof pilotReader
+export function publishedReader(schema: 'v1'): typeof pilotReader
+export function publishedReader(schema: 'v2'): Promise<typeof import('./published-v2')>
+export function publishedReader(schema: PublishedSchema): typeof pilotReader | Promise<typeof import('./published-v2')>
+export function publishedReader(schema: PublishedSchema = 'v1') {
+  return schema === 'v2' ? import('./published-v2') : pilotReader
+}
+
+const pilotReader = { loadBundle, loadCatalogue, loadHealth, loadHistory, loadAboutManifest, readCoverage }

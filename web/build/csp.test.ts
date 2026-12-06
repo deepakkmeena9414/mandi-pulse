@@ -59,5 +59,11 @@ it('protects the real production HTML and precaches the lazy About route', async
   expect(about.code).toContain(revision.slice(0, 7))
   expect(about.code).not.toContain(revision)
   expect(html).not.toContain(about.fileName)
-  expect(asset(result, 'sw.js')).toContain(JSON.stringify(about.fileName))
+  const national = result.output.find(({ fileName }) => /^assets\/published-v2-.+\.js$/.test(fileName))
+  if (national?.type !== 'chunk') throw new Error('Expected the lazy national reader')
+  expect(html).not.toContain(national.fileName)
+  const serviceWorker = asset(result, 'sw.js')
+  expect(serviceWorker).toContain(JSON.stringify(about.fileName))
+  const precache = JSON.parse(serviceWorker.match(/^const shell = (\[.*\])$/m)![1]!) as string[]
+  expect(precache.some((path) => /(?:^|\/)(?:data|gross|geography|history)\//.test(path))).toBe(false)
 }, 20_000)

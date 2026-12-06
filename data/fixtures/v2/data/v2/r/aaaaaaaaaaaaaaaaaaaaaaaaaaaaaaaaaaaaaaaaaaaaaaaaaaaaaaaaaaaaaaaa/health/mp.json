@@ -1,0 +1,1 @@
+{"schemaVersion":2,"releaseId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","stateId":"mp","reportingMarkets":4,"crops":[{"cropId":"soybean","reportingMarkets":3,"rows":3},{"cropId":"wheat","reportingMarkets":0,"rows":0}],"exclusions":[{"sourceLabel":"Egg","reason":"unit_unverified","rows":1}]}

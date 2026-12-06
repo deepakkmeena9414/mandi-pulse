@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { release } from '../../fixtures/nov-29'
-import { firstOpenSelection, loadAboutManifest, loadBundle, loadHealth, reconcileHealth } from './published'
+import { firstOpenSelection, loadAboutManifest, loadBundle, loadHealth, publishedReader, reconcileHealth } from './published'
 import { legacyDefaultSelection } from './example-costs'
 import type { HealthReport } from './contracts'
 import { InvalidBundle } from './validate'
+import { loadSettings, settingsKey } from './settings'
 
 const selection = { districtId: 'hoshiarpur', cropId: 'radish' }
 const prefix = 'data/v1/'
@@ -64,6 +65,22 @@ afterEach(() => {
 })
 
 describe('published v1 bundle', () => {
+  it('reopens a saved pilot selection from the v1 cache with the v2 switch off', async () => {
+    localStorage.setItem(settingsKey, JSON.stringify({ ...selection, trip: { loadQuintals: 17 } }))
+    try {
+      const settings = loadSettings()
+      const before = await loadBundle(settings)
+      offline = true
+      expect(publishedReader()).toBe(publishedReader('v1'))
+      await expect(publishedReader().loadBundle(settings)).resolves.toMatchObject({ saved: true, release: before.release })
+      expect(settings.trip.loadQuintals).toBe(17)
+      expect(fetchFile.mock.calls.every(([url]) => url.includes('/data/v1/'))).toBe(true)
+    } finally {
+      localStorage.removeItem(settingsKey)
+    }
+  })
+
+
   it('assembles and caches the published default with the original manifest, including offline', async () => {
     files.set(manifest.cataloguePath, { ...catalogue, defaults: selection })
     const initial = await loadBundle(legacyDefaultSelection, undefined, true)

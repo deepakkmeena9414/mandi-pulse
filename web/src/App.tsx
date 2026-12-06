@@ -12,6 +12,7 @@ import { legacyDefaultSelection } from './lib/example-costs'
 import { InvalidBundle } from './lib/validate'
 import { installDismissedKey, loadSettings, saveSettings } from './lib/settings'
 import type { Settings } from './lib/settings'
+import { UpdateNotice } from './components/UpdateNotice'
 import { Today } from './components/Today'
 import { Logo } from './components/Logo'
 import { BottomNav } from './components/BottomNav'
@@ -374,6 +375,7 @@ function LocalizedApp() {
       </header>
       <main id="content" tabIndex={-1} className="page">
         <div aria-live="polite" className="banners">
+          <UpdateNotice language={settings.language} />
           {offline && <p className="notice"><WifiOff size={18} aria-hidden="true" />{t.offline}</p>}
           {(storageError || (!isPublic && selectedData?.status === 'ready' && selectedData.cacheUnavailable)) && <p className="notice"><CircleAlert size={18} aria-hidden="true" />{storageError ? t.storage : t.offlineStorage}</p>}
           {!isPublic && selectedData?.status === 'ready' && (selectedData.saved || attemptFailed) &&
