@@ -19,7 +19,8 @@ from pipeline.observations import merge_day, replay_window
 DAY = date(2026, 11, 29)
 NEXT = timedelta(days=1)
 PLACE = ("Madhya Pradesh", "Maihar", "Maihar APMC")
-AUDIT = Path(__file__).parent / "fixtures/mp36-audit-slice.json"
+FIXTURES = Path(__file__).parent / "fixtures"
+AUDIT = FIXTURES / "mp36-audit-slice.json"
 
 
 def setUpModule():
@@ -45,7 +46,7 @@ def pinned(content):
 class DailyMergeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.pilot = Registry(ROOT / "config/registry")
+        cls.pilot = Registry(FIXTURES / "merge-rules-registry")
         cls.coverage = Coverage(ROOT)
 
     def setUp(self):
@@ -113,6 +114,24 @@ class DailyMergeTests(unittest.TestCase):
                                      evidence="Synthetic dated merge fixture"))
             write_json(self.root / path.name, rows)
         self.registry = Registry(self.root)
+
+    def test_merge_rules_registry_keeps_raw_market_keys(self):
+        self.store([row()])
+        self.assertEqual(set(self.merge().lots), {lot()})
+
+    def test_national_registry_merges_canonical_market_keys_on_both_feeds(self):
+        self.registry = Registry(ROOT / "config/registry")
+        moonak = ("Punjab", "Sangrur", "Moonak APMC")
+        places = {PLACE: "mp-source-0343a473108cf20f4c98ac0a",
+                  moonak: "pb-source-4063d356aa0b1b0c44de8d2d"}
+        daily = self.store([row("daily-only", place=place) for place in places])
+        historical = self.store([row("historical-only", place=place) for place in places], "historical")
+        merged = self.merge()
+        self.assertEqual({key: item.winner.receipt for key, item in merged.lots.items()}, {
+            lot(variety, (identifier,)): receipt
+            for identifier in places.values()
+            for variety, receipt in (("daily-only", daily), ("historical-only", historical))
+        })
 
     def test_conflict_permutations_and_duplicate_rows(self):
         for sequence in ("ABB", "AAB", "ABA"):

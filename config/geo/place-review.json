@@ -1,0 +1,544 @@
+{
+  "cachedOsm": [],
+  "districtAliases": [
+    {
+      "item": "Q796983",
+      "reason": "trailing source space",
+      "sourceTuple": [
+        "Andaman and Nicobar",
+        "North and Middle Andaman "
+      ]
+    },
+    {
+      "item": "Q110714857",
+      "reason": "Anakapalli spelling",
+      "sourceTuple": [
+        "Andhra Pradesh",
+        "Anakapally"
+      ]
+    },
+    {
+      "item": "Q15213",
+      "reason": "Chittoor spelling",
+      "sourceTuple": [
+        "Andhra Pradesh",
+        "Chittor"
+      ]
+    },
+    {
+      "item": "Q110714859",
+      "reason": "abbreviation of Dr. B.R. Ambedkar Konaseema",
+      "sourceTuple": [
+        "Andhra Pradesh",
+        "Dr.B.R.A.Konaseema"
+      ]
+    },
+    {
+      "item": "Q110714853",
+      "reason": "Tirupati spelling",
+      "sourceTuple": [
+        "Andhra Pradesh",
+        "Tirupathi"
+      ]
+    },
+    {
+      "item": "Q42542",
+      "reason": "cached Karimganj alias includes a trailing space before district; current name Sribhumi",
+      "sourceTuple": [
+        "Assam",
+        "Karimganj"
+      ]
+    },
+    {
+      "item": "Q49159",
+      "reason": "exact East Champaran district followed by its headquarters",
+      "sourceTuple": [
+        "Bihar",
+        "East Champaran/ Motihari"
+      ]
+    },
+    {
+      "item": "Q77367",
+      "reason": "both district names appear in the same cached item",
+      "sourceTuple": [
+        "Bihar",
+        "Kaimur/Bhabhua"
+      ]
+    },
+    {
+      "item": "Q77568",
+      "reason": "transposed letters in Katihar",
+      "sourceTuple": [
+        "Bihar",
+        "Kaithar"
+      ]
+    },
+    {
+      "item": "Q77505",
+      "reason": "Lakhisarai transliteration",
+      "sourceTuple": [
+        "Bihar",
+        "Luckeesarai"
+      ]
+    },
+    {
+      "item": "Q100124",
+      "reason": "West Champaran spelling",
+      "sourceTuple": [
+        "Bihar",
+        "West Chambaran"
+      ]
+    },
+    {
+      "item": "Q2575633",
+      "reason": "Janjgir–Champa transliteration and punctuation",
+      "sourceTuple": [
+        "Chattisgarh",
+        "Janjgeer-Champa"
+      ]
+    },
+    {
+      "item": "Q113485010",
+      "reason": "spaces replace hyphens",
+      "sourceTuple": [
+        "Chattisgarh",
+        "Khairagarh Chhuikhadan Gandai"
+      ]
+    },
+    {
+      "item": "Q108427451",
+      "reason": "spaces and omitted vowel in Bharatpur",
+      "sourceTuple": [
+        "Chattisgarh",
+        "Manendragarh Chirmiri Bhartpur"
+      ]
+    },
+    {
+      "item": "Q108569900",
+      "reason": "space replaces hyphen",
+      "sourceTuple": [
+        "Chattisgarh",
+        "Sarangarh Bilaigarh"
+      ]
+    },
+    {
+      "item": "Q806125",
+      "reason": "Banaskantha with omitted final vowel",
+      "sourceTuple": [
+        "Gujarat",
+        "Banaskanth"
+      ]
+    },
+    {
+      "item": "Q1797344",
+      "reason": "Junagadh spelling",
+      "sourceTuple": [
+        "Gujarat",
+        "Junagarh"
+      ]
+    },
+    {
+      "item": "Q1781463",
+      "reason": "cached alias Panch Mahals with spacing removed",
+      "sourceTuple": [
+        "Gujarat",
+        "Panchmahals"
+      ]
+    },
+    {
+      "item": "Q578285",
+      "reason": "both names occur on the same cached item",
+      "sourceTuple": [
+        "Gujarat",
+        "Vadodara(Baroda)"
+      ]
+    },
+    {
+      "item": "Q1948260",
+      "reason": "district spelling in the pilot adjacency alias",
+      "sourceTuple": [
+        "Haryana",
+        "Jhajar"
+      ]
+    },
+    {
+      "item": "Q684019",
+      "reason": "exact Mahendragarh name followed by its headquarters",
+      "sourceTuple": [
+        "Haryana",
+        "Mahendragarh-Narnaul"
+      ]
+    },
+    {
+      "item": "Q1072629",
+      "reason": "Chikkaballapura with omitted final vowel",
+      "sourceTuple": [
+        "Karnataka",
+        "Chikkaballapur"
+      ]
+    },
+    {
+      "item": "Q1419703",
+      "reason": "Kasaragod with omitted medial vowel",
+      "sourceTuple": [
+        "Keralam",
+        "Kasargod"
+      ]
+    },
+    {
+      "item": "Q1142979",
+      "reason": "both names occur on the same cached item",
+      "sourceTuple": [
+        "Keralam",
+        "Kozhikode(Calicut)"
+      ]
+    },
+    {
+      "item": "Q1535742",
+      "reason": "Palakkad with undoubled consonant",
+      "sourceTuple": [
+        "Keralam",
+        "Palakad"
+      ]
+    },
+    {
+      "item": "Q2429655",
+      "reason": "transposed letters in Thrissur",
+      "sourceTuple": [
+        "Keralam",
+        "Thirssur"
+      ]
+    },
+    {
+      "item": "Q63563797",
+      "reason": "Niwari transliteration",
+      "sourceTuple": [
+        "Madhya Pradesh",
+        "Niwadi"
+      ]
+    },
+    {
+      "item": "Q2668638",
+      "reason": "Singrauli transliteration",
+      "sourceTuple": [
+        "Madhya Pradesh",
+        "Singroli"
+      ]
+    },
+    {
+      "item": "Q1771774",
+      "reason": "Amravati transliteration",
+      "sourceTuple": [
+        "Maharashtra",
+        "Amarawati"
+      ]
+    },
+    {
+      "displayName": "Chhatrapati Sambhajinagar",
+      "item": "Q592942",
+      "reason": "cached Chhatrapati Sambhajinagar alias; current district name",
+      "sourceTuple": [
+        "Maharashtra",
+        "Chattrapati Sambhajinagar"
+      ]
+    },
+    {
+      "item": "Q1917227",
+      "reason": "Gondia transliteration",
+      "sourceTuple": [
+        "Maharashtra",
+        "Gondiya"
+      ]
+    },
+    {
+      "item": "Q110223836",
+      "reason": "Tseminyü transliteration",
+      "sourceTuple": [
+        "Nagaland",
+        "Tsemenyu"
+      ]
+    },
+    {
+      "item": "Q662818",
+      "reason": "cached Khurda alias includes a trailing space before district",
+      "sourceTuple": [
+        "Odisha",
+        "Khurda"
+      ]
+    },
+    {
+      "item": "Q1914546",
+      "reason": "Mayurbhanj with terminal vowel",
+      "sourceTuple": [
+        "Odisha",
+        "Mayurbhanja"
+      ]
+    },
+    {
+      "item": "Q2396798",
+      "reason": "cached Nawarangpur spelling variant",
+      "sourceTuple": [
+        "Odisha",
+        "Nowarangpur"
+      ]
+    },
+    {
+      "item": "Q196508",
+      "reason": "exact Rupnagar district in parentheses; Ropar spelling retained",
+      "sourceTuple": [
+        "Punjab",
+        "Ropar (Rupnagar)"
+      ]
+    },
+    {
+      "item": "Q122971175",
+      "reason": "space replaces hyphen",
+      "sourceTuple": [
+        "Rajasthan",
+        "Khairthal Tijara"
+      ]
+    },
+    {
+      "item": "Q1507166",
+      "reason": "Sawai with omitted medial vowel",
+      "sourceTuple": [
+        "Rajasthan",
+        "Swai Madhopur"
+      ]
+    },
+    {
+      "item": "Q65976177",
+      "reason": "pilot adjacency alias to Chengalpattu",
+      "sourceTuple": [
+        "Tamil Nadu",
+        "Chengalpet"
+      ]
+    },
+    {
+      "item": "Q15158",
+      "reason": "pilot adjacency alias to Kanniyakumari",
+      "sourceTuple": [
+        "Tamil Nadu",
+        "Kannyiakumari"
+      ]
+    },
+    {
+      "item": "Q15195",
+      "reason": "pilot adjacency alias to Sivaganga",
+      "sourceTuple": [
+        "Tamil Nadu",
+        "Sivagangai"
+      ]
+    },
+    {
+      "item": "Q15188",
+      "reason": "definite article before exact district name",
+      "sourceTuple": [
+        "Tamil Nadu",
+        "The Nilgiris"
+      ]
+    },
+    {
+      "item": "Q75094121",
+      "reason": "pilot adjacency alias to Tenkasi",
+      "sourceTuple": [
+        "Tamil Nadu",
+        "Thenkasi"
+      ]
+    },
+    {
+      "item": "Q15201",
+      "reason": "pilot adjacency alias to Tiruchirappalli",
+      "sourceTuple": [
+        "Tamil Nadu",
+        "Thiruchirappalli"
+      ]
+    },
+    {
+      "item": "Q66659621",
+      "reason": "pilot adjacency alias and cached Tirupathur alternate label",
+      "sourceTuple": [
+        "Tamil Nadu",
+        "Thirupathur"
+      ]
+    },
+    {
+      "item": "Q15207",
+      "reason": "pilot adjacency alias to Tiruvannamalai",
+      "sourceTuple": [
+        "Tamil Nadu",
+        "Thiruvannamalai"
+      ]
+    },
+    {
+      "item": "Q28170184",
+      "reason": "short form of Kumaram Bheem Asifabad",
+      "sourceTuple": [
+        "Telangana",
+        "Asifabad"
+      ]
+    },
+    {
+      "item": "Q28169775",
+      "reason": "short form of cached Jayashankar Bhupalapally alias",
+      "sourceTuple": [
+        "Telangana",
+        "Bhupalapally"
+      ]
+    },
+    {
+      "item": "Q15380",
+      "reason": "Mahabubnagar with omitted medial vowel; the separate Mahabubabad name distinguishes the other district",
+      "sourceTuple": [
+        "Telangana",
+        "Mahbubnagar"
+      ]
+    },
+    {
+      "item": "Q27614841",
+      "reason": "space replaces hyphen",
+      "sourceTuple": [
+        "Telangana",
+        "Medchal Malkajgiri"
+      ]
+    },
+    {
+      "item": "Q16087996",
+      "reason": "Unakoti vowel variant",
+      "sourceTuple": [
+        "Tripura",
+        "Unokoti"
+      ]
+    },
+    {
+      "item": "Q1797372",
+      "reason": "exact Chamoli name followed by its headquarters",
+      "sourceTuple": [
+        "Uttarakhand",
+        "Chamoli (Gopeshwar)"
+      ]
+    },
+    {
+      "item": "Q1815740",
+      "reason": "Dehradun transliteration",
+      "sourceTuple": [
+        "Uttarakhand",
+        "Dehradoon"
+      ]
+    },
+    {
+      "item": "Q2085474",
+      "reason": "Pauri distinguishes Pauri Garhwal from Tehri Garhwal",
+      "sourceTuple": [
+        "Uttarakhand",
+        "Garhwal (Pauri)"
+      ]
+    },
+    {
+      "item": "Q1797306",
+      "reason": "Nainital with omitted vowel",
+      "sourceTuple": [
+        "Uttarakhand",
+        "Nanital"
+      ]
+    },
+    {
+      "item": "Q1805082",
+      "reason": "concatenated Udham Singh Nagar",
+      "sourceTuple": [
+        "Uttarakhand",
+        "Udhamsinghnagar"
+      ]
+    },
+    {
+      "item": "Q2728658",
+      "reason": "concatenated Cooch Behar",
+      "sourceTuple": [
+        "West Bengal",
+        "Coochbehar"
+      ]
+    },
+    {
+      "item": "Q1431920",
+      "reason": "E abbreviates cached East Medinipur alias",
+      "sourceTuple": [
+        "West Bengal",
+        "Medinipur(E)"
+      ]
+    },
+    {
+      "item": "Q1855537",
+      "reason": "W abbreviates cached West Medinipur alias",
+      "sourceTuple": [
+        "West Bengal",
+        "Medinipur(W)"
+      ]
+    },
+    {
+      "item": "Q307474",
+      "reason": "Purulia transliteration",
+      "sourceTuple": [
+        "West Bengal",
+        "Puruliya"
+      ]
+    },
+    {
+      "item": "Q2308319",
+      "reason": "extra letter n in South 24 Parganas",
+      "sourceTuple": [
+        "West Bengal",
+        "Sounth 24 Parganas"
+      ]
+    }
+  ],
+  "districtHolds": [
+    {
+      "reason": "cached_district_label_missing",
+      "sourceTuple": [
+        "Assam",
+        "Nagaon"
+      ]
+    },
+    {
+      "reason": "settlement_or_district_unverified",
+      "sourceTuple": [
+        "Bihar",
+        "Chhapra"
+      ]
+    },
+    {
+      "reason": "district_homonym",
+      "sourceTuple": [
+        "Karnataka",
+        "Bengaluru"
+      ]
+    },
+    {
+      "reason": "district_homonym",
+      "sourceTuple": [
+        "NCT of Delhi",
+        "Delhi"
+      ]
+    },
+    {
+      "reason": "settlement_or_district_unverified",
+      "sourceTuple": [
+        "Punjab",
+        "Fatehgarh"
+      ]
+    }
+  ],
+  "locations": [],
+  "marketDisplays": [
+    {
+      "evidence": "English rendering of the exact Hindi label in the frozen source inventory",
+      "name": "Antagarh sub-market (Pakhanjur Agricultural Produce Market Committee, North Bastar Kanker), Chhattisgarh, PIN 4946",
+      "sourceTuple": [
+        "Chattisgarh",
+        "Kanker",
+        "उपमंडी - अंतागढ़ (कृषि उपज मंडी समिति पखांजुर  जिला - उत्तर बस्तर कांकेर) (छत्तीसगढ़) पिन कोड - 4946"
+      ]
+    }
+  ],
+  "reviewDate": "2026-12-06"
+}
