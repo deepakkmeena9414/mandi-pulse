@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { URL as FileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { V2District, V2GrossPart, V2Health, V2HistoryPart, V2Manifest, V2State } from './contracts'
+import type { V2District, V2GrossPart, V2Health, V2HistoryPart, V2Manifest, V2State, V2StateHealth } from './contracts'
 import { publishedReader, validatedV2CacheName } from './published'
 import { v2RawLimits } from './published-v2'
 
@@ -17,6 +17,7 @@ const statePath = base + 'states/mp.json'
 const districtPath = base + 'districts/mp-ujjain.json'
 const quotePath = base + 'quotes/mp/soybean.json'
 const packed = base + 'history/mp/soybean/001.json'
+const grossIndex = base + 'gross/mp/index.json'
 const gross = base + 'gross/mp/tur/001.json'
 const selection = { stateId: 'mp', districtId: 'mp-ujjain', cropId: 'soybean' }
 
@@ -134,6 +135,32 @@ it('enforces the per-family raw and gzip fixture gates', () => {
       expect(gzip).toBeLessThanOrEqual(64 * 1024)
     }
   }
+})
+
+function packedState() {
+  return JSON.parse(readFileSync(new FileURL('state-index-mp-packed.json', root), 'utf8')) as {
+    marketIds: [number, string][]
+  }
+}
+
+it('reconstructs the compact state index with every picker label and exact market ID online and offline', async () => {
+  files.set(statePath, JSON.stringify(packedState()))
+  const reader = await publishedReader('v2')
+  const result = await reader.loadSelection(selection)
+  const expected = fixture<V2State>(statePath)
+  expect(result.comparison.state).toEqual({ ...expected, marketIds: [...expected.marketIds].sort() })
+  expect(requests()).toEqual([latest, health, base + 'catalogue.json', statePath, districtPath, quotePath])
+  offline = true
+  await expect(reader.loadSelection(selection)).resolves.toMatchObject({ saved: true, comparison: result.comparison })
+})
+
+it('rejects a packed state market ID with a prefix beyond the previous full ID', async () => {
+  const state = packedState()
+  state.marketIds[1] = [state.marketIds[0]![1].length + 1, 'suffix']
+  files.set(statePath, JSON.stringify(state))
+  const reader = await publishedReader('v2')
+  await expect(reader.loadSelection(selection)).rejects.toMatchObject({ code: 'invalid', path: statePath })
+  expect(requests()).not.toContain(quotePath)
 })
 
 it.each([false, true])('revalidates a warm pointer and reopens offline without static Response.json or Web Locks (legacy entry=%s)', async (legacy) => {
@@ -376,6 +403,69 @@ it('reads a gross-only crop online and offline without a district network', asyn
   expect(requests()).toHaveLength(2)
 })
 
+it('reopens a legacy saved MP Tur selection with its original quote dates', async () => {
+  const reader = await publishedReader('v2')
+  const entry = await reader.loadEntry()
+  const report = await reader.loadGross(entry, 'mp', 'tur')
+  const key = [...copies.keys()].find((key) => key.includes('/gross-selection/mp/tur/first'))!
+  const saved = await copies.get(key)!.json()
+  const current = saved.index.crops[0]
+  saved.index = { schemaVersion: 2, releaseId: release, stateId: 'mp', crops: [{
+    ...current, parts: [{ id: '001', marketIds: ['mp-source-only', 'mp-retail', 'mp-unreviewed'] }],
+  }] }
+  copies.set(key, new Response(JSON.stringify(saved)))
+  fetchFile.mockClear()
+  offline = true
+  await expect(reader.loadSavedGross('mp', 'tur')).resolves.toMatchObject({
+    ...report, saved: true, entry: { pointer: { releaseId: release } },
+  })
+  expect(requests()).toEqual([])
+})
+
+it.each([
+  [[], {}],
+  [['mp-source-only', 'mp-source-only'], {}],
+  [['mp-source-only', '../invalid'], {}],
+  [['mp-source-only', 'mp-retail', 'mp-unreviewed'], { marketRefs: [0, 1, 2] }],
+])('rejects an invalid legacy gross roster %j', async (marketIds, extra) => {
+  const { crops, ...index } = fixture<{ crops: { id: string }[] }>(grossIndex)
+  Reflect.deleteProperty(index, 'marketIds')
+  files.set(grossIndex, JSON.stringify({ ...index, crops: crops.map((crop) => ({
+    ...crop, parts: [{ id: '001', marketIds, ...extra }],
+  })) }))
+  const reader = await publishedReader('v2')
+  const entry = await reader.loadEntry()
+  await expect(reader.loadGross(entry, 'mp', 'tur')).rejects.toMatchObject({ code: 'invalid', path: grossIndex })
+  expect(requests()).not.toContain(gross)
+})
+
+function grossRoster(marketRefs: number[]) {
+  const index = fixture<{ crops: { id: string }[] }>(grossIndex)
+  files.set(grossIndex, JSON.stringify({
+    ...index,
+    marketIds: ['mp-retail', 'mp-source-only', 'mp-unreviewed'],
+    crops: index.crops.map((crop) => ({ ...crop, parts: [{ id: '001', marketRefs }] })),
+  }))
+}
+
+it('resolves a part roster through the gross state dictionary before reading or saving rows', async () => {
+  grossRoster([0, 1, 2])
+  const reader = await publishedReader('v2')
+  const report = await reader.loadGross(await reader.loadEntry(), 'mp', 'tur')
+  expect(report?.observations.map(({ marketId }) => marketId)).toEqual(['mp-source-only', 'mp-retail', 'mp-unreviewed'])
+  offline = true
+  await expect(reader.loadSavedGross('mp', 'tur')).resolves.toMatchObject({ ...report, saved: true })
+})
+
+it.each([[-1, 1, 2], [0, 1, 3], [0, 1, 1], [0, 1, 1.5]])('rejects an invalid gross dictionary roster %j', async (...refs) => {
+  grossRoster(refs)
+  const reader = await publishedReader('v2')
+  const entry = await reader.loadEntry()
+  await expect(reader.loadGross(entry, 'mp', 'tur')).rejects.toMatchObject({ code: 'invalid', path: grossIndex })
+  expect(requests()).not.toContain(gross)
+  expect(await reader.loadSavedGross('mp', 'tur')).toBeNull()
+})
+
 it.each([
   ['scope', { partId: '002' }], ['scope', { stateId: 'up' }], ['scope', { cropId: 'wheat' }],
   ['invalid', { markets: [{ ...fixture<V2GrossPart>(gross).markets[0], id: 'unlisted-market' }] }],
@@ -445,6 +535,14 @@ it('loads a history-only directory, release metadata, state health and GPS only 
   ])
 })
 
+it('reads the dropped surveyed gate count in state health', async () => {
+  const path = base + 'health/mp.json'
+  files.set(path, JSON.stringify({ ...fixture<V2StateHealth>(path), droppedGates: 1 }))
+  const reader = await publishedReader('v2')
+  const { comparison: { entry, state } } = await reader.loadSelection(selection)
+  await expect(reader.loadStateHealth(entry, state)).resolves.toMatchObject({ droppedGates: 1 })
+})
+
 it('uses immutable health when stable health belongs to another release', async () => {
   const reader = await publishedReader('v2')
   const status = fixture<V2Health>(health)
@@ -452,7 +550,9 @@ it('uses immutable health when stable health belongs to another release', async 
   const { comparison: { entry } } = await reader.loadSelection(selection)
   expect(entry.health).toBeNull()
   expect(requests()).toHaveLength(6)
-  await expect(reader.loadHealth(entry)).resolves.toMatchObject({ status: { lastComplete: { releaseId: release } } })
+  await expect(reader.loadHealth(entry)).resolves.toMatchObject({
+    status: { lastComplete: { releaseId: release }, dueSlot: { status: 'pending' } },
+  })
 })
 
 it.each([false, true])('validates statewide rows before excluding crop-ineligible Indore (invalid=%s)', async (invalid) => {

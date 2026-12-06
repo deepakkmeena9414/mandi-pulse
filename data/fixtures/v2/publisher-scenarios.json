@@ -1,0 +1,31 @@
+{
+  "2026-10-30": [
+    ["Dewas", "Dewas mandi", "Barley", "Local", 2350.25]
+  ],
+  "2026-11-22": [
+    ["Dewas", "Dewas mandi", "Wheat", "Local", 2350.25]
+  ],
+  "2026-11-28": [
+    ["Dewas", "Dewas mandi", "Soybean", "Age eight", 4015.25]
+  ],
+  "2026-11-29": [
+    ["Dewas", "Dewas mandi", "Soybean", "Other", 4000.25],
+    ["Unresolved", "Source-only mandi", "Tur", "Other", 6750.25]
+  ],
+  "2026-12-06": [
+    ["Dewas", "Dewas mandi", "Soybean", "Yellow", 4200.50],
+    ["Indore", "Indore mandi", "Soybean", "Yellow", 4250.25],
+    ["Rewa", "Rewa mandi", "Soybean", "Yellow", 4800.75],
+    ["Punjab fixture", "Punjab mandi", "Soybean", "Yellow", 5300.75],
+    ["Ujjain", "Ujjain market", "Soybean", "Yellow", 60],
+    ["Dewas", "Unmapped endpoint", "Mustard", "Local", 2400],
+    ["District without anchor", "Unanchored APMC", "Mustard", "Local", 6600],
+    ["Ujjain", "Fixture farmers’ market", "Mustard", "Other", 7100],
+    ["Ujjain", "Fixture market", "Mustard", "Other", 7000],
+    ["Dewas", "Dewas mandi", "Egg", "Local", 500],
+    ["Dewas", "Dewas mandi", "Pending crop", "Local", 1600],
+    ["Indore", "Indore mandi", "Soybean", "Blocked lot", 3100],
+    ["Indore", "Indore mandi", "Soybean", "Blocked lot", 4100],
+    ["Dewas", "Dewas mandi", "Barley", "Local", 60]
+  ]
+}

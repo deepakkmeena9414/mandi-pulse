@@ -6,10 +6,10 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from itertools import combinations
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from .archive import Receipt, write_json
-from .codec import digest, encode, parse_iso_date, parse_timestamp, read_json, timestamp
+from .codec import ROOT, digest, encode, parse_iso_date, parse_timestamp, read_json, timestamp
 from .collect import CaptureError
 from .coverage import Coverage
 from .geography import district_route
@@ -17,6 +17,11 @@ from .observations import (CARRY_FORWARD_DAYS, OBSERVATIONS_SHARD, Observations,
                            observations_shard, select_daily_capture)
 from .reporting import CROP_REPORT_WINDOW_DAYS, MarketCropReports
 from .screen import MarketCrop, Quote
+
+if TYPE_CHECKING:
+    from .coverage import Registry
+    from .observations import MergedWindow
+    from .v2.comparison import AttemptHealth, PublishedV2
 
 REPORT_SHARD = "market-crop-reports.json"
 
@@ -506,3 +511,16 @@ def record_failure(site: Path, config: Coverage, attempted_at: datetime,
         **report,
     }
     write_json(stable / "health.json", health)
+
+
+def publish_v2(window: "MergedWindow", stage: Path, registry: "Registry", *,
+               health: "AttemptHealth", root: Path = ROOT) -> "PublishedV2":
+    """Write a validated site-shaped shadow release for MP-44's staging step."""
+    from .v2.comparison import write_bundle
+    from .v2.projection import PublishingConfig
+
+    target = stage.resolve()
+    if any(parent == "data" and child in ("v1", "v2") for parent, child in zip(target.parts, target.parts[1:])) or any(
+            target.is_relative_to(root.resolve() / "web" / directory) for directory in ("public", "dist")):
+        raise ValueError("Use a staging directory outside published data paths")
+    return write_bundle(window, stage, registry, PublishingConfig.load(root, registry), health)

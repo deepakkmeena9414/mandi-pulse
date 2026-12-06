@@ -3,7 +3,7 @@ import type {
   V2Anchors, V2Catalogue, V2GrossIndex, V2GrossPart, V2HistoryDirectory, V2HistoryPart, V2HistoryReference,
   V2Manifest, V2Polygons, V2ReleaseHealth, V2State, V2StateHealth,
 } from './contracts'
-import { id, publishedChecks as checks, requireValid } from './published-checks'
+import { id, publishedChecks as checks, record, requireValid } from './published-checks'
 import { count, crop, dayFields, daysMatch, healthFields, observations, owner, pair,
   quoteRow, receiptFields, shape, shard, validateHealthDetails, verifyHistoryReferences, verifyReceipts,
   historyRef, healthMatches } from './validate-v2'
@@ -40,23 +40,54 @@ export function historyPart(value: unknown, pointer: V2Manifest, index: V2State,
 }
 
 export function grossIndex(value: unknown, pointer: V2Manifest, stateId: string) {
-  const result = shard<V2GrossIndex>(value, pointer, {
-    ...owner(stateId), crops: list(shape({ ...crop, parts: list(shape({ id, marketIds: list(id) })) })),
-  })
+  const result = record(value) && Object.hasOwn(value, 'marketIds')
+    ? shard<V2GrossIndex>(value, pointer, {
+      ...owner(stateId), marketIds: list(id),
+      crops: list(shape({ ...crop, parts: list(shape({ id, marketRefs: list(count) })) })),
+    })
+    : unpackLegacyGrossIndex(value, pointer, stateId)
   unique(result.crops, ({ id }) => id)
-  requireValid(result.crops.length)
+  unique(result.marketIds, (marketId) => marketId)
+  requireValid(result.crops.length && result.marketIds.length)
+  const used = new Set<number>()
   for (const item of result.crops) {
-    requireValid(item.parts.length && item.parts.every(({ marketIds }) => marketIds.length > 0 &&
-      new Set(marketIds).size === marketIds.length))
+    requireValid(item.parts.length)
     unique(item.parts, ({ id }) => id)
+    for (const { marketRefs } of item.parts) {
+      requireValid(marketRefs.length > 0 && new Set(marketRefs).size === marketRefs.length)
+      for (const ref of marketRefs) {
+        requireValid(ref < result.marketIds.length)
+        used.add(ref)
+      }
+    }
   }
+  requireValid(used.size === result.marketIds.length)
   return result
 }
 
+function unpackLegacyGrossIndex(value: unknown, pointer: V2Manifest, stateId: string): V2GrossIndex {
+  type LegacyCrop = Omit<V2GrossIndex['crops'][number], 'parts'> & {
+    parts: { id: string; marketIds: string[] }[]
+  }
+  const legacy = shard<Omit<V2GrossIndex, 'marketIds' | 'crops'> & { crops: LegacyCrop[] }>(value, pointer, {
+    ...owner(stateId), crops: list(shape({ ...crop, parts: list(shape({ id, marketIds: list(id) })) })),
+  })
+  const marketIds = [...new Set(legacy.crops.flatMap(({ parts }) => parts.flatMap((part) => part.marketIds)))].sort()
+  const positions = new Map(marketIds.map((id, index) => [id, index]))
+  return {
+    ...legacy, marketIds,
+    crops: legacy.crops.map((item) => ({
+      ...item, parts: item.parts.map(({ id, marketIds }) => ({
+        id, marketRefs: marketIds.map((marketId) => positions.get(marketId)!),
+      })),
+    })),
+  }
+}
+
 export function grossPart(value: unknown, pointer: V2Manifest, state: V2Catalogue['states'][number], cropId: string,
-  part: V2GrossIndex['crops'][number]['parts'][number]) {
+  partId: string, marketIds: ReadonlySet<string>) {
   const result = shard<V2GrossPart>(value, pointer, {
-    ...pair(state.id, cropId), partId: literal(part.id), receipts: list(shape(receiptFields)), rows: list(quoteRow),
+    ...pair(state.id, cropId), partId: literal(partId), receipts: list(shape(receiptFields)), rows: list(quoteRow),
     markets: list(shape({
       ...identity, sourceTuple: tuple(string, string, string), districtId: nullable(id),
       channel: nullable(literal('wholesale', 'other')),
@@ -64,7 +95,6 @@ export function grossPart(value: unknown, pointer: V2Manifest, state: V2Catalogu
     })),
   })
   unique(result.markets, ({ id }) => id)
-  const marketIds = new Set(part.marketIds)
   requireValid(result.markets.length === marketIds.size && result.markets.every((market) => marketIds.has(market.id) &&
     state.sourceLabels.includes(market.sourceTuple[0]) && (market.districtId === null) === (market.reason === 'district_unknown')))
   const rows = observations(result, pointer, marketIds)
@@ -110,6 +140,7 @@ export function releaseHealth(value: unknown, pointer: V2Manifest) {
 export function stateHealth(value: unknown, pointer: V2Manifest, index: V2State) {
   const result = shard<V2StateHealth>(value, pointer, {
     ...owner(index.stateId), reportingMarkets: count,
+    ...(record(value) && Object.hasOwn(value, 'droppedGates') ? { droppedGates: count } : {}),
     crops: list(shape({ cropId: id, reportingMarkets: count, rows: count })),
     exclusions: list(shape({ sourceLabel: string, reason: id, rows: count })),
   })

@@ -116,7 +116,7 @@ export function catalogue(value: unknown, pointer: V2Manifest) {
 }
 
 export function state(value: unknown, pointer: V2Manifest, stateId: string) {
-  const result = shard<V2State>(value, pointer, {
+  const result = record(value) && Object.hasOwn(value, 'packing') ? unpackState(value, pointer, stateId) : shard<V2State>(value, pointer, {
     ...owner(stateId), districts: list(shape({ ...identity, searchAliases: list(string) })), marketIds: list(id),
     crops: list(shape({ ...crop, searchAliases: list(string), reportingMarkets: count, hasQuotes: bool, hasHistoryDirectory: bool })),
   })
@@ -130,6 +130,40 @@ export function state(value: unknown, pointer: V2Manifest, stateId: string) {
         (previous.reportingMarkets === item.reportingMarkets && ascending(previous.id, item.id) < 0))
   }))
   return result
+}
+
+function unpackState(value: unknown, pointer: V2Manifest, stateId: string): V2State {
+  type PackedState = Pick<V2State, 'schemaVersion' | 'releaseId' | 'stateId'> & {
+    packing: 1
+    marketIds: [number, string][]
+    districts: [string, string, string | null, string[] | null][]
+    crops: [string, string, string | null, string | null, string, number, 0 | 1 | 2, string[] | null][]
+  }
+  const packed = shard<PackedState>(value, pointer, {
+    ...owner(stateId), packing: literal(1), marketIds: list(tuple(count, string)),
+    districts: list(tuple(id, string, nullable(string), nullable(list(string)))),
+    crops: list(tuple(id, string, nullable(string), nullable(string), id, count, literal(0, 1, 2), nullable(list(string)))),
+  })
+  let previous = ''
+  let expandedLength = 0
+  const marketIds = packed.marketIds.map(([length, suffix]) => {
+    requireValid(length <= previous.length)
+    const marketId = previous.slice(0, length) + suffix
+    expandedLength += marketId.length
+    requireValid(id(marketId) && marketId > previous && expandedLength <= 64 * 1024)
+    previous = marketId
+    return marketId
+  })
+  return {
+    schemaVersion: packed.schemaVersion, releaseId: packed.releaseId, stateId, marketIds,
+    districts: packed.districts.map(([id, en, hi, aliases]) => ({
+      id, names: { en, hi: hi ?? en }, searchAliases: aliases ?? [en],
+    })),
+    crops: packed.crops.map(([id, en, hi, source, category, reportingMarkets, availability, aliases]) => ({
+      id, names: { en, hi: hi ?? en }, sourceLabel: source ?? en, category, reportingMarkets,
+      hasQuotes: availability === 1, hasHistoryDirectory: availability === 2, searchAliases: aliases ?? [],
+    })),
+  }
 }
 
 const marketFields = shape({

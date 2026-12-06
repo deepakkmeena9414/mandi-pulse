@@ -328,8 +328,9 @@ export interface V2HistoryPart extends V2Pair {
 
 export interface V2GrossIndex extends V2Shard {
   stateId: string
+  marketIds: readonly string[]
   crops: readonly (Pick<V2State['crops'][number], 'id' | 'names' | 'sourceLabel' | 'category'> & {
-    parts: readonly { id: string; marketIds: readonly string[] }[]
+    parts: readonly { id: string; marketRefs: readonly number[] }[]
   })[]
 }
 
@@ -384,6 +385,7 @@ export interface V2ReleaseHealth extends V2Health {
 }
 
 export interface V2StateHealth extends V2Shard {
+  droppedGates?: number
   stateId: string
   reportingMarkets: number
   crops: readonly { cropId: string; reportingMarkets: number; rows: number }[]

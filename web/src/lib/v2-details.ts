@@ -53,8 +53,10 @@ export function loadGrossIndex(entry: V2Entry, stateId: string) {
 }
 
 function grossPartRef(index: Awaited<ReturnType<typeof loadGrossIndex>>, cropId: string, partId?: string) {
-  const crop = index?.crops.find(({ id }) => id === cropId)
-  return partId === undefined ? crop?.parts[0] : crop?.parts.find(({ id }) => id === partId)
+  if (!index) return undefined
+  const crop = index.crops.find(({ id }) => id === cropId)
+  const part = partId === undefined ? crop?.parts[0] : crop?.parts.find(({ id }) => id === partId)
+  return part && { id: part.id, marketIds: new Set(part.marketRefs.map((ref) => index.marketIds[ref]!)) }
 }
 
 function grossSelectionKey(stateId: string, cropId: string, partId?: string) {
@@ -73,7 +75,8 @@ export async function loadGross(entry: V2Entry, stateId: string, cropId: string,
   if (!part) return null
   const { pointer } = entry
   const result = await resource(`${pointer.basePath}gross/${stateId}/${cropId}/${part.id}.json`, v2RawLimits.detail,
-    { ...pointerScope(pointer), stateId, cropId, partId: part.id }, (value) => check.grossPart(value, pointer, state, cropId, part))
+    { ...pointerScope(pointer), stateId, cropId, partId: part.id },
+    (value) => check.grossPart(value, pointer, state, cropId, part.id, part.marketIds))
   await save(key, { entry, index, document: result.document }, entry.checkedAt)
   return result
 }
@@ -93,7 +96,7 @@ export async function loadSavedGross(stateId: string, cropId: string, partId?: s
     const index = check.grossIndex(copy.index, pointer, stateId)
     const part = grossPartRef(index, cropId, partId)
     requireValid(part)
-    return { entry, index, ...check.grossPart(copy.document, pointer, state, cropId, part), saved: true as const }
+    return { entry, index, ...check.grossPart(copy.document, pointer, state, cropId, part.id, part.marketIds), saved: true as const }
   } catch {
     return null
   }

@@ -39,6 +39,7 @@ export const en = {
   reportsSoFarUnchecked: "Reports so far · {date}",
   finalFeed: "Final feed received · {date}",
   dailyOnly: "Daily feed only",
+  seedExample: "First-run example",
   lastQuoteOn: "Last quote on {date}",
   cachedAsOf: "Cached as of {time} IST",
   nationalFeeUnknown: "Fee unknown",
