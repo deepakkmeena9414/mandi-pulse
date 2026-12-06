@@ -1,0 +1,403 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Mumbai IST GitHub Actions dispatcher for Mandi Pulse",
+  "Parameters": {
+    "SchedulesEnabled": {
+      "Type": "String",
+      "Default": "false",
+      "AllowedValues": [
+        "true",
+        "false"
+      ],
+      "Description": "Enable only after the owner verifies both targets."
+    },
+    "CaptureSlotInput": {
+      "Type": "String",
+      "Default": "",
+      "AllowedValues": [
+        "",
+        "scheduled_slot_ist"
+      ],
+      "Description": "Optional declared GitHub workflow input for the capture slot marker."
+    },
+    "WatchdogSlotInput": {
+      "Type": "String",
+      "Default": "",
+      "AllowedValues": [
+        "",
+        "scheduled_slot_ist"
+      ],
+      "Description": "Optional declared GitHub workflow input for the watchdog slot marker."
+    }
+  },
+  "Conditions": {
+    "EnableSchedules": {
+      "Fn::Equals": [
+        {
+          "Ref": "SchedulesEnabled"
+        },
+        "true"
+      ]
+    }
+  },
+  "Resources": {
+    "DispatcherLogGroup": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${AWS::StackName}"
+        },
+        "RetentionInDays": 14
+      }
+    },
+    "DispatcherLogStream": {
+      "Type": "AWS::Logs::LogStream",
+      "Properties": {
+        "LogGroupName": {
+          "Ref": "DispatcherLogGroup"
+        },
+        "LogStreamName": "dispatch"
+      }
+    },
+    "DispatcherRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "sts:AssumeRole",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "DispatchRuntime",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "ssm:GetParameter",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/mandi-pulse/dispatcher/github-token"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "logs:PutLogEvents",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${DispatcherLogGroup}:log-stream:${DispatcherLogStream}"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "Dispatcher": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "AWS::StackName"
+        },
+        "Runtime": "python3.13",
+        "Handler": "index.handler",
+        "Architectures": [
+          "arm64"
+        ],
+        "MemorySize": 128,
+        "Timeout": 30,
+        "Role": {
+          "Fn::GetAtt": [
+            "DispatcherRole",
+            "Arn"
+          ]
+        },
+        "LoggingConfig": {
+          "LogGroup": {
+            "Ref": "DispatcherLogGroup"
+          },
+          "LogFormat": "JSON",
+          "SystemLogLevel": "WARN"
+        },
+        "Environment": {
+          "Variables": {
+            "DISPATCHER_LOG_GROUP": {
+              "Ref": "DispatcherLogGroup"
+            },
+            "DISPATCHER_LOG_STREAM": {
+              "Ref": "DispatcherLogStream"
+            },
+            "CAPTURE_SLOT_INPUT": {
+              "Ref": "CaptureSlotInput"
+            },
+            "WATCHDOG_SLOT_INPUT": {
+              "Ref": "WatchdogSlotInput"
+            }
+          }
+        },
+        "Code": {
+          "ZipFile": "# deploy.sh inserts handler.py here."
+        }
+      }
+    },
+    "DispatcherAsync": {
+      "Type": "AWS::Lambda::EventInvokeConfig",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "Dispatcher"
+        },
+        "Qualifier": "$LATEST",
+        "MaximumEventAgeInSeconds": 600,
+        "MaximumRetryAttempts": 0
+      }
+    },
+    "DispatcherScheduleGroup": {
+      "Type": "AWS::Scheduler::ScheduleGroup",
+      "Properties": {
+        "Name": {
+          "Ref": "AWS::StackName"
+        }
+      }
+    },
+    "SchedulerRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": "sts:AssumeRole",
+              "Principal": {
+                "Service": "scheduler.amazonaws.com"
+              },
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                },
+                "ArnEquals": {
+                  "aws:SourceArn": {
+                    "Fn::GetAtt": [
+                      "DispatcherScheduleGroup",
+                      "Arn"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "InvokeDispatcher",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "lambda:InvokeFunction",
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "Dispatcher",
+                      "Arn"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "CaptureMorning": {
+      "Type": "AWS::Scheduler::Schedule",
+      "DependsOn": "DispatcherAsync",
+      "Properties": {
+        "Name": "capture-0615",
+        "GroupName": {
+          "Ref": "DispatcherScheduleGroup"
+        },
+        "State": {
+          "Fn::If": [
+            "EnableSchedules",
+            "ENABLED",
+            "DISABLED"
+          ]
+        },
+        "ScheduleExpression": "cron(15 6 * * ? *)",
+        "ScheduleExpressionTimezone": "Asia/Kolkata",
+        "FlexibleTimeWindow": {
+          "Mode": "OFF"
+        },
+        "Target": {
+          "Arn": {
+            "Fn::GetAtt": [
+              "Dispatcher",
+              "Arn"
+            ]
+          },
+          "RoleArn": {
+            "Fn::GetAtt": [
+              "SchedulerRole",
+              "Arn"
+            ]
+          },
+          "Input": "{\"target\":\"capture\",\"scheduled_time\":\"<aws.scheduler.scheduled-time>\"}",
+          "RetryPolicy": {
+            "MaximumEventAgeInSeconds": 600,
+            "MaximumRetryAttempts": 0
+          }
+        }
+      }
+    },
+    "CaptureAfternoon": {
+      "Type": "AWS::Scheduler::Schedule",
+      "DependsOn": "DispatcherAsync",
+      "Properties": {
+        "Name": "capture-1515",
+        "GroupName": {
+          "Ref": "DispatcherScheduleGroup"
+        },
+        "State": {
+          "Fn::If": [
+            "EnableSchedules",
+            "ENABLED",
+            "DISABLED"
+          ]
+        },
+        "ScheduleExpression": "cron(15 15 * * ? *)",
+        "ScheduleExpressionTimezone": "Asia/Kolkata",
+        "FlexibleTimeWindow": {
+          "Mode": "OFF"
+        },
+        "Target": {
+          "Arn": {
+            "Fn::GetAtt": [
+              "Dispatcher",
+              "Arn"
+            ]
+          },
+          "RoleArn": {
+            "Fn::GetAtt": [
+              "SchedulerRole",
+              "Arn"
+            ]
+          },
+          "Input": "{\"target\":\"capture\",\"scheduled_time\":\"<aws.scheduler.scheduled-time>\"}",
+          "RetryPolicy": {
+            "MaximumEventAgeInSeconds": 600,
+            "MaximumRetryAttempts": 0
+          }
+        }
+      }
+    },
+    "CaptureEvening": {
+      "Type": "AWS::Scheduler::Schedule",
+      "DependsOn": "DispatcherAsync",
+      "Properties": {
+        "Name": "capture-2115",
+        "GroupName": {
+          "Ref": "DispatcherScheduleGroup"
+        },
+        "State": {
+          "Fn::If": [
+            "EnableSchedules",
+            "ENABLED",
+            "DISABLED"
+          ]
+        },
+        "ScheduleExpression": "cron(15 21 * * ? *)",
+        "ScheduleExpressionTimezone": "Asia/Kolkata",
+        "FlexibleTimeWindow": {
+          "Mode": "OFF"
+        },
+        "Target": {
+          "Arn": {
+            "Fn::GetAtt": [
+              "Dispatcher",
+              "Arn"
+            ]
+          },
+          "RoleArn": {
+            "Fn::GetAtt": [
+              "SchedulerRole",
+              "Arn"
+            ]
+          },
+          "Input": "{\"target\":\"capture\",\"scheduled_time\":\"<aws.scheduler.scheduled-time>\"}",
+          "RetryPolicy": {
+            "MaximumEventAgeInSeconds": 600,
+            "MaximumRetryAttempts": 0
+          }
+        }
+      }
+    },
+    "Watchdog": {
+      "Type": "AWS::Scheduler::Schedule",
+      "DependsOn": "DispatcherAsync",
+      "Properties": {
+        "Name": "watchdog",
+        "GroupName": {
+          "Ref": "DispatcherScheduleGroup"
+        },
+        "State": {
+          "Fn::If": [
+            "EnableSchedules",
+            "ENABLED",
+            "DISABLED"
+          ]
+        },
+        "ScheduleExpression": "cron(25 1,4,7,10,13,16,19,22 * * ? *)",
+        "ScheduleExpressionTimezone": "Asia/Kolkata",
+        "FlexibleTimeWindow": {
+          "Mode": "OFF"
+        },
+        "Target": {
+          "Arn": {
+            "Fn::GetAtt": [
+              "Dispatcher",
+              "Arn"
+            ]
+          },
+          "RoleArn": {
+            "Fn::GetAtt": [
+              "SchedulerRole",
+              "Arn"
+            ]
+          },
+          "Input": "{\"target\":\"watchdog\",\"scheduled_time\":\"<aws.scheduler.scheduled-time>\"}",
+          "RetryPolicy": {
+            "MaximumEventAgeInSeconds": 600,
+            "MaximumRetryAttempts": 0
+          }
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "DispatcherFunctionName": {
+      "Value": {
+        "Ref": "Dispatcher"
+      }
+    },
+    "DispatcherScheduleGroupName": {
+      "Value": {
+        "Ref": "DispatcherScheduleGroup"
+      }
+    },
+    "DispatcherLogGroupName": {
+      "Value": {
+        "Ref": "DispatcherLogGroup"
+      }
+    }
+  }
+}
