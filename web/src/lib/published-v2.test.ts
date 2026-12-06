@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { URL as FileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { V2District, V2GrossPart, V2Health, V2HistoryPart, V2Manifest, V2State } from './contracts'
+import type { V2District, V2GrossPart, V2Health, V2HistoryPart, V2Manifest, V2State, V2StateHealth } from './contracts'
 import { publishedReader, validatedV2CacheName } from './published'
 import { v2RawLimits } from './published-v2'
 
@@ -403,6 +403,42 @@ it('reads a gross-only crop online and offline without a district network', asyn
   expect(requests()).toHaveLength(2)
 })
 
+it('reopens a legacy saved MP Tur selection with its original quote dates', async () => {
+  const reader = await publishedReader('v2')
+  const entry = await reader.loadEntry()
+  const report = await reader.loadGross(entry, 'mp', 'tur')
+  const key = [...copies.keys()].find((key) => key.includes('/gross-selection/mp/tur/first'))!
+  const saved = await copies.get(key)!.json()
+  const current = saved.index.crops[0]
+  saved.index = { schemaVersion: 2, releaseId: release, stateId: 'mp', crops: [{
+    ...current, parts: [{ id: '001', marketIds: ['mp-source-only', 'mp-retail', 'mp-unreviewed'] }],
+  }] }
+  copies.set(key, new Response(JSON.stringify(saved)))
+  fetchFile.mockClear()
+  offline = true
+  await expect(reader.loadSavedGross('mp', 'tur')).resolves.toMatchObject({
+    ...report, saved: true, entry: { pointer: { releaseId: release } },
+  })
+  expect(requests()).toEqual([])
+})
+
+it.each([
+  [[], {}],
+  [['mp-source-only', 'mp-source-only'], {}],
+  [['mp-source-only', '../invalid'], {}],
+  [['mp-source-only', 'mp-retail', 'mp-unreviewed'], { marketRefs: [0, 1, 2] }],
+])('rejects an invalid legacy gross roster %j', async (marketIds, extra) => {
+  const { crops, ...index } = fixture<{ crops: { id: string }[] }>(grossIndex)
+  Reflect.deleteProperty(index, 'marketIds')
+  files.set(grossIndex, JSON.stringify({ ...index, crops: crops.map((crop) => ({
+    ...crop, parts: [{ id: '001', marketIds, ...extra }],
+  })) }))
+  const reader = await publishedReader('v2')
+  const entry = await reader.loadEntry()
+  await expect(reader.loadGross(entry, 'mp', 'tur')).rejects.toMatchObject({ code: 'invalid', path: grossIndex })
+  expect(requests()).not.toContain(gross)
+})
+
 function grossRoster(marketRefs: number[]) {
   const index = fixture<{ crops: { id: string }[] }>(grossIndex)
   files.set(grossIndex, JSON.stringify({
@@ -497,6 +533,14 @@ it('loads a history-only directory, release metadata, state health and GPS only 
     base + 'manifest.json', base + 'health.json', base + 'health/mp.json', base + 'geography/anchors.json',
     base + 'geography/polygons/mp.json',
   ])
+})
+
+it('reads the dropped surveyed gate count in state health', async () => {
+  const path = base + 'health/mp.json'
+  files.set(path, JSON.stringify({ ...fixture<V2StateHealth>(path), droppedGates: 1 }))
+  const reader = await publishedReader('v2')
+  const { comparison: { entry, state } } = await reader.loadSelection(selection)
+  await expect(reader.loadStateHealth(entry, state)).resolves.toMatchObject({ droppedGates: 1 })
 })
 
 it('uses immutable health when stable health belongs to another release', async () => {

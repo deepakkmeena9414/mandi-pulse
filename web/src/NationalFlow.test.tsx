@@ -9,7 +9,7 @@ import { App } from './App'
 import { en } from './i18n/en'
 import { formatters } from './lib/format'
 import { loadSettings, saveSettings } from './lib/settings'
-import type { V2Anchors, V2Catalogue, V2District, V2Health, V2Quotes, V2State } from './lib/contracts'
+import type { V2Anchors, V2Catalogue, V2District, V2GrossPart, V2Health, V2Quotes, V2State } from './lib/contracts'
 
 vi.hoisted(() => { vi.stubEnv('MODE', 'national') })
 
@@ -171,6 +171,44 @@ it('restores a saved selection and shows stale, daily-only, fee unknown and actu
   expect(host.textContent).toContain(en.nationalFeeUnknown)
   expect(host.textContent).toContain(formatters('en').timestamp('2026-12-06T09:46:00Z'))
   expect(requests().map((url) => url.split('/').at(-1))).toEqual(['latest.json', 'health.json', 'catalogue.json', 'mp.json', 'mp-ujjain.json', 'soybean.json'])
+})
+
+it('opens an unanchored district’s verified local price without ranking it', async () => {
+  const statePath = base + 'states/mp.json'
+  const state = fixture<V2State>(statePath)
+  const mustard = state.crops.find(({ id }) => id === 'mustard')!
+  const districtId = 'mp-unanchored'
+  const marketId = 'mp-unknown-anchor'
+  const districtName = 'District without anchor'
+  const districtNames = { en: districtName, hi: districtName }
+  put(statePath, {
+    ...state, marketIds: [...state.marketIds, marketId],
+    districts: [...state.districts, { id: districtId, names: districtNames, searchAliases: [districtName] }],
+    crops: [state.crops[0], { ...mustard, hasQuotes: true, reportingMarkets: 1 },
+      ...state.crops.slice(1).filter(({ id }) => id !== 'mustard')],
+  })
+  const local = fixture<V2District>(base + 'districts/mp-dewas.json')
+  put(base + `districts/${districtId}.json`, {
+    ...local, districtId, anchor: null, neighbourIds: [], validatedRoutes: [],
+    markets: [{ ...local.markets[0], id: marketId, displayDistrictId: districtId, cropIds: ['mustard'],
+      names: { en: 'Unanchored APMC', hi: 'Unanchored APMC' },
+      sourceTuple: ['Madhya Pradesh', districtName, 'Unanchored APMC'] }],
+    routes: [{ marketId, oneWayKm: null, method: 'unknown', asOf: null, destinationMethod: null,
+      source: null, reason: 'origin_anchor_missing' }],
+    availability: [{ cropId: 'mustard', lastQuoteDate: '2026-12-06', fresh: 1, carried: 0, comparableLots: 0 }],
+  })
+  const quotes = fixture<V2Quotes>(quotePath)
+  put(base + 'quotes/mp/mustard.json', { ...quotes, cropId: 'mustard', history: [], receipts: [quotes.receipts[0]],
+    rows: [[marketId, 'Local', 'FAQ', 6600, 6600, 6600, 0, []]] })
+  await enter()
+  await click('Madhya Pradesh')
+  await until(() => expect(button(districtName)).toBeTruthy())
+  await click(districtName)
+  await until(() => expect(button('Mustard')).toBeTruthy())
+  await click('Mustard')
+  await until(() => expect(host.textContent).toContain('Unanchored APMC'))
+  expect(host.textContent).toContain('6,600')
+  expect(host.querySelector('ol.rank-list, .baseline')).toBeNull()
 })
 
 it('retains trip and asks only for the missing crop when saved district resolves', async () => {
@@ -350,6 +388,33 @@ it('opens a gross-only crop without a district, dates and labels channels, and n
   expect(host.querySelector('.ranking, .baseline, .hero')).toBeNull()
   expect(loadSettings().districtId).toBeNull()
   expect(requests().some((url) => url.includes('/districts/') || url.includes('/quotes/'))).toBe(false)
+})
+
+it.each([
+  ['en', 'light', 'First-run example'],
+  ['hi', 'dark', 'पहली बार का उदाहरण'],
+] as const)('labels seed prices in comparison and saved gross prices in %s (%s)', async (language, theme, label) => {
+  const comparison = fixture<V2Quotes>(quotePath)
+  put(quotePath, { ...comparison, history: [], rows: comparison.rows.map((row) =>
+    [...row.slice(0, 7), [...row[7], 'seed_example_only']]) })
+  const grossPath = base + 'gross/mp/tur/001.json'
+  const gross = fixture<V2GrossPart>(grossPath)
+  put(grossPath, { ...gross, rows: gross.rows.map((row, index) =>
+    index === 0 ? [...row.slice(0, 7), [...row[7], 'seed_example_only']] : row) })
+  saveSettings({ ...loadSettings(), ...selection, language, theme, lot: yellowLot })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')?.textContent).toContain(label))
+  expect(document.documentElement.dataset.theme).toBe(theme)
+  await navigate('#/reported/mp/tur')
+  await until(() => expect(host.querySelector('.national-gross article')?.textContent).toContain(label))
+  expect(host.querySelectorAll('.national-gross article')[1]?.textContent).not.toContain(label)
+  await act(async () => root.unmount())
+  root = createRoot(host)
+  online = false
+  fetchFile.mockClear()
+  await open()
+  await until(() => expect(host.querySelector('.national-gross article')?.textContent).toContain(label))
+  expect(requests()).toEqual([])
 })
 
 it('shows a plain manual fallback when the location files cannot load offline', async () => {

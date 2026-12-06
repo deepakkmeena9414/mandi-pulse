@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
+from decimal import Decimal
 import gzip
 from math import isfinite
 
@@ -99,9 +100,22 @@ def _check(condition, path: str, message: str):
         raise BundleError(f"{path}: {message}")
 
 
-def _bounds(value) -> bool:
+def _bounds(value: object) -> bool:
     return (isinstance(value, (list, tuple)) and len(value) == 2 and
-            isfinite(value[0]) and isfinite(value[1]) and -180 <= value[0] <= 180 and -90 <= value[1] <= 90)
+            all(type(point) in (int, float, Decimal) and (not isinstance(point, Decimal) or point.is_finite())
+                and -limit <= point <= limit for point, limit in zip(value, (180, 90))))
+
+
+def gate_issue(coordinates: object, verified_on: object) -> str | None:
+    if not _bounds(coordinates):
+        return "surveyed_gate_invalid_coordinates"
+    if not isinstance(verified_on, str):
+        return "surveyed_gate_invalid_date"
+    try:
+        parse_iso_date(verified_on)
+    except ValueError:
+        return "surveyed_gate_invalid_date"
+    return None
 
 
 def _prices(prices) -> bool:
@@ -306,6 +320,8 @@ class _References:
         _check(all(row["cropId"] in crops and 0 <= row["reportingMarkets"] <= min(health["reportingMarkets"], row["rows"])
                    for row in health["crops"]) and all(ID.fullmatch(item["reason"]) and item["rows"] > 0
                                                       for item in health["exclusions"]), health_path, "invalid state health")
+        dropped_gates = health.get("droppedGates", 0)
+        _check(type(dropped_gates) is int and dropped_gates >= 0, health_path, "invalid dropped gate count")
         if flags["hasGross"]:
             self.gross(state_id, source_labels, roster)
         return health["reportingMarkets"]
@@ -332,6 +348,8 @@ class _References:
                    and len(set(market["cropIds"])) == len(market["cropIds"])
                    and (market["feePct"] is None or 0 <= market["feePct"] <= 100 and market["feeSource"]
                         and parse_iso_date(market["feeAsOf"])), path, "invalid local market or fee")
+            _check((market["gate"] is None and market["verifiedOn"] is None) or
+                   gate_issue(market["gate"], market["verifiedOn"]) is None, path, "invalid surveyed gate")
             if dest == district_id:
                 self.own_markets[state_id].add(key)
             for crop in market["cropIds"]:

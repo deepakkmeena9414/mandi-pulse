@@ -1,0 +1,3 @@
+Reading additional input from stdin...
+2026-12-06T16:51:13.365711Z ERROR codex_core::tools::router: error=apply_patch verification failed: Failed to find expected lines in ~/Desktop/mandi-pulse-worktrees/mp42/pipeline/tests/test_v2_comparison.py:
+        self.assertFalse(self.shard("districts/mp-unanchored.json")["markets"])

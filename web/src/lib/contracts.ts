@@ -385,6 +385,7 @@ export interface V2ReleaseHealth extends V2Health {
 }
 
 export interface V2StateHealth extends V2Shard {
+  droppedGates?: number
   stateId: string
   reportingMarkets: number
   crops: readonly { cropId: string; reportingMarkets: number; rows: number }[]

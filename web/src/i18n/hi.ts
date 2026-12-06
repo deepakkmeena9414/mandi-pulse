@@ -41,6 +41,7 @@ export const hi: Messages = {
   reportsSoFarUnchecked: "अब तक की रिपोर्ट · {date}",
   finalFeed: "{date} की अंतिम रिपोर्ट मिली",
   dailyOnly: "सिर्फ़ दैनिक रिपोर्ट का भाव",
+  seedExample: "पहली बार का उदाहरण",
   lastQuoteOn: "आख़िरी भाव {date} को",
   cachedAsOf: "{time} IST तक की सेव जानकारी",
   nationalFeeUnknown: "मंडी शुल्क मालूम नहीं",

@@ -31,6 +31,7 @@ export function ObservationDate({ row, format, t }: DatedProps & { row: V2Observ
   const date = format.shortDate(row.arrivalDate)
   return <span className="national-observation meta">
     <time dateTime={row.arrivalDate}>{row.carriedForward ? fill(t.lastQuoteOn, { date }) : date}</time>
+    {row.flags.includes('seed_example_only') && <><TextSep />{t.seedExample}</>}
     {row.dailyOnly && <><TextSep />{t.dailyOnly}</>}
     <span>{t.capture}<TextSep /><time dateTime={row.fetchedAt}>{format.timestamp(row.fetchedAt)} IST</time></span>
   </span>

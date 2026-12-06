@@ -12,6 +12,7 @@ from ..coverage import COMPARABLE, Registry, Resolution
 from ..geography import MARKET_REVIEW_LIMIT_KM, NEIGHBOUR_LIMIT_KM, ROAD_DISTANCE_FACTOR, district_route, haversine_km
 from ..observations import Decision, MergedWindow, OlderObservation
 from .history import ID, HistoryMarket, Pair
+from .validation import gate_issue
 
 GATE_PRECISION = "surveyed_gate"
 ENDPOINT_METHODS = {GATE_PRECISION: "field_verified", "locality": "osm_town", "market_site": "osm_market"}
@@ -96,6 +97,18 @@ class Projection:
         self.reporting = defaultdict(set)
         self.promoted_markets = defaultdict(set)
         self.exclusions = defaultdict(Counter)
+        self.gates = {}
+        self.gate_issues = {}
+        self.dropped_gates = Counter()
+        for market_id, geo in config.market_geo.items():
+            gate = geo.get("gate")
+            if gate is not None and gate.get("precision") == GATE_PRECISION:
+                reason = gate_issue(gate.get("coordinates"), gate.get("date"))
+                if reason is None:
+                    self.gates[market_id] = gate
+                else:
+                    self.gate_issues[market_id] = reason
+                    self.dropped_gates[registry.markets[market_id]["stateId"]] += 1
         self.unknown_state = False
         self.markets: dict[str, Market] = {}
         self._collect_reports()
@@ -120,7 +133,7 @@ class Projection:
             reason = "district_unknown"
         elif channel is None:
             reason = "channel_unverified"
-        elif channel != "wholesale" or district_id not in self.anchors:
+        elif channel != "wholesale":
             reason = "comparison_unavailable"
         else:
             reason = None
@@ -251,12 +264,22 @@ class Projection:
     def decision(self, decision: Decision) -> HistoryMarket | None:
         key = decision.quote_date, decision.lot
         if key not in self.projected:
-            part = self.window.days[decision.quote_date].receipts[decision.winner.receipt]
-            source = decision.winner.key
-            codes = part.screen.lots[source].commodity_codes
-            market, result = self.admit(source[:3], source[3], part.receipt.source, decision.quote_date,
-                                        tuple(sorted(codes)))
-            self.projected[key] = self._eligible(market, result)
+            receipts = self.window.days[decision.quote_date].receipts
+            admissions = []
+            for reference in decision.applicable:
+                part = receipts[reference.receipt]
+                source = reference.key
+                codes = part.screen.lots[source].commodity_codes
+                admissions.append(self.admit(source[:3], source[3], part.receipt.source, decision.quote_date,
+                                             tuple(sorted(codes))))
+            market, result = admissions[0]
+            # Coalescing equal triples keeps every applicable reference. Price the
+            # lot only if they all verify the same canonical market and commodity.
+            verified = market is not None and all(
+                candidate is not None and candidate.id == market.id and
+                unit.comparable and unit.entity_id == result.entity_id for candidate, unit in admissions
+            )
+            self.projected[key] = self._eligible(market, result) if verified else None
         return self.projected[key]
 
     def _eligible(self, market: Market | None, result: Resolution) -> HistoryMarket | None:
@@ -304,22 +327,23 @@ class Projection:
 
     def district_market(self, market: Market) -> dict:
         geo = self.config.market_geo.get(market.id, {})
-        gate = geo.get("gate")
-        verified = gate is not None and gate["precision"] == GATE_PRECISION
+        gate = self.gates.get(market.id)
         return {"id": market.id, "names": market.names, "sourceTuple": market.source,
                 "displayDistrictId": market.district_id, "channel": market.channel,
                 "searchAliases": sorted({source[2] for source in self.aliases["market", market.id]} - {market.source[2]}),
                 "cropIds": sorted(self.membership[market.id]),
-                "gate": gate["coordinates"] if verified else None, "verifiedOn": gate["date"] if verified else None,
-                "reviewReason": geo.get("endpointReason"),
+                "gate": gate["coordinates"] if gate else None, "verifiedOn": gate["date"] if gate else None,
+                "reviewReason": self.gate_issues.get(market.id, geo.get("endpointReason")),
                 **self.registry.market_fee(market.id, on=self.window.through)}
 
     def route(self, origin_id: str, market: Market) -> dict:
-        origin = self.anchors[origin_id]
+        origin = self.anchors.get(origin_id)
+        if origin is None:
+            return {"marketId": market.id, "oneWayKm": None, "method": "unknown", "asOf": None,
+                    "destinationMethod": None, "source": None, "reason": "origin_anchor_missing"}
         destination = self.anchors[market.district_id]
         geo = self.config.market_geo.get(market.id, {})
-        gate = geo.get("gate")
-        endpoint = gate if gate and gate["precision"] == GATE_PRECISION else geo.get("anchor")
+        endpoint = self.gates.get(market.id) or geo.get("anchor")
         method = ENDPOINT_METHODS.get(endpoint["precision"]) if endpoint else None
         if (not method or (method != "field_verified" and
                            haversine_km(destination["coordinates"], endpoint["coordinates"]) > MARKET_REVIEW_LIMIT_KM)):

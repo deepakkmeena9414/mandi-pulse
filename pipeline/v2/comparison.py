@@ -1,7 +1,7 @@
 """Assemble a validated, shadow-only v2 release for the deployment bridge."""
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 import os
@@ -11,7 +11,7 @@ from typing import Literal
 
 from ..codec import IST, digest, encode, parse_iso_date, parse_timestamp, timestamp
 from ..coverage import Registry
-from ..observations import Decision, MergedWindow
+from ..observations import CARRY_FORWARD_DAYS, Decision, MergedWindow
 from .history import HistoryMarket, Pair, pack_history
 from .projection import Projection, PublishingConfig, names
 from .state_index import pack_state_index
@@ -64,10 +64,13 @@ def _pack_rows(entries: list[tuple[HistoryMarket, Decision]]) -> dict:
         if receipt_id not in receipts:
             receipts[receipt_id] = (len(receipts), {
                 "id": receipt_id, "date": str(item.quote_date),
-                "fetchedAt": timestamp(parse_timestamp(item.fetched_at)), "source": item.source,
+                "fetchedAt": timestamp(parse_timestamp(item.fetched_at)),
+                "source": "daily" if item.source == "seed" else item.source,
             })
         variety, grade = item.lot[2:]
         flags = ["generic_variety"] if variety in ("Other", "I Sort") else []
+        if item.source == "seed":
+            flags.append("seed_example_only")
         rows.append([market.market_id, variety, grade, *item.prices, receipts[receipt_id][0], flags])
     return {"receipts": [entry for _, entry in receipts.values()], "rows": rows}
 
@@ -106,19 +109,6 @@ def _gross_parts(pair: Pair, entries: list, projection: Projection) -> tuple[lis
         files[path] = raw
         start = lower
     return parts, files
-
-
-def _normalized_window(window: MergedWindow) -> MergedWindow:
-    # MP-36 exposes the capture mode as source for seeds. The public API
-    # describes the actual feed, and MP-43 accepts only actual feed names.
-    days = {}
-    for day, merged in window.days.items():
-        lots = merged.lots
-        if any(item.source == "seed" for item in lots.values()):
-            lots = {lot: replace(item, source=merged.receipts[item.winner.receipt].receipt.source)
-                    if item.source == "seed" else item for lot, item in lots.items()}
-        days[day] = replace(merged, lots=lots)
-    return replace(window, days=days)
 
 
 def _replay_checks(window: MergedWindow, *, include_awaiting: bool = False) -> list[dict]:
@@ -250,6 +240,8 @@ def _indexes(projection: Projection, quotes: dict, gross: dict, history: dict, p
             exclusions=[{"sourceLabel": label, "reason": reason, "rows": count}
                         for (label, reason), count in sorted(projection.exclusions[state_id].items())],
         )
+        if projection.dropped_gates[state_id]:
+            files[f"health/{state_id}.json"]["droppedGates"] = projection.dropped_gates[state_id]
         if state_id in gross:
             crops = gross[state_id]
             parts = [part for crop in crops for part in crop["parts"]]
@@ -267,7 +259,6 @@ def build_bundle(window: MergedWindow, registry: Registry, config: PublishingCon
         raise ValueError("Replay registry revision differs from publication registry")
     if health.scheduled_at.utcoffset() is None:
         raise ValueError("The due slot needs an explicit time zone")
-    window = _normalized_window(window)
     projection = Projection(window, registry, config)
     days = [{"date": str(day), "dayStatus": item.status, "historicalReceiptId": item.historical,
              "finalizedAt": timestamp(parse_timestamp(item.finalized_at)) if item.finalized_at else None}
@@ -279,11 +270,16 @@ def build_bundle(window: MergedWindow, registry: Registry, config: PublishingCon
     fetched_at = timestamp(max(clocks))
 
     accepted = Counter()
-    for series in window.history().values():
-        for observation in series.values():
+    carry_candidates = []
+    for day, merged in window.days.items():
+        for observation in merged.lots.values():
+            if observation.prices is None:
+                continue
             market = projection.decision(observation)
             if market is not None:
                 accepted[market, observation.lot[2:], observation.quote_date] += 1
+                if 0 <= (window.through - day).days <= CARRY_FORWARD_DAYS:
+                    carry_candidates.append((market, observation))
     collisions = {key for key, count in accepted.items() if count > 1}
 
     def eligible(item: Decision) -> bool:
@@ -305,10 +301,11 @@ def build_bundle(window: MergedWindow, registry: Registry, config: PublishingCon
             projection.membership[market.market_id].add(market.crop_id)
             latest[market] = max(latest.get(market, date.min), day)
     selected = {}
-    for current in window.current(eligible).values():
-        item = current.observation
-        market = projection.decision(item)
-        key = market, item.lot[2:]
+    for market, item in carry_candidates:
+        lot = item.lot[2:]
+        if (market, lot, item.quote_date) in collisions:
+            continue
+        key = market, lot
         previous = selected.get(key)
         if previous is None or item.quote_date > previous.quote_date:
             selected[key] = item
@@ -328,7 +325,7 @@ def build_bundle(window: MergedWindow, registry: Registry, config: PublishingCon
     files = dict(history.parts)
     for (state_id, crop_id), entries in sorted(quotes.items()):
         files[f"quotes/{state_id}/{crop_id}.json"] = encode(_shard(
-            stateId=state_id, cropId=crop_id, history=history.indexes[state_id, crop_id], **_pack_rows(entries)))
+            stateId=state_id, cropId=crop_id, history=history.indexes.get((state_id, crop_id), ()), **_pack_rows(entries)))
     for state_id, crop_id in sorted(history.indexes.keys() - quotes.keys()):
         files[f"history/{state_id}/{crop_id}/index.json"] = history.directory(state_id, crop_id)
 

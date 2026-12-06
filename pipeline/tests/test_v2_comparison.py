@@ -262,6 +262,138 @@ class ComparisonPublisherTests(unittest.TestCase):
             return unpack_state_index(value, roster_limit=FILE_LIMITS["states"][0])
         return value
 
+    def test_alias_unit_admission_checks_every_applicable_reference(self):
+        day = date(2026, 12, 5)
+        for code, rename_code in ((1, 999), (999, 1), (1, 1)):
+            with self.subTest(code=code, rename_code=rename_code):
+                case = self.root / f"alias-unit-{code}-{rename_code}"
+                case.mkdir()
+                path = case / "registry"
+                _, config = fixture_registry(path)
+                alias = next(row for row in config.aliases if row["id"] == "market-mp-dewas-main-historical")
+                rename = "Dewas renamed mandi"
+                config.aliases.append({**alias, "id": alias["id"] + "-rename", "decision": "rename",
+                                       "sourceTuple": [*alias["sourceTuple"][:2], rename]})
+                (path / "aliases.json").write_bytes(encode(config.aliases))
+                registry = Registry(path)
+                archive = Archive(case / "archive")
+                rows = [
+                    {"State": "Madhya Pradesh", "District": "Dewas", "Market": market, "Commodity": "Maize",
+                     "Commodity_Code": market_code, "Arrival_Date": "05/12/2026", "Variety": "Local",
+                     "Grade": "FAQ", "Min_Price": 2200, "Modal_Price": 2300, "Max_Price": 2400}
+                    for market, market_code in (("Dewas mandi", code), (rename, rename_code))
+                ]
+                source = source_receipt(archive, day, "historical", rows)
+                inventory = {day - timedelta(days=age): [] for age in range(30)}
+                inventory[day] = [source]
+                window = replay_window(archive, day, registry, execution_day=THROUGH, inventory=inventory)
+                decision, = window.days[day].lots.values()
+                self.assertEqual(len(decision.applicable), 2)
+                pointer, files = build_bundle(window, registry, config, self.health)
+                base = pointer["basePath"]
+                validate_bundle(files)
+                comparable = code == rename_code == 1
+                self.assertEqual(decode(files[base + "health/mp.json"])["exclusions"], [] if comparable else [
+                    {"sourceLabel": "Maize", "reason": "commodity_code_unreviewed", "rows": 1}])
+                self.assertEqual(base + "quotes/mp/maize.json" in files, comparable)
+                self.assertEqual(base + "history/mp/maize/001.json" in files, comparable)
+
+    def test_seed_examples_are_labelled_and_excluded_from_history(self):
+        mixed = self.shard("history/mp/soybean/001.json")
+        self.assertEqual({item["variety"] for item in mixed["lots"]}, {"Yellow", "Age eight"})
+        quotes = self.shard("quotes/mp/soybean.json")
+        flags = {row[1]: row[7] for row in quotes["rows"]}
+        self.assertIn("seed_example_only", flags["Other"])
+        self.assertNotIn("seed_example_only", flags["Yellow"])
+        self.assertIn("seed_example_only", self.shard("gross/mp/tur/001.json")["rows"][0][7])
+
+        archive = Archive(self.root / "seed-only-archive")
+        day = date(2026, 11, 29)
+        rows = [{"state": "Madhya Pradesh", "district": "Dewas", "market": "Dewas mandi", "commodity": "Soybean",
+                 "variety": "Other", "grade": "FAQ", "arrival_date": "29/11/2026",
+                 "min_price": 4000, "modal_price": 4000, "max_price": 4000}]
+        source = source_receipt(archive, day, "daily", rows, seed=True)
+        inventory = {day - timedelta(days=age): [] for age in range(30)}
+        inventory[day] = [source]
+        window = replay_window(archive, day, self.registry, execution_day=day, inventory=inventory)
+        pointer, files = build_bundle(window, self.registry, self.config, self.health)
+        validate_bundle(files)
+        base = pointer["basePath"]
+        self.assertEqual(decode(files[base + "quotes/mp/soybean.json"])["history"], [])
+        self.assertFalse(any(path.startswith(base + "history/") for path in files))
+
+    def test_carry_selects_by_dated_commodity_identity(self):
+        path = self.root / "reassigned-registry"
+        _, config = fixture_registry(path)
+        commodities = read_json(path / "commodities.json")
+        soybean = next(row for row in commodities if row["id"] == "soybean")
+        daily = next(source for source in soybean["sources"] if source["feed"] == "daily")
+        next_source = {**daily, "effectiveFrom": str(THROUGH)}
+        daily["effectiveUntil"] = str(THROUGH)
+        commodities.append({**soybean, "id": "soybean-reassigned", "sources": [next_source]})
+        (path / "commodities.json").write_bytes(encode(commodities))
+        registry = Registry(path)
+        archive = Archive(self.root / "reassigned-archive")
+        inventory = {THROUGH - timedelta(days=age): [] for age in range(30)}
+        for day, modal in ((THROUGH - timedelta(days=1), 4100), (THROUGH, 4200)):
+            rows = [{"state": "Madhya Pradesh", "district": "Dewas", "market": "Dewas mandi",
+                     "commodity": "Soybean", "variety": "Yellow", "grade": "FAQ",
+                     "arrival_date": day.strftime("%d/%m/%Y"),
+                     "min_price": modal, "modal_price": modal, "max_price": modal}]
+            inventory[day] = [source_receipt(archive, day, "daily", rows)]
+        window = replay_window(archive, THROUGH, registry, execution_day=THROUGH, inventory=inventory)
+        pointer, files = build_bundle(window, registry, config, self.health)
+        base = pointer["basePath"]
+        self.assertIn(base + "history/mp/soybean/001.json", files)
+        for crop, modal, day in (("soybean", 4100, "2026-12-05"), ("soybean-reassigned", 4200, "2026-12-06")):
+            with self.subTest(crop=crop):
+                self.assertIn(base + f"quotes/mp/{crop}.json", files)
+                quotes = decode(files[base + f"quotes/mp/{crop}.json"])
+                row, = quotes["rows"]
+                self.assertEqual((row[:5], quotes["receipts"][row[6]]["date"]),
+                                 (["mp-dewas-main", "Yellow", "FAQ", modal, modal], day))
+        validate_bundle(files)
+
+    def test_invalid_surveyed_gates_are_dropped_before_staging(self):
+        for index, (coordinates, verified_on, reason) in enumerate((
+            ([181, 23], "2026-12-06", "surveyed_gate_invalid_coordinates"),
+            ([76, "23"], "2026-12-06", "surveyed_gate_invalid_coordinates"),
+            ([76, 23], "2026-02-30", "surveyed_gate_invalid_date"),
+            ([76, 23], None, "surveyed_gate_invalid_date"),
+        )):
+            with self.subTest(reason=reason):
+                config = deepcopy(self.config)
+                config.market_geo["mp-dewas-main"]["gate"] = {"precision": "surveyed_gate",
+                    "coordinates": coordinates, "date": verified_on, "source": "reviewed_override"}
+                stage = self.root / f"invalid-gate-{index}"
+                result = write_bundle(self.window, stage, self.registry, config, self.health)
+                base = stage / result.manifest["basePath"]
+                district = read_json(base / "districts/mp-dewas.json")
+                market = next(item for item in district["markets"] if item["id"] == "mp-dewas-main")
+                self.assertEqual((market["gate"], market["verifiedOn"], market["reviewReason"]), (None, None, reason))
+                routes = {item["marketId"]: item for item in district["routes"]}
+                self.assertEqual(routes["mp-dewas-main"]["destinationMethod"], "osm_town")
+                self.assertIn("mp-indore-main", routes)
+                self.assertEqual(read_json(base / "health/mp.json")["droppedGates"], 1)
+                self.assertEqual(read_json(base / "health.json")["incidents"], [])
+
+    def test_unanchored_district_keeps_its_verified_local_price(self):
+        district = self.shard("districts/mp-unanchored.json")
+        self.assertIsNone(district["anchor"])
+        self.assertEqual(district["neighbourIds"], [])
+        self.assertEqual([item["id"] for item in district["markets"]], ["mp-unknown-anchor"])
+        self.assertEqual(district["availability"], [
+            {"cropId": "mustard", "lastQuoteDate": "2026-12-06", "fresh": 1, "carried": 0, "comparableLots": 0}])
+        route, = district["routes"]
+        self.assertEqual((route["marketId"], route["oneWayKm"], route["method"], route["reason"]),
+                         ("mp-unknown-anchor", None, "unknown", "origin_anchor_missing"))
+        self.assertEqual(district["validatedRoutes"], [])
+        self.assertNotIn("mp-unknown-anchor", {item["id"] for item in self.shard("districts/mp-dewas.json")["markets"]})
+        quotes = self.shard("quotes/mp/mustard.json")
+        row, = [row for row in quotes["rows"] if row[0] == "mp-unknown-anchor"]
+        self.assertEqual((row[4], quotes["receipts"][row[6]]["date"]), (6600, "2026-12-06"))
+        validate_bundle(self.files)
+
     def test_pending_market_transition_keeps_both_scopes(self):
         _, config = fixture_registry(self.root / "transition")
         for alias in config.aliases[:]:
@@ -453,7 +585,8 @@ class ComparisonPublisherTests(unittest.TestCase):
         route = next(item for item in self.shard("districts/mp-ujjain.json")["routes"] if item["marketId"] == "mp-fallback")
         self.assertEqual(route["destinationMethod"], "district_fallback")
         self.assertEqual(self.shard("districts/mp-unanchored.json")["neighbourIds"], [])
-        self.assertFalse(self.shard("districts/mp-unanchored.json")["markets"])
+        self.assertEqual([item["id"] for item in self.shard("districts/mp-unanchored.json")["markets"]],
+                         ["mp-unknown-anchor"])
         self.assertNotIn("mp-unanchored", {item["districtId"] for item in self.shard("geography/anchors.json")["districts"]})
 
     def test_gross_only_unit_coverage_and_unreported_state(self):
@@ -471,7 +604,9 @@ class ComparisonPublisherTests(unittest.TestCase):
         self.assertEqual((row[4], part["receipts"][row[6]]["date"]), (Decimal("6750.25"), "2026-11-29"))
         other = self.shard("gross/mp/mustard/001.json")
         self.assertEqual({item["id"]: item["channel"] for item in other["markets"]},
-                         {"mp-retail": "other", "mp-unknown-anchor": "wholesale", "mp-unreviewed": None})
+                         {"mp-retail": "other", "mp-unreviewed": None})
+        local, = self.shard("districts/mp-unanchored.json")["markets"]
+        self.assertEqual((local["id"], local["channel"]), ("mp-unknown-anchor", "wholesale"))
         self.assertNotIn(self.base + "quotes/mp/tur.json", self.files)
         self.assertNotIn("tur", {item["cropId"] for item in self.shard("districts/mp-ujjain.json")["availability"]})
         exclusions = self.shard("health/mp.json")["exclusions"]
@@ -491,7 +626,8 @@ class ComparisonPublisherTests(unittest.TestCase):
         self.assertNotIn("Age eight", by_variety)
         self.assertNotIn("Blocked lot", by_variety)
         history = self.shard("history/mp/soybean/001.json")
-        self.assertEqual({item["variety"] for item in history["lots"]}, {"Yellow", "Age eight", "Other"})
+        self.assertEqual({item["variety"] for item in history["lots"]}, {"Yellow", "Age eight"})
+        self.assertIn("seed_example_only", age_seven[7])
         availability = {item["cropId"]: item for item in self.shard("districts/mp-dewas.json")["availability"]}
         self.assertEqual(availability["barley"]["lastQuoteDate"], "2026-10-30")
         self.assertEqual(availability["wheat"]["lastQuoteDate"], "2026-11-22")
@@ -564,10 +700,10 @@ class ComparisonPublisherTests(unittest.TestCase):
             self.assertEqual(result.manifest["days"][0]["dayStatus"], "final")
             release = stage / result.manifest["basePath"]
             self.assertEqual({p.relative_to(release).as_posix() for p in release.glob("quotes/*/*.json")},
-                             {"quotes/mp/lentil-masur-whole.json", "quotes/up/wheat.json"})
+                             {"quotes/gj/bottle-gourd.json", "quotes/gj/tomato.json",
+                              "quotes/mp/lentil-masur-whole.json", "quotes/up/wheat.json"})
             self.assertEqual({p.relative_to(release).as_posix() for p in release.glob("gross/*/*/*.json")},
-                             {"gross/gj/bottle-gourd/001.json", "gross/gj/tomato/001.json",
-                              "gross/kl/cucumbar-kheera/001.json"})
+                             {"gross/kl/cucumbar-kheera/001.json"})
             self.assertFalse((release / "quotes/mp/wheat.json").exists())
             self.assertFalse((release / "gross/mp/wheat").exists())
             self.assertFalse((release / "history/mp/wheat").exists())
