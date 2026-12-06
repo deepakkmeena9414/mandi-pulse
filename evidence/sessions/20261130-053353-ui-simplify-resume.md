@@ -1,6 +1,6 @@
 Finished all 16 v6 UI fixes in `web/`. All 130 tests passed, along with `npm run lint`, `npm run typecheck`, and `npm run build`.
 
-Verified the local production build in Chromium at **430×932 in both themes** and **320×932 at 130% text size in both themes**. Saved 42 screenshots and compared them with the v6 prototype. The first Today route transferred **146.87 KB in English** and **149.80 KB in Hindi**, both under the 150 KB gzip budget. In the throttled cold run, the splash was visible at 1.62 s and the answer appeared at 5.42 s. [Screenshots and verification](~/Desktop/mandi-pulse-worktrees/simplify/web/evidence/ui-simplify/README.md)
+Verified the local production build in Chromium at **430×932 in both themes** and **320×932 at 130% text size in both themes**. Saved 42 screenshots and compared them with the v6 prototype. The first Today route transferred **146.87 KB in English** and **149.80 KB in Hindi**, both under the 150 KB gzip budget. In the throttled cold run, the splash was visible at 1.62 s and the answer appeared at 5.42 s. [Screenshots and verification](../../web/evidence/ui-simplify/README.md)
 
 | Item | Change | Test | Status |
 |---|---|---|---|
