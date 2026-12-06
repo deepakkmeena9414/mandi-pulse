@@ -194,3 +194,197 @@ export interface HealthReport extends Attempt {
   }[]
   missingDates: readonly string[]
 }
+
+export interface V2Shard {
+  schemaVersion: 2
+  releaseId: string
+}
+
+export interface V2Day {
+  date: string
+  dayStatus: 'so_far' | 'final'
+  finalizedAt: string | null
+  historicalReceiptId: string | null
+}
+
+export interface V2Manifest extends V2Shard {
+  configRevision: string
+  basePath: string
+  cataloguePath: string
+  arrivalDate: string
+  fetchedAt: string
+  days: readonly V2Day[]
+}
+
+export interface V2Catalogue extends V2Shard {
+  configRevision: string
+  states: readonly (Pick<District, 'id' | 'names'> & {
+    lgdCode: string
+    kind: 'state' | 'ut'
+    sourceLabels: readonly string[]
+    hasComparison: boolean
+    hasGross: boolean
+    hasPolygons: boolean
+  })[]
+  vehicles: readonly Vehicle[]
+  rules: Pick<Rules, 'directionEnabled' | 'deadbandPct' | 'minDaysPerWeek'>
+  anchorsPath: 'geography/anchors.json'
+}
+
+export interface V2State extends V2Shard {
+  stateId: string
+  districts: readonly (Pick<District, 'id' | 'names'> & { searchAliases: readonly string[] })[]
+  marketIds: readonly string[]
+  crops: readonly (Pick<Catalogue['crops'][number], 'id' | 'names' | 'sourceLabel'> & {
+    searchAliases: readonly string[]
+    category: string
+    reportingMarkets: number
+    hasQuotes: boolean
+    hasHistoryDirectory: boolean
+  })[]
+}
+
+export interface V2District extends V2Shard {
+  stateId: string
+  districtId: string
+  anchor: Coordinates | null
+  neighbourIds: readonly string[]
+  markets: readonly (Omit<Market, 'channel' | 'displayDistrictId' | 'searchAliases'> & {
+    channel: 'wholesale'
+    displayDistrictId: string
+    searchAliases: readonly string[]
+    reviewReason: string | null
+  })[]
+  routes: readonly (Omit<Route, 'destinationMethod'> & {
+    destinationMethod: DestinationMethod | null
+    source: string | null
+    reason: string | null
+  })[]
+  availability: readonly {
+    cropId: string
+    fresh: number
+    carried: number
+    lastQuoteDate: string | null
+    comparableLots: number
+  }[]
+  validatedRoutes: Rules['validatedRoutes']
+}
+
+export interface V2Receipt {
+  id: string
+  date: string
+  fetchedAt: string
+  source: 'daily' | 'historical'
+}
+
+export type V2QuoteRow = readonly [
+  marketId: string, variety: string, grade: string,
+  min: number, modal: number, max: number, receipt: number, flags: readonly string[],
+]
+
+export interface V2Observation extends Lot {
+  marketId: string
+  min: number
+  modal: number
+  max: number
+  flags: readonly string[]
+  arrivalDate: string
+  fetchedAt: string
+  dayStatus: V2Day['dayStatus']
+  carriedForward: boolean
+  dailyOnly: boolean
+  source: V2Receipt['source']
+  receiptId: string
+}
+
+export type V2HistoryReference = readonly [
+  firstMarketId: string, lastMarketId: string, partId: string,
+  splitLot: readonly [variety: string, grade: string] | null,
+]
+
+export interface V2Pair extends V2Shard {
+  stateId: string
+  cropId: string
+}
+
+export interface V2Quotes extends V2Pair {
+  receipts: readonly V2Receipt[]
+  rows: readonly V2QuoteRow[]
+  history: readonly V2HistoryReference[]
+}
+
+export interface V2HistoryDirectory extends V2Pair {
+  parts: readonly V2HistoryReference[]
+}
+
+export interface V2HistoryPart extends V2Pair {
+  partId: string
+  receipts: readonly V2Receipt[]
+  lots: readonly (Lot & {
+    marketId: string
+    points: readonly (readonly [dayOffset: number, min: number, modal: number, max: number, receipt: number])[]
+  })[]
+}
+
+export interface V2GrossIndex extends V2Shard {
+  stateId: string
+  crops: readonly (Pick<V2State['crops'][number], 'id' | 'names' | 'sourceLabel' | 'category'> & {
+    parts: readonly { id: string; marketIds: readonly string[] }[]
+  })[]
+}
+
+export interface V2GrossPart extends V2Pair {
+  partId: string
+  markets: readonly {
+    id: string
+    names: Names
+    sourceTuple: Market['sourceTuple']
+    districtId: string | null
+    reason: 'district_unknown' | 'channel_unverified' | 'comparison_unavailable'
+  }[]
+  receipts: readonly V2Receipt[]
+  rows: readonly V2QuoteRow[]
+}
+
+export interface V2Anchors extends V2Shard {
+  districts: readonly {
+    stateId: string
+    districtId: string
+    names: Names
+    anchor: Coordinates
+  }[]
+}
+
+export interface V2Polygons extends V2Shard {
+  stateId: string
+  attribution: GeographyAttribution
+  type: Boundaries['type']
+  features: Boundaries['features']
+}
+
+export interface V2Health {
+  schemaVersion: 2
+  lastComplete: Capture | null
+  dueSlot: { scheduledAt: string; status: 'pending' | 'ok' | 'late' | 'failed' }
+  feeds: readonly {
+    source: V2Receipt['source']
+    targetDate: string
+    checkedAt: string
+    status: 'awaiting_final' | 'ok' | 'empty' | 'partial' | 'failed' | 'unchanged'
+  }[]
+  incidents: readonly string[]
+}
+
+export interface V2ReleaseHealth extends V2Health {
+  releaseId: string
+  days: readonly V2Day[]
+  reportingStates: number
+  reportingMarkets: number
+}
+
+export interface V2StateHealth extends V2Shard {
+  stateId: string
+  reportingMarkets: number
+  crops: readonly { cropId: string; reportingMarkets: number; rows: number }[]
+  exclusions: readonly { sourceLabel: string; reason: string; rows: number }[]
+}

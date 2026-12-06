@@ -1,4 +1,4 @@
-import type { District, ReleaseBundle, Lot, QuoteShard } from './contracts'
+import type { District, ReleaseBundle, Lot, QuoteShard, V2District } from './contracts'
 
 const istDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -42,4 +42,8 @@ export function lotOptions(quotes: readonly Lot[]) {
     const second = lotKey(b.lot)
     return b.count - a.count || (first < second ? -1 : first > second ? 1 : 0)
   }).map(({ lot }) => lot)
+}
+
+export function v2DistrictMarkets(district: V2District, cropId: string) {
+  return district.markets.filter(({ cropIds }) => cropIds.includes(cropId))
 }

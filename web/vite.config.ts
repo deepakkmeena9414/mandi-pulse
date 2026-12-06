@@ -11,6 +11,15 @@ function offlineShell(): Plugin {
   return {
     name: 'mandi-pulse-offline-shell',
     apply: 'build',
+    buildStart() {
+      // The pilot entry has no national UI yet. Keep the opt-in reader available as a lazy build entry.
+      this.emitFile({
+        type: 'chunk',
+        name: 'published-v2',
+        id: fileURLToPath(new URL('./src/lib/published-v2.ts', import.meta.url)),
+        preserveSignature: 'strict',
+      })
+    },
     generateBundle: {
       order: 'post',
       handler(_options, bundle) {
@@ -21,20 +30,19 @@ function offlineShell(): Plugin {
         ]
         const shell = [...assets, 'manifest.webmanifest', ...publicAssets]
         const worker = readFileSync(new URL('./src/service-worker.js', import.meta.url), 'utf8')
-        const manifest = readFileSync(new URL('./public/manifest.webmanifest', import.meta.url))
-        const hash = createHash('sha256').update(worker).update(manifest)
-        for (const path of assets) {
-          const file = bundle[path]!
-          hash.update(file.type === 'asset' ? file.source : file.code)
-        }
-        for (const path of publicAssets) {
-          hash.update(readFileSync(fileURLToPath(new URL(`./public/${path}`, import.meta.url))))
-        }
+        const digests = shell.map((path) => {
+          const file = bundle[path]
+          const bytes = file ? (file.type === 'asset' ? file.source : file.code)
+            : readFileSync(new URL(`./public/${path}`, import.meta.url))
+          return createHash('sha256').update(bytes).digest('hex')
+        })
+        const hash = createHash('sha256').update(worker).update(JSON.stringify([shell, digests]))
         this.emitFile({
           type: 'asset',
           fileName: 'sw.js',
           source: worker.replace("/* @version */ ''", JSON.stringify(hash.digest('hex').slice(0, 16)))
-            .replace('/* @shell */ []', JSON.stringify(shell)),
+            .replace('/* @shell */ []', JSON.stringify(shell))
+            .replace('/* @digests */ []', JSON.stringify(digests)),
         })
       },
     },
@@ -45,6 +53,7 @@ const commit = process.env.GITHUB_SHA ?? ''
 
 export default defineConfig({
   base: '/mandi-pulse/',
+  build: { target: ['chrome107', 'edge107', 'firefox104', 'safari16'] },
   // Hash the final HTML before the offline shell hashes and precaches it.
   plugins: [react(), tailwind(), contentSecurityPolicy(), offlineShell()],
   define: {

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { release } from '../../fixtures/nov-29'
-import { firstOpenSelection, loadAboutManifest, loadBundle, loadHealth, reconcileHealth } from './published'
+import { firstOpenSelection, loadAboutManifest, loadBundle, loadHealth, publishedReader, reconcileHealth } from './published'
 import { legacyDefaultSelection } from './example-costs'
 import type { HealthReport } from './contracts'
 import { InvalidBundle } from './validate'
+import { loadSettings, settingsKey } from './settings'
 
 const selection = { districtId: 'hoshiarpur', cropId: 'radish' }
 const prefix = 'data/v1/'
@@ -33,7 +34,7 @@ let offline: boolean
 const fetchFile = vi.fn(async (url: string) => {
   if (offline) throw new TypeError('Network unavailable')
   const path = new URL(url).pathname.replace(/^\/mandi-pulse\//, '')
-  return files.has(path) ? Response.json(files.get(path)) : new Response(null, { status: 404 })
+  return files.has(path) ? new Response(JSON.stringify(files.get(path))) : new Response(null, { status: 404 })
 })
 
 beforeEach(() => {
@@ -64,6 +65,29 @@ afterEach(() => {
 })
 
 describe('published v1 bundle', () => {
+  it.each([false, true])('reopens a saved pilot selection without static Response.json (legacy entry=%s)', async (legacy) => {
+    const LegacyResponse = Response
+    vi.stubGlobal('Response', class extends Response {})
+    Object.defineProperty(Response, 'json', { value: undefined })
+    localStorage.setItem(settingsKey, JSON.stringify({ ...selection, trip: { loadQuintals: 17 } }))
+    try {
+      const settings = loadSettings()
+      const before = await loadBundle(settings)
+      expect(before.cacheUnavailable).toBe(false)
+      const [key, entry] = [...stored].find(([key]) => key.endsWith('/__saved/selection/hoshiarpur/radish'))!
+      expect(entry.headers.get('content-type')).toBe('application/json')
+      if (legacy) stored.set(key, LegacyResponse.json(await entry.clone().json()))
+      offline = true
+      expect(publishedReader()).toBe(publishedReader('v1'))
+      await expect(publishedReader().loadBundle(settings)).resolves.toMatchObject({ saved: true, release: before.release })
+      expect(settings.trip.loadQuintals).toBe(17)
+      expect(fetchFile.mock.calls.every(([url]) => url.includes('/data/v1/'))).toBe(true)
+    } finally {
+      localStorage.removeItem(settingsKey)
+    }
+  })
+
+
   it('assembles and caches the published default with the original manifest, including offline', async () => {
     files.set(manifest.cataloguePath, { ...catalogue, defaults: selection })
     const initial = await loadBundle(legacyDefaultSelection, undefined, true)

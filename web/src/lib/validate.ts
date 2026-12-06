@@ -201,3 +201,8 @@ export function health(value: unknown) {
   unique(result.coverage, ({ stateId, cropId }) => `${stateId}/${cropId}`)
   return result
 }
+
+export const publishedChecks = {
+  shape, list, nullable, literal, string, httpsUrl, numeric, integer, count, date, timestamp, tuple,
+  coordinates, names, identity, place, lot, prices, validate, unique,
+}
