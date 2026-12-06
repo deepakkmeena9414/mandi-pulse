@@ -1,5 +1,6 @@
 """Offline tests for the deployed handler and the signed pipeline transport."""
 
+import errno
 import io
 import json
 import os
@@ -10,7 +11,7 @@ from contextlib import redirect_stdout
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from email.message import Message
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -188,9 +189,18 @@ class HandlerTests(unittest.TestCase):
         self.assertNotIn("location", response["headers"])
         self.connection.request.assert_called_once()
 
-    def test_truncated_rate_limit_response_keeps_status_and_safe_retry_after(self):
+    @patch.object(proxy, "datetime", wraps=datetime)
+    def test_truncated_rate_limit_response_keeps_status_and_safe_retry_after(self, clock):
+        clock.now.return_value = NOW
         for retry_after, expected in (
             ("90", "90"), ("Sun, 29 Nov 2026 11:32:00 GMT", "Sun, 29 Nov 2026 11:32:00 GMT"),
+            ("Sunday, 29-Nov-26 11:32:00 GMT", "Sun, 29 Nov 2026 11:32:00 GMT"),
+            ("Sun Nov 29 11:32:00 2026", "Sun, 29 Nov 2026 11:32:00 GMT"),
+            ("Fri Dec  4 11:32:00 2026", "Fri, 04 Dec 2026 11:32:00 GMT"),
+            ("Fri Dec 04 11:32:00 2026", "Fri, 04 Dec 2026 11:32:00 GMT"),
+            ("Sunday, 31-Nov-26 11:32:00 GMT", None), ("Mon Nov 29 11:32:00 2026", None),
+            ("Fri Dec  04 11:32:00 2026", None), ("Sun, 29 Nov 2026 11:32:00 +0000", None),
+            ("Sun Nov 29 11:32:00 2026 extra", None), ("９０", None), ("-1", None),
             ("tomorrow", None), (f"90 {KEY}", None), ("90\r\nX-Extra: value", None),
         ):
             with self.subTest(retry_after=retry_after):
@@ -204,6 +214,31 @@ class HandlerTests(unittest.TestCase):
                 self.assertEqual(response["headers"].get("retry-after"), expected)
                 self.assertEqual(response["headers"]["content-type"], "application/json")
                 self.assertEqual(json.loads(body), {"error": "upstream_body_unavailable"})
+
+    @patch.object(proxy, "datetime", wraps=datetime)
+    def test_retry_after_rfc850_uses_rolling_fifty_year_window(self, clock):
+        clock.now.return_value = NOW
+        for value, expected in (
+            ("Sunday, 29-Nov-76 11:30:15 GMT", "Sun, 29 Nov 2076 11:30:15 GMT"),
+            ("Monday, 29-Nov-76 11:30:16 GMT", "Mon, 29 Nov 1976 11:30:16 GMT"),
+        ):
+            with self.subTest(value=value):
+                self.connection.getresponse.return_value = upstream_response(b'{}', 429, {"Retry-After": value})
+                response, _ = self.call(event())
+                self.assertEqual(response["headers"]["retry-after"], expected)
+
+    @patch.object(proxy, "datetime", wraps=datetime)
+    def test_normalised_retry_after_cannot_echo_the_key(self, clock):
+        clock.now.return_value = NOW
+        key = "2026"
+        request = event(headers={"X-DataGov-Key": key})
+        for value in ("2026", "Sunday, 29-Nov-26 11:32:00 GMT"):
+            with self.subTest(value=value):
+                self.connection.getresponse.return_value = upstream_response(
+                    b'{}', 429, {"Retry-After": value},
+                )
+                response, _ = self.call(request)
+                self.assertNotIn("retry-after", response["headers"])
 
     def test_malformed_rate_limit_json_keeps_status_and_retry_after(self):
         self.connection.getresponse.return_value = upstream_response(b'{"bad', 429, {"Retry-After": "45"})
@@ -272,6 +307,29 @@ class _Wire(io.RawIOBase):
 
 
 class DeadlineTests(unittest.TestCase):
+    def test_tries_ipv4_when_ipv6_socket_creation_fails_within_deadline(self):
+        ipv6_address = ("2001:db8::1", 443, 0, 0)
+        ipv4_address = ("192.0.2.1", 443)
+        addresses = [
+            (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ipv6_address),
+            (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ipv4_address),
+        ]
+        ipv4_socket = MagicMock()
+        context = MagicMock()
+        connection = proxy.DeadlineHTTPSConnection("api.data.gov.in", deadline=45, context=context)
+        with patch.object(proxy, "_resolve", return_value=addresses) as resolve, patch.object(
+            proxy.time, "monotonic", side_effect=[5, 8, 9, 12, 17]
+        ), patch.object(socket, "socket", side_effect=[OSError(errno.EAFNOSUPPORT, "IPv6 unavailable"),
+                                                       ipv4_socket]) as create_socket:
+            connection.connect()
+        resolve.assert_called_once_with("api.data.gov.in", 443, 45)
+        self.assertEqual(create_socket.call_args_list, [call(*address[:3]) for address in addresses])
+        ipv4_socket.connect.assert_called_once_with(ipv4_address)
+        self.assertEqual(ipv4_socket.settimeout.call_args_list, [call(36), call(33)])
+        context.wrap_socket.assert_called_once_with(ipv4_socket, server_hostname="api.data.gov.in")
+        self.assertIs(connection.sock, context.wrap_socket.return_value)
+        connection.sock.settimeout.assert_called_once_with(28)
+
     def test_remaining_deadline_applies_to_header_and_chunk_framing_reads(self):
         clock = [0]
         wire = _Wire(clock, (
@@ -405,11 +463,56 @@ class FeedTests(unittest.TestCase):
                 collector.collect()
 
     def test_repeated_page_at_new_offset_fails_closed(self, _sleep):
-        two_rows = self.raw[:2]
-        bodies = iter((page(two_rows, total=4), page(two_rows, total=4, offset=2)))
-        with self.assertRaisesRegex(collect.CaptureError, "^repeated_page$") as caught:
-            collect.collect_pages(HISTORICAL_DAY, lambda _: next(bodies), source="historical")
-        self.assertEqual((caught.exception.status, caught.exception.received), ("partial", 2))
+        first, second = self.raw[:2]
+        for earlier, later in (
+            ([first, second], [first, second]),
+            ([first, second], [second, first]),
+            ([first, first, second], [first, second, first]),
+        ):
+            with self.subTest(earlier=earlier, later=later):
+                total = len(earlier) + len(later)
+                bodies = iter((page(earlier, total=total), page(later, total=total, offset=len(earlier))))
+                with self.assertRaisesRegex(collect.CaptureError, "^repeated_page$") as caught:
+                    collect.collect_pages(HISTORICAL_DAY, lambda _: next(bodies), source="historical")
+                self.assertEqual((caught.exception.status, caught.exception.received), ("partial", len(earlier)))
+
+    def test_partial_page_overlap_preserves_all_rows_in_order(self, _sleep):
+        first, second, third = self.raw[:3]
+        for earlier, later in (
+            ([first, second], [second]),
+            ([first, second], [second, third]),
+            ([first, first, second], [first, second, second]),
+            ([first], [first | {"Commodity_Code": 999}]),
+        ):
+            with self.subTest(earlier=earlier, later=later):
+                total = len(earlier) + len(later)
+                bodies = iter((page(earlier, total=total), page(later, total=total, offset=len(earlier))))
+                capture = collect.collect_pages(HISTORICAL_DAY, lambda _: next(bodies), source="historical")
+                self.assertEqual(capture.records, earlier + later)
+                self.assertEqual(capture.request_count, 2)
+
+    def test_historical_total_shrink_reprobes_and_collects_from_zero(self, _sleep):
+        for echoed_offset in (2, 1):
+            with self.subTest(echoed_offset=echoed_offset):
+                collector = collect.LivePages(KEY, HISTORICAL_DAY, "historical")
+                # Keep the version token constant to exercise total drift on its own.
+                responses = (
+                    page(self.raw[:1], total=4, limit=1), page(self.raw[:2], total=4),
+                    page([], total=1, offset=echoed_offset),
+                    page(self.raw[2:3], limit=1), page(self.raw[2:3]),
+                )
+                with patch.object(collector.opener, "open", side_effect=map(page_response, responses)) as opened:
+                    if echoed_offset == 2:
+                        capture = collector.collect()
+                        self.assertEqual((capture.records, capture.request_count), (self.raw[2:3], 5))
+                    else:
+                        with self.assertRaisesRegex(collect.CaptureError, "^offset_drift$"):
+                            collector.collect()
+                queries = [parse_qs(urlsplit(request.args[0].full_url).query) for request in opened.call_args_list]
+                expected = [("0", "1"), ("0", "1000"), ("2", "1000")]
+                if echoed_offset == 2:
+                    expected += [("0", "1"), ("0", "1000")]
+                self.assertEqual([(query["offset"][0], query["limit"][0]) for query in queries], expected)
 
     def test_probe_version_drift_reprobes_from_zero_once(self, _sleep):
         first, second, third = self.raw[:3]

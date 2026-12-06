@@ -226,7 +226,10 @@ class LivePages:
 
     def probe(self) -> Probe:
         page = _parse_page(self._fetch(0, 1), 1)
-        _check_page(page, 0, 1)
+        if page.offset != 0:
+            raise CaptureError("offset_drift")
+        if not _page_count_matches(page, 1):
+            raise CaptureError("page_count_mismatch")
         if page.limit != 1:
             raise CaptureError("probe_limit_mismatch")
         if page.count != min(page.total, 1):
@@ -335,12 +338,9 @@ def _parse_page(body: dict, requested_limit: int) -> _Page:
         raise CaptureError("invalid_page_metadata") from None
 
 
-def _check_page(page: _Page, offset: int, limit: int) -> None:
-    if page.offset != offset:
-        raise CaptureError("offset_drift")
-    if (not isinstance(page.records, list) or page.count != len(page.records)
-            or page.count > min(page.limit, limit) or offset + page.count > page.total):
-        raise CaptureError("page_count_mismatch")
+def _page_count_matches(page: _Page, limit: int) -> bool:
+    return (isinstance(page.records, list) and page.count == len(page.records)
+            and page.count <= min(page.limit, limit) and page.offset + page.count <= page.total)
 
 
 def collect_pages(target: date, fetch_page: Callable[[int], dict], now: Callable[[], datetime] = utc_now,
@@ -380,7 +380,8 @@ def _collect_pages(target: date, fetch_page: Callable[[int], dict], now: Callabl
                     page_token = (page.updated_date, page.updated, page.version)
                 if expected is None:
                     expected, source_token, updated = page.total, page_token, page.source_updated_at
-                _check_page(page, offset, LIMIT)
+                if page.offset != offset:
+                    raise CaptureError("offset_drift")
             except CaptureError as error:
                 raise failure(str(error)) from None
             if probe_result is not None:
@@ -396,6 +397,8 @@ def _collect_pages(target: date, fetch_page: Callable[[int], dict], now: Callabl
                     except CaptureError as error:
                         raise failure(str(error)) from None
                 break
+            if not _page_count_matches(page, LIMIT):
+                raise failure("page_count_mismatch")
             if page.total == 0:
                 raise failure("no_rows", "empty")
             if not page.records:
@@ -409,7 +412,8 @@ def _collect_pages(target: date, fetch_page: Callable[[int], dict], now: Callabl
                 if source == "daily" and probe_result is None and restart == 0:
                     break
                 raise failure("arrival_date_drift", "partial")
-            page_digest = digest(page.records)
+            # Sort only the row digests. Keep multiplicity and leave archive order intact.
+            page_digest = digest(sorted(digest(row) for row in page.records))
             if page_digest in seen_pages:
                 raise failure("repeated_page", "partial")
             seen_pages.add(page_digest)

@@ -7,7 +7,7 @@ import re
 import socket
 import time
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timezone
 from email.utils import format_datetime, parsedate_to_datetime
 from http.client import HTTPException, HTTPResponse, HTTPSConnection
 from queue import Empty, Queue
@@ -23,6 +23,16 @@ UPSTREAM_TIMEOUT = 45
 READ_CHUNK = 64 * 1024
 # Base64 adds four bytes per three raw bytes. Leave room for the Lambda JSON envelope.
 MAX_BODY_BYTES = 4_400_000
+
+_HTTP_MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+_HTTP_CLOCK = r"[0-9]{2}:[0-9]{2}:[0-9]{2}"
+_RFC850_DATE = re.compile(
+    r"(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), "
+    rf"([0-9]{{2}})-([A-Z][a-z]{{2}})-([0-9]{{2}}) ({_HTTP_CLOCK}) GMT"
+)
+_ASCTIME_DATE = re.compile(
+    rf"([A-Z][a-z]{{2}}) ([A-Z][a-z]{{2}}) ([0-9]{{2}}| [0-9]) ({_HTTP_CLOCK}) ([0-9]{{4}})"
+)
 
 
 class ResponseTooLarge(ValueError):
@@ -98,13 +108,15 @@ class DeadlineHTTPSConnection(HTTPSConnection):
         # Budget DNS, all address candidates and the TLS handshake together.
         addresses = _resolve(self.host, self.port, self.deadline)
         for family, kind, protocol, _, address in addresses:
-            remaining = remaining_time(self.deadline)
-            candidate = socket.socket(family, kind, protocol)
+            remaining_time(self.deadline)
+            candidate = None
             try:
-                candidate.settimeout(remaining)
+                candidate = socket.socket(family, kind, protocol)
+                candidate.settimeout(remaining_time(self.deadline))
                 candidate.connect(address)
             except OSError:
-                candidate.close()
+                if candidate is not None:
+                    candidate.close()
                 continue
             self.sock = candidate
             break
@@ -180,14 +192,36 @@ def _query(raw: str, date_filter: str) -> dict[str, str]:
     return params
 
 
+def _normalise_http_date(value: str) -> str:
+    if rfc850 := _RFC850_DATE.fullmatch(value):
+        weekday, day, month, short_year, clock = rfc850.groups()
+        # Use the most recent matching year no more than 50 years ahead.
+        now = datetime.now(timezone.utc)
+        latest_year = now.year + 50
+        year = latest_year - (latest_year - int(short_year)) % 100
+        date_and_time = (_HTTP_MONTHS.index(month) + 1, int(day), clock)
+        if year == latest_year and date_and_time > (now.month, now.day, now.strftime("%H:%M:%S")):
+            year -= 100
+        value = f"{weekday[:3]}, {day} {month} {year:04d} {clock} GMT"
+    elif asctime := _ASCTIME_DATE.fullmatch(value):
+        weekday, month, day, clock, year = asctime.groups()
+        value = f"{weekday}, {int(day):02d} {month} {year} {clock} GMT"
+
+    # A strict round trip rejects impossible dates, wrong weekdays and extra text.
+    if format_datetime(parsedate_to_datetime(value), usegmt=True) != value:
+        raise ValueError("Invalid HTTP date")
+    return value
+
+
 def _retry_after(value: str | None, key: str) -> dict[str, str]:
     if not value or len(value) > 128 or not value.isascii() or not value.isprintable() or key in value:
         return {}
     if not value.isdecimal():
         try:
-            if format_datetime(parsedate_to_datetime(value), usegmt=True) != value:
-                return {}
+            value = _normalise_http_date(value)
         except (ValueError, TypeError, OverflowError):
+            return {}
+        if key in value:
             return {}
     return {"retry-after": value}
 

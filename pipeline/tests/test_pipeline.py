@@ -90,6 +90,23 @@ class CollectionTests(unittest.TestCase):
             collect_pages(DAY, lambda _: next(pages))
         self.assertEqual(error.exception.status, "partial")
 
+    def test_daily_total_shrink_restarts_and_discards_first_prefix(self):
+        first, second, third = read_json(fixture("punjab-markets"))["records"][:3]
+        pages = iter((
+            self.page(total=4, rows=[first, second]),
+            self.page(offset=2, total=1, rows=[]),
+            self.page(rows=[third]),
+        ))
+        calls = []
+
+        def fetch(offset):
+            calls.append(offset)
+            return next(pages)
+
+        capture = collect_pages(DAY, fetch, now=lambda: FETCHED)
+        self.assertEqual(calls, [0, 2, 0])
+        self.assertEqual((capture.records, capture.request_count), ([third], 3))
+
     def test_http_200_body_error_and_mismatched_count(self):
         for body, reason in (
             ({"status": "error", "message": '{"status":400}'}, "api_body_error"),
