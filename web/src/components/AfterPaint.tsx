@@ -2,18 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { afterPaint } from '../lib/after-paint'
 
-export function AfterPaint({ className, desktop = false, children }: {
+export function AfterPaint({ className, minWidth = 0, children }: {
   className?: string
-  desktop?: boolean
+  minWidth?: number
   children: ReactNode
 }) {
   const slot = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)
   useEffect(() => {
     const node = slot.current!
-    const wide = desktop ? matchMedia('(min-width: 880px)') : undefined
+    const wide = minWidth ? matchMedia(`(min-width: ${minWidth}px)`) : undefined
     let observer: IntersectionObserver | undefined
-    const show = () => setVisible(true)
+    const show = () => { if (!wide || wide.matches) setVisible(true) }
     const observe = () => {
       observer?.disconnect()
       if (wide && !wide.matches) { setVisible(false); return }
@@ -34,6 +34,6 @@ export function AfterPaint({ className, desktop = false, children }: {
       observer?.disconnect()
       wide?.removeEventListener('change', observe)
     }
-  }, [desktop])
+  }, [minWidth])
   return <div className={className} ref={slot}>{visible && children}</div>
 }

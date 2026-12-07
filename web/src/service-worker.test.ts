@@ -245,3 +245,20 @@ it('does not store an HTML response served at an optional scene URL', async () =
   await worker.fetch(url)
   expect(sw.store.get(shellName(a))?.has(url)).toBe(false)
 })
+
+it.each([
+  ['regions/manifest.json', 'application/json'],
+  ['regions/art/mp.svg', 'image/svg+xml'],
+  ['regions/photo/mp.jpg', 'image/jpeg'],
+])('caches %s only when requested and serves it offline', async (path, type) => {
+  const sw = harness()
+  const worker = sw.worker(a)
+  const url = scope + path
+  await worker.install()
+  expect(worker.network.mock.calls.map(([request]) => request.url)).not.toContain(url)
+  sw.assetFailures.set(url, basic('regional fixture', url, { headers: { 'Content-Type': type } }))
+  expect(await (await worker.fetch(url))?.text()).toBe('regional fixture')
+  expect(sw.store.get(shellName(a))?.has(url)).toBe(true)
+  worker.network.mockRejectedValue(new Error('Offline fixture'))
+  expect(await (await worker.fetch(url))?.text()).toBe('regional fixture')
+})

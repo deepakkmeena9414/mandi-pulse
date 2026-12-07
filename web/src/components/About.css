@@ -29,3 +29,5 @@
 .clear-data-dialog .actions { margin-block-start: 8px; }
 .clear-data-dialog .actions > * { flex: 1 1 auto; }
 .clear-data-dialog .clear-data-confirm:enabled { border-color: var(--loss); color: var(--loss); }
+
+.image-credits li { padding-block: 8px; border-block-start: 1px solid var(--divider); overflow-wrap: anywhere; }

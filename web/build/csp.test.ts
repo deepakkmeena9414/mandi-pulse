@@ -77,7 +77,7 @@ it('protects the real production HTML and precaches the lazy About route', async
   const serviceWorker = asset(result, 'sw.js')
   expect(serviceWorker).toContain(JSON.stringify(about.fileName))
   const precache = JSON.parse(serviceWorker.match(/^const shell = (\[.*\])$/m)![1]!) as string[]
-  expect(precache.some((path) => /(?:^|\/)(?:data|gross|geography|history)\//.test(path))).toBe(false)
+  expect(precache.some((path) => /(?:^|\/)(?:data|gross|geography|history|regions)\//.test(path))).toBe(false)
   expect(precache).toContain('apple-touch-icon.png')
   const scenes = JSON.parse(/^const art = (\[.*\])$/m.exec(serviceWorker)![1]!) as string[]
   expect(scenes).toHaveLength(4)

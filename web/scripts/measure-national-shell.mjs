@@ -84,7 +84,7 @@ function comparisonJourneys(data) {
 
 const contentTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.webmanifest': 'application/manifest+json',
-  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png' }
+  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg' }
 
 function startServer(dist, data, workerScripts) {
   const compressed = new Map()
@@ -100,7 +100,7 @@ function startServer(dist, data, workerScripts) {
         const body = readFileSync(path)
         const extension = path.slice(path.lastIndexOf('.'))
         const headers = { 'Content-Type': contentTypes[extension] ?? 'application/octet-stream' }
-        if (values.throttle && contentTypes[extension] && !['.woff2', '.png'].includes(extension) &&
+        if (values.throttle && contentTypes[extension] && !['.woff2', '.png', '.jpg'].includes(extension) &&
             request.headers['accept-encoding']?.includes('gzip')) {
           if (!compressed.has(path)) compressed.set(path, gzipSync(body, { level: 6 }))
           response.writeHead(200, { ...headers, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' }).end(compressed.get(path))
@@ -122,7 +122,7 @@ async function pickComparison(page, origin, journey, language, verifyFocus = fal
   const [state, district, crop] = journey.labels.map((names) => names[language])
   const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' })
   await page.goto(origin + base, { waitUntil: 'commit' })
-  if (hindi) await button('हिन्दी Hindi').click()
+  await button(hindi ? 'हिन्दी Hindi' : 'English English').click()
   await button(hindi ? 'आगे बढ़ें' : 'Continue').click()
   const stateHeading = page.getByRole('heading', { name: hindi ? 'अपना राज्य या केंद्र शासित प्रदेश चुनें' : 'Choose your state or UT' })
   await stateHeading.waitFor()
@@ -153,10 +153,11 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
       language, theme, textScale: 100, alertWhenPays: true, nationalLanguageChosen: true,
       stateId, districtId, cropId, lot: null,
       trip: { vehicleId: 'tractor', loadQuintals: 20, minimumGainPerTrip: 1000, rates: {}, overridesByDistrict: {} },
-    } : { theme, language }
+    } : null
+    const initialSettings = saved ?? (theme === 'dark' ? { theme } : null)
     const fixedTime = Date.parse(`${journey.arrivalDate}T15:30:00+05:30`)
     await context.addInitScript(({ settings, fixedTime, origin }) => {
-      if (globalThis.location.origin !== origin) return
+      if (globalThis.location.origin !== origin || globalThis.top !== globalThis) return
       const { Date, document, MutationObserver, performance } = globalThis
       // Freeze quote freshness without replacing the browser's paint and navigation clock.
       globalThis.Date = new Proxy(Date, {
@@ -164,7 +165,10 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
         construct: (target, args, newTarget) => Reflect.construct(target, args.length ? args : [fixedTime], newTarget),
         get: (target, key, receiver) => key === 'now' ? () => fixedTime : Reflect.get(target, key, receiver),
       })
-      globalThis.localStorage.setItem('mandi-pulse.settings.v1', JSON.stringify(settings))
+      // Init scripts run on every new document. Preserve choices made during this visit.
+      if (settings && !globalThis.localStorage.getItem('mandi-pulse.settings.v1')) {
+        globalThis.localStorage.setItem('mandi-pulse.settings.v1', JSON.stringify(settings))
+      }
       const observer = new MutationObserver(() => {
         const comparison = document.querySelector('.today .hero, .today .state-panel')
         if (!comparison || !comparison.getClientRects().length) return
@@ -172,7 +176,7 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
         globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(() => performance.mark('audit-comparison-paint')))
       })
       observer.observe(document, { attributes: true, childList: true, subtree: true })
-    }, { settings: saved, fixedTime, origin })
+    }, { settings: initialSettings, fixedTime, origin })
     const page = await context.newPage()
     page.setDefaultTimeout(20_000)
     if (values.throttle) {
@@ -185,16 +189,22 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     const requests = []
     const installationRequests = []
     const optionalRequests = []
-    const optional = (url) => /\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(url)
-      || url.startsWith(origin + base + 'regions/')
+    const regional = (url) => url.startsWith(origin + base + 'regions/')
+    const optional = (url) => regional(url) || /\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(url)
     const errors = []
+    const navigations = []
+    page.on('framenavigated', (frame) => {
+      if (frame !== page.mainFrame() || !frame.url().startsWith(origin + base)) return
+      const { pathname, hash } = new URL(frame.url())
+      navigations.push(pathname + hash)
+    })
     const scriptCount = workerScripts.length
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('request', (request) => {
       if (optional(request.url())) optionalRequests.push(request)
     })
     page.on('response', (response) => {
-      if (response.url() !== origin + base + 'sw.js') requests.push(response)
+      if (response.url() !== origin + base + 'sw.js' && !regional(response.url())) requests.push(response)
     })
     context.on('response', (response) => {
       if (response.request().serviceWorker() && response.url() !== origin + base + 'sw.js') {
@@ -216,7 +226,7 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
       }, entry)
     } catch (error) {
       const screen = await page.locator('main').innerText({ timeout: 500 }).catch(() => '')
-      throw new Error(`${entry} ${districtId}/${cropId} ${language} ${theme} ${width} worker=${worker}: ${errors.join(', ') || screen.slice(0, 400)}`, { cause: error })
+      throw new Error(`${entry} ${districtId}/${cropId} ${language} ${theme} ${width} worker=${worker}: ${errors.join(', ') || screen.slice(0, 400)}. Main-frame routes: ${navigations.join(' → ')}`, { cause: error })
     }
     await page.evaluate('document.fonts.ready.then(() => undefined)')
     let workerDelay
@@ -264,10 +274,11 @@ async function verifyInstalled(browser, origin, journey, language, theme) {
   const context = await browser.newContext({ viewport: { width: 320, height: 810 }, isMobile: true, hasTouch: true,
     colorScheme: theme, reducedMotion: 'reduce', timezoneId: 'Asia/Kolkata' })
   try {
-    await context.addInitScript(({ origin, theme, language }) => {
-      if (globalThis.location.origin !== origin || globalThis.localStorage.getItem('mandi-pulse.settings.v1')) return
-      globalThis.localStorage.setItem('mandi-pulse.settings.v1', JSON.stringify({ theme, language }))
-    }, { origin, theme, language })
+    if (theme === 'dark') await context.addInitScript((origin) => {
+      if (globalThis.location.origin !== origin || globalThis.top !== globalThis ||
+        globalThis.localStorage.getItem('mandi-pulse.settings.v1')) return
+      globalThis.localStorage.setItem('mandi-pulse.settings.v1', JSON.stringify({ theme: 'dark' }))
+    }, origin)
     let fail = true
     await context.route('**/*', (route) => {
       const url = route.request().url()
@@ -417,6 +428,7 @@ async function run() {
   assert(typical || !values.throttle, 'Throttled audit requires the Ujjain soybean saved-selection fixture')
   const worker = readFileSync(join(dist, 'sw.js'))
   const precache = JSON.parse(/^const shell = (\[.*\])$/m.exec(worker.toString('utf8'))[1])
+  assert(!precache.some((path) => path.startsWith('regions/')), 'Regional assets must stay out of install precache')
   const workerScripts = []
   const server = await startServer(dist, data, workerScripts)
   const origin = `http://127.0.0.1:${server.address().port}`

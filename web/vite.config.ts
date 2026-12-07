@@ -27,6 +27,7 @@ function offlineShell(mode: string): Plugin {
         const art = Object.keys(bundle).filter((path) =>
           /^assets\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(path))
         const assets = Object.keys(bundle).filter((path) => path === 'index.html' || (path.startsWith('assets/') && !path.endsWith('.map') && !art.includes(path))).sort()
+        // Public files are opt-in here. Keep regions/** on the worker's demand path.
         const publicAssets = [
           'favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
           'font-licenses/anek-devanagari.txt', 'font-licenses/noto-sans-devanagari.txt',

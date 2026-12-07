@@ -1,0 +1,98 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { URL as FileURL } from 'node:url'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, expect, it, vi } from 'vitest'
+import { en } from '../i18n/en'
+import { hiWelcome } from '../i18n/hi-welcome'
+import { formatters } from '../lib/format'
+import { About } from './About'
+import { AfterPaint } from './AfterPaint'
+import RegionArt from './RegionArt'
+import Welcome from './Welcome'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+it('opens regional art after paint and requests welcome photography only at the desktop breakpoint', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('IntersectionObserver', undefined)
+  const frames: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame))
+  vi.stubGlobal('cancelAnimationFrame', vi.fn())
+  let desktop = false
+  let onChange: (() => void) | undefined
+  const matchMedia = vi.fn(() => ({
+    get matches() { return desktop },
+    addEventListener(_: string, callback: () => void) { onChange = callback },
+    removeEventListener() { onChange = undefined },
+  }))
+  vi.stubGlobal('matchMedia', matchMedia)
+  const manifest = readFileSync(new FileURL('../../public/regions/manifest.json', import.meta.url), 'utf8')
+  const fetchManifest = vi.fn(async (url: string) => {
+    expect(url).toBe(import.meta.env.BASE_URL + 'regions/manifest.json')
+    return new Response(manifest)
+  })
+  vi.stubGlobal('fetch', fetchManifest)
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<Welcome language="hi" stateId="mp" now={Date.now()}
+      t={hiWelcome} choose={() => {}} start={() => {}} />))
+    expect(host.querySelector('.welcome-sample')?.textContent).toContain('₹91,592')
+    expect(fetchManifest).not.toHaveBeenCalled()
+    act(() => frames.shift()!(1))
+    act(() => frames.shift()!(2))
+    expect(fetchManifest).not.toHaveBeenCalled()
+    await act(async () => vi.runOnlyPendingTimers())
+    expect(matchMedia).toHaveBeenCalledWith('(min-width: 1024px)')
+    expect(fetchManifest).not.toHaveBeenCalled()
+    expect(host.querySelector('.welcome-scene img')).toBeNull()
+
+    await act(async () => {
+      desktop = true
+      onChange?.()
+      await import('./RegionArt')
+    })
+    expect(fetchManifest).toHaveBeenCalledOnce()
+    const photo = host.querySelector<HTMLImageElement>('.regional-photo img')!
+    expect(photo.getAttribute('src')).toBe(import.meta.env.BASE_URL + 'regions/photo/mp.jpg')
+    expect(photo.width).toBe(1280)
+    expect(photo.height).toBe(857)
+    expect(photo.getAttribute('loading')).toBe('lazy')
+    expect(photo.getAttribute('decoding')).toBe('async')
+    const caption = host.querySelector('.regional-photo figcaption')!
+    expect(caption.textContent).toContain('फ़ोटो: Bernard Gagnon · CC BY-SA 3.0 · आकार बदला गया')
+    expect(caption.querySelectorAll('a')[0]?.href).toContain('commons.wikimedia.org/wiki/File:')
+    expect(caption.querySelectorAll('a')[1]?.href).toBe('https://creativecommons.org/licenses/by-sa/3.0/')
+    await act(async () => photo.dispatchEvent(new Event('error')))
+    expect(host.querySelector('.welcome-scene img')?.getAttribute('src')).toBe(import.meta.env.BASE_URL + 'regions/art/mp.svg')
+
+    await act(async () => root.render(<AfterPaint className="regional-slot"><RegionArt stateId="ka" language="en" /></AfterPaint>))
+    expect(host.querySelector('.regional-slot img')).toBeNull()
+    act(() => frames.shift()!(3))
+    act(() => frames.shift()!(4))
+    await act(async () => vi.runOnlyPendingTimers())
+    const line = host.querySelector('.regional-slot img')!
+    expect(line.getAttribute('src')).toBe(import.meta.env.BASE_URL + 'regions/art/ka.svg')
+    expect(line.getAttribute('alt')).toBe('')
+    expect(line.getAttribute('aria-hidden')).toBe('true')
+    expect(host.querySelector('img[src$=".jpg"]')).toBeNull()
+
+    await act(async () => root.render(<About language="en" offline={false} format={formatters('en')} t={en}
+      manifest={{ releaseId: 'fixture', arrivalDate: '2026-12-07', fetchedAt: '2026-12-07T08:00:00Z' }} />))
+    const credits = host.querySelector('.image-credits')!
+    expect(credits.querySelector('h2')?.textContent).toBe('Image credits')
+    expect(credits.querySelectorAll('li')).toHaveLength(36)
+    expect(credits.querySelectorAll('li a')).toHaveLength(72)
+    expect(credits.textContent).toContain('Vedh Shala, Ujjain 01.jpg')
+    expect(credits.textContent).toContain('Photos were resized')
+    expect(credits.querySelector('img')).toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+  }
+})

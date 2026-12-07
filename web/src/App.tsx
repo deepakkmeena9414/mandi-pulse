@@ -124,9 +124,8 @@ function LocalizedApp() {
   const currentDate = useMemo(() => todayInIst(new Date(now)), [now])
   const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
   const dark = settings.theme === 'dark' || (settings.theme === 'system' && systemDark)
-  const [choosingLanguage, setChoosingLanguage] = useState(() => !settings.nationalLanguageChosen &&
-    !settings.cropId && !settings.districtId && !settings.stateId)
-  const welcome = nationalEnabled && choosingLanguage && !isPublic && !isSettings && !route.startsWith('#/reported')
+  const choosingLanguage = !settings.nationalLanguageChosen && !(settings.cropId && settings.districtId)
+  const welcome = nationalEnabled && choosingLanguage && !isOnboarding && !isPublic && !isSettings && !route.startsWith('#/reported')
   const pilotCopy = nationalEnabled ? undefined : settings.language === 'hi' ? use(loadHindi()) : en
   const comparisonCopy = nationalEnabled && !welcome ? use(loadNationalMessages(settings.language)) : pilotCopy
   const t = nationalEnabled ? comparisonCopy ?? (settings.language === 'hi' ? hiWelcome : enWelcome) : pilotCopy!
@@ -390,7 +389,8 @@ function LocalizedApp() {
 
   function completeWelcome() {
     update({ nationalLanguageChosen: true })
-    setChoosingLanguage(false)
+    // A document reopened during setup can follow this route even with partial preferences.
+    if (welcome) window.location.hash = '#/onboarding'
   }
 
   function renderScreen(t: ComparisonMessages) {
@@ -491,7 +491,7 @@ function LocalizedApp() {
           <button className="icon-button" aria-label={t.dismissInstall} onClick={dismissInstall}><X size={19} aria-hidden="true" /></button>
         </aside>}
         {comparisonCopy ? renderScreen(comparisonCopy) : <Suspense fallback={<AppLoading />}>
-          <Welcome language={settings.language} stateId={savedNationalSelection?.stateId ?? 'mp'}
+          <Welcome language={settings.language} stateId={restoredStateId(savedDistrictId, stateId) ?? 'mp'}
             now={now} t={t} choose={(language) => update({ language })} start={completeWelcome} />
         </Suspense>}
       </main>

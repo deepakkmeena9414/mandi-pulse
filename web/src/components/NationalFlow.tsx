@@ -139,7 +139,10 @@ export default function NationalFlow(props: NationalProps) {
     setLocation(undefined)
     setMissing(false)
     setStep('today')
-    if (save) update({ stateId: state.stateId, districtId: district.districtId, cropId, nationalLanguageChosen: true })
+    if (save) {
+      update({ stateId: state.stateId, districtId: district.districtId, cropId, nationalLanguageChosen: true })
+      if (route === '#/onboarding') window.location.hash = '#/'
+    }
   }
 
   function select(value: V2Selection) {

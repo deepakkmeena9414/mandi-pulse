@@ -7,8 +7,9 @@
 .welcome-data { justify-self: start; }
 .regional-photo { margin-block-start: 8px; }
 .regional-photo img { width: 100%; height: auto; border-radius: 16px; }
+.photo-title { display: block; overflow-wrap: anywhere; }
 .regional-photo a { display: inline-flex; align-items: center; min-height: 48px; text-decoration: underline; }
-@media (min-width: 880px) {
+@media (min-width: 1024px) {
   .welcome { grid-template-columns: minmax(0, 1fr) minmax(0, .94fr); gap: 20px 24px; }
   .welcome-intro { grid-column: 1; grid-row: 1; }
   .welcome-sample { grid-column: 1; grid-row: 2; }

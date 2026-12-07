@@ -669,13 +669,16 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       </>}
       </div>
       <aside className="today-rail">
+        {__REGION_ART__ && <AfterPaint className="regional-slot">
+          <PanelBoundary fallback={null}><Suspense fallback={null}><RegionArt stateId={district.stateId} language={language} /></Suspense></PanelBoundary>
+        </AfterPaint>}
         {ranking}
         {saved && <AfterPaint className="scene-yard"><Scene name="yard" /></AfterPaint>}
         {quotes.length > 0 && <div className="actions rail-actions">
           <a href="#/ranked" className="button">{hi ? 'सभी मंडियाँ' : 'All mandis'}</a>
           <a href="#/map" className="button"><MapIcon size={18} aria-hidden="true" />{t.mapTab}</a>
         </div>}
-        {!firstVisit && district.anchor && hasRanks && <AfterPaint desktop className="compact-map">
+        {!firstVisit && district.anchor && hasRanks && <AfterPaint minWidth={880} className="compact-map">
           <PanelBoundary fallback={null}><Suspense fallback={null}>
             <CompactMap district={district} districts={release.catalogue.districts}
               markets={result.ranked.slice(0, 5).flatMap((estimate) => {
@@ -685,11 +688,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
               })} t={t} />
           </Suspense></PanelBoundary>
         </AfterPaint>}
-        {!saved && <AfterPaint desktop className="scene-road">
-          <Scene name="road" />
-          {__REGION_ART__ && firstVisit && <Suspense fallback={null}><RegionArt stateId={district.stateId} kind="photo" /></Suspense>}
-        </AfterPaint>}
-        {__REGION_ART__ && <AfterPaint className="regional-slot"><Suspense fallback={null}><RegionArt stateId={district.stateId} /></Suspense></AfterPaint>}
+        {!saved && <AfterPaint minWidth={880} className="scene-road"><Scene name="road" /></AfterPaint>}
       </aside>
       </div>
       <footer className="data-note">

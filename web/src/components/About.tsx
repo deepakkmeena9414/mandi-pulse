@@ -1,3 +1,4 @@
+import { useRegionManifest } from '../lib/region-manifest'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import type { Messages } from '../i18n/en'
@@ -53,6 +54,24 @@ function ClearDataDialog({ copy, cancel, close, confirm, pending, trigger }: {
       </div>
     </div>
   </dialog>
+}
+
+function ImageCredits({ language }: { language: Language }) {
+  const manifest = useRegionManifest()
+  const hi = language === 'hi'
+  return <section className="state-panel image-credits">
+    <h2>{hi ? 'चित्रों के श्रेय' : 'Image credits'}</h2>
+    <p>{hi ? 'फ़ोटो का आकार बदला गया और उन्हें JPEG में फिर से सहेजा गया। रेखाचित्र मंडी पल्स की मौलिक रचनाएँ हैं।'
+      : 'Photos were resized and recompressed as JPEGs. The line art is original to Mandi Pulse.'}</p>
+    {manifest && <ul role="list">
+      {Object.entries(manifest).map(([id, asset]) => asset.photo && <li key={id}>
+        <strong>{asset.title}</strong>
+        <p>{asset.credit}{asset.attribution && asset.attribution !== asset.credit ? ` (${asset.attribution})` : ''}</p>
+        <ExternalLink href={asset.licence.url}>{asset.licence.name}</ExternalLink>
+        {' · '}<ExternalLink href={asset.source}>{hi ? 'कॉमन्स स्रोत' : 'Commons source'}</ExternalLink>
+      </li>)}
+    </ul>}
+  </section>
 }
 
 type Provenance = Pick<Manifest, 'releaseId' | 'arrivalDate' | 'fetchedAt'>
@@ -152,6 +171,7 @@ export function About({ manifest, offline, language, format, t, national, select
         <li><ExternalLink href={issueBase + 'bug.yml'}>{copy.bugIssue}</ExternalLink></li>
       </ul>
     </section>
+    {__REGION_ART__ && <ImageCredits language={language} />}
     <section className="state-panel">
       <h2>{copy.credits}</h2>
       <p lang="en">Built with OpenAI Codex · GfG × OpenAI Build with Codex Challenge</p>

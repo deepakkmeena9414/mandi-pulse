@@ -5,6 +5,7 @@ import type { WelcomeMessages } from '../i18n/welcome'
 import { AfterPaint } from './AfterPaint'
 import { Dawn } from './Dawn'
 import { LanguageGrid } from './LanguageGrid'
+import { PanelBoundary } from './LazyPanel'
 import Scene from './Scene'
 import './Welcome.css'
 
@@ -37,9 +38,9 @@ export default function Welcome({ language, stateId, now, t, choose, start }: {
       <button className="button primary full" onClick={start}>{t.next}</button>
       <p className="meta">{t.languageTrust}</p>
     </div>
-    <AfterPaint className="welcome-scene scene-road" desktop>
-      <Scene name="road" />
-      {__REGION_ART__ && <Suspense fallback={null}><RegionArt stateId={stateId} kind="photo" /></Suspense>}
+    <AfterPaint className="welcome-scene scene-road" minWidth={1024}>
+      {__REGION_ART__ ? <PanelBoundary fallback={<Scene name="road" />}><Suspense fallback={null}><RegionArt stateId={stateId} language={language} kind="photo" /></Suspense></PanelBoundary>
+        : <Scene name="road" />}
     </AfterPaint>
     <a className="button welcome-data" href="#/health">{t.dataNav}</a>
   </section>

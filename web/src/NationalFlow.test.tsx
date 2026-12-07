@@ -9,7 +9,7 @@ import { App } from './App'
 import { en } from './i18n/en'
 import { hiWelcome } from './i18n/hi-welcome'
 import { formatters } from './lib/format'
-import { loadSettings, saveSettings } from './lib/settings'
+import { loadSettings, saveSettings, settingsKey } from './lib/settings'
 import type { V2Anchors, V2Catalogue, V2District, V2GrossPart, V2Health, V2Quotes, V2State } from './lib/contracts'
 
 vi.hoisted(() => { vi.stubEnv('MODE', 'national') })
@@ -160,6 +160,34 @@ it('offers language, then all 36 states and UTs with no default or location requ
   expect(host.textContent).toContain(en.noStateReports)
   expect(host.textContent).toContain('6 Dec')
   expect(button(en.changeState)).toBeTruthy()
+})
+
+it.each([false, true])('finishes a theme-only cold visit in English (remount during setup: %s)', async (remount) => {
+  localStorage.setItem(settingsKey, JSON.stringify({ theme: 'light' }))
+  await open()
+  await step('आपकी फसल, आपकी मेहनत का दाम।')
+  await click('EnglishEnglish')
+  await step('Your harvest. A fair price.')
+  await click(en.next)
+  await step(en.chooseState)
+  if (remount) {
+    // Re-enter the setup URL with the same partial preference seed as a new document.
+    await act(async () => root.unmount())
+    localStorage.setItem(settingsKey, JSON.stringify({ theme: 'light', language: 'en' }))
+    root = createRoot(host)
+    await open()
+    await step(en.chooseState)
+  }
+  await click('Madhya Pradesh')
+  await step(en.chooseDistrict)
+  await search('Ujjain')
+  await click('Ujjain')
+  await step(en.chooseCrop)
+  await search('Soybean')
+  await click('Soybean')
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  expect(host.querySelector('.welcome')).toBeNull()
+  expect(loadSettings()).toMatchObject({ ...selection, nationalLanguageChosen: true, language: 'en' })
 })
 
 it('continues from first-entry Settings straight to the Hindi state picker', async () => {
@@ -800,5 +828,5 @@ it('shows a cached v2 release on a cold offline About visit after migrating pilo
   await open()
   await step(en.about)
   await until(() => expect(host.querySelector('.about code')?.textContent).toBe('a'.repeat(64)))
-  expect(requests()).toEqual([])
+  expect(requests()).toEqual([import.meta.env.BASE_URL + 'regions/manifest.json'])
 })
