@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { afterPaint } from '../lib/after-paint'
+import { afterPaint, whenIdle } from '../lib/after-paint'
 
-export function AfterPaint({ className, minWidth = 0, children }: {
+export function AfterPaint({ className, minWidth = 0, idle = false, children }: {
   className?: string
   minWidth?: number
+  idle?: boolean
   children: ReactNode
 }) {
   const slot = useRef<HTMLDivElement>(null)
@@ -13,9 +14,16 @@ export function AfterPaint({ className, minWidth = 0, children }: {
     const node = slot.current!
     const wide = minWidth ? matchMedia(`(min-width: ${minWidth}px)`) : undefined
     let observer: IntersectionObserver | undefined
-    const show = () => { if (!wide || wide.matches) setVisible(true) }
+    let cancelIdle: (() => void) | undefined
+    const reveal = () => { if (!wide || wide.matches) setVisible(true) }
+    const show = () => {
+      cancelIdle?.()
+      if (idle) cancelIdle = whenIdle(reveal)
+      else reveal()
+    }
     const observe = () => {
       observer?.disconnect()
+      cancelIdle?.()
       if (wide && !wide.matches) { setVisible(false); return }
       if (typeof IntersectionObserver === 'undefined') { show(); return }
       observer = new IntersectionObserver(([entry]) => {
@@ -31,9 +39,10 @@ export function AfterPaint({ className, minWidth = 0, children }: {
     })
     return () => {
       cancel()
+      cancelIdle?.()
       observer?.disconnect()
       wide?.removeEventListener('change', observe)
     }
-  }, [minWidth])
+  }, [minWidth, idle])
   return <div className={className} ref={slot}>{visible && children}</div>
 }

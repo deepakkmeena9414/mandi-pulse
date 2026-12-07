@@ -250,9 +250,11 @@ it.each([
   ['regions/manifest.json', 'application/json'],
   ['regions/art/mp.svg', 'image/svg+xml'],
   ['regions/photo/mp.jpg', 'image/jpeg'],
+  ['assets/RegionArt-fixture.js', 'text/javascript'],
+  ['assets/region-manifest-fixture.js', 'application/javascript'],
 ])('caches %s only when requested and serves it offline', async (path, type) => {
   const sw = harness()
-  const worker = sw.worker(a)
+  const worker = sw.worker(a, false, path.startsWith('assets/') ? [path] : [])
   const url = scope + path
   await worker.install()
   expect(worker.network.mock.calls.map(([request]) => request.url)).not.toContain(url)

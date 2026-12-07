@@ -170,8 +170,9 @@ async function optionalArt(request, immutable, current) {
     try {
       const response = await fetch(request)
       const type = response.headers.get('Content-Type') || ''
-      if ((current || !immutable) && response.ok && response.type === 'basic' && !response.redirected &&
-        (immutable ? type.startsWith('image/svg+xml') : /^(image\/|application\/json)/.test(type))) {
+      const typePattern = request.url.endsWith('.js') ? /^(?:text|application)\/javascript\b/ : /^image\/svg\+xml\b/
+      const accepted = immutable ? typePattern.test(type) : /^(image\/|application\/json)/.test(type)
+      if (accepted && (current || !immutable) && response.ok && response.type === 'basic' && !response.redirected) {
         await cache.put(request, response.clone()).catch(() => {})
       }
       return response
@@ -191,10 +192,10 @@ self.addEventListener('fetch', (event) => {
   const navigation = request.mode === 'navigate' && (url.origin + url.pathname === scope || url.origin + url.pathname === indexUrl)
   const currentAsset = shellUrls.has(request.url)
   const olderAsset = request.url.startsWith(assetsUrl)
-  const scene = olderAsset && optionalScene.test(url.pathname)
+  const immutableArt = artUrls.has(request.url) || (olderAsset && optionalScene.test(url.pathname))
   const region = request.url.startsWith(regionUrl) && (request.url === regionUrl + 'manifest.json' || regionalAsset.test(url.pathname))
-  if (scene || region) {
-    event.respondWith(optionalArt(request, scene, artUrls.has(request.url)))
+  if (immutableArt || region) {
+    event.respondWith(optionalArt(request, immutableArt, artUrls.has(request.url)))
     return
   }
   if (!navigation && !currentAsset && !olderAsset) return

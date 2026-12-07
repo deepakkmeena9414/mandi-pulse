@@ -669,7 +669,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       </>}
       </div>
       <aside className="today-rail">
-        {__REGION_ART__ && <AfterPaint className="regional-slot">
+        {__REGION_ART__ && <AfterPaint className="regional-slot" idle>
           <PanelBoundary fallback={null}><Suspense fallback={null}><RegionArt stateId={district.stateId} language={language} /></Suspense></PanelBoundary>
         </AfterPaint>}
         {ranking}

@@ -38,7 +38,7 @@ export default function Welcome({ language, stateId, now, t, choose, start }: {
       <button className="button primary full" onClick={start}>{t.next}</button>
       <p className="meta">{t.languageTrust}</p>
     </div>
-    <AfterPaint className="welcome-scene scene-road" minWidth={1024}>
+    <AfterPaint className="welcome-scene scene-road" minWidth={1024} idle>
       {__REGION_ART__ ? <PanelBoundary fallback={<Scene name="road" />}><Suspense fallback={null}><RegionArt stateId={stateId} language={language} kind="photo" /></Suspense></PanelBoundary>
         : <Scene name="road" />}
     </AfterPaint>

@@ -56,6 +56,7 @@ it('opens regional art after paint and requests welcome photography only at the 
     await act(async () => {
       desktop = true
       onChange?.()
+      vi.runOnlyPendingTimers()
       await import('./RegionArt')
     })
     expect(fetchManifest).toHaveBeenCalledOnce()

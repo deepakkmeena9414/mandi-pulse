@@ -11,3 +11,13 @@ export function afterPaint(start: () => void) {
     window.clearTimeout(task)
   }
 }
+
+/** Give visible optional work an idle turn, with a bounded fallback on older browsers. */
+export function whenIdle(start: () => void) {
+  if (window.requestIdleCallback) {
+    const handle = window.requestIdleCallback(start)
+    return () => window.cancelIdleCallback(handle)
+  }
+  const timer = window.setTimeout(start, 120)
+  return () => window.clearTimeout(timer)
+}

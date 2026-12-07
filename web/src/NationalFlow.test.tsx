@@ -828,5 +828,5 @@ it('shows a cached v2 release on a cold offline About visit after migrating pilo
   await open()
   await step(en.about)
   await until(() => expect(host.querySelector('.about code')?.textContent).toBe('a'.repeat(64)))
-  expect(requests()).toEqual([import.meta.env.BASE_URL + 'regions/manifest.json'])
+  await until(() => expect(requests()).toEqual([import.meta.env.BASE_URL + 'regions/manifest.json']))
 })

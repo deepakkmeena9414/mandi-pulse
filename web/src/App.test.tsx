@@ -991,7 +991,7 @@ describe('review fix pass', () => {
     const page = readFileSync(new FileURL('../index.html', import.meta.url), 'utf8')
     const document = new DOMParser().parseFromString(page, 'text/html')
     const splash = document.querySelector('#root .startup')!
-    expect(splash.querySelector('img')?.getAttribute('src')).toContain('favicon.svg')
+    expect(splash.querySelector('img')?.getAttribute('src')).toBe(document.querySelector('link[rel="icon"]')?.getAttribute('href'))
     expect(splash.querySelector('.startup-hero')).toBeTruthy()
     expect(document.querySelector('style')?.textContent).toContain('.startup-hero')
     expect(splash.compareDocumentPosition(document.querySelector('script[type="module"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

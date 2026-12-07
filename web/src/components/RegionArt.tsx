@@ -34,3 +34,17 @@ export default function RegionArt({ stateId, language, kind = 'line' }: {
   return failedArt === asset.art ? null : <img className="regional-line" src={base + asset.art}
     alt="" aria-hidden="true" decoding="async" onError={() => setFailedArt(asset.art)} />
 }
+
+export function ImageCredits({ language }: { language: Language }) {
+  const manifest = useRegionManifest()
+  const hi = language === 'hi'
+  if (!manifest) return null
+  return <ul role="list">
+    {Object.entries(manifest).map(([id, asset]) => asset.photo && <li key={id}>
+      <strong>{asset.title}</strong>
+      <p>{asset.credit}{asset.attribution && asset.attribution !== asset.credit ? ` (${asset.attribution})` : ''}</p>
+      <a className="about-link" href={asset.licence.url} target="_blank" rel="noreferrer">{asset.licence.name}</a>
+      {' · '}<a className="about-link" href={asset.source} target="_blank" rel="noreferrer">{hi ? 'कॉमन्स स्रोत' : 'Commons source'}</a>
+    </li>)}
+  </ul>
+}

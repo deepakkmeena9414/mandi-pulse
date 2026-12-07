@@ -142,6 +142,8 @@ async function pickComparison(page, origin, journey, language, verifyFocus = fal
   await choice.click()
 }
 
+const regionalPath = (path) => path.startsWith('regions/') || /^assets\/(?:RegionArt|region-manifest)-[^/]+\.js$/.test(path)
+
 async function measure(browser, origin, workerScripts, precache, journey, language, theme, width, entry, worker) {
   const context = await browser.newContext({ viewport: { width, height: 810 }, isMobile: true,
     hasTouch: true, colorScheme: theme, reducedMotion: 'reduce', serviceWorkers: worker ? 'allow' : 'block',
@@ -189,7 +191,7 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     const requests = []
     const installationRequests = []
     const optionalRequests = []
-    const regional = (url) => url.startsWith(origin + base + 'regions/')
+    const regional = (url) => url.startsWith(origin + base) && regionalPath(url.slice((origin + base).length))
     const optional = (url) => regional(url) || /\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(url)
     const errors = []
     const navigations = []
@@ -247,7 +249,7 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     await page.waitForLoadState('networkidle')
     assert.deepEqual(errors, [], 'Page errors during comparison')
     for (const request of optionalRequests) {
-      assert(request.timing().startTime >= paint.origin + paint.painted, 'Optional artwork was requested before comparison paint')
+      assert(request.timing().startTime >= paint.origin + paint.painted, `Optional artwork or code requested before comparison paint: ${new URL(request.url()).pathname}`)
     }
     const entries = await Promise.all(requests.map(async (response) => {
       assert(response.ok(), `${response.status()} from ${new URL(response.url()).pathname}`)
@@ -428,7 +430,7 @@ async function run() {
   assert(typical || !values.throttle, 'Throttled audit requires the Ujjain soybean saved-selection fixture')
   const worker = readFileSync(join(dist, 'sw.js'))
   const precache = JSON.parse(/^const shell = (\[.*\])$/m.exec(worker.toString('utf8'))[1])
-  assert(!precache.some((path) => path.startsWith('regions/')), 'Regional assets must stay out of install precache')
+  assert(!precache.some(regionalPath), 'Regional assets and code must stay out of install precache')
   const workerScripts = []
   const server = await startServer(dist, data, workerScripts)
   const origin = `http://127.0.0.1:${server.address().port}`

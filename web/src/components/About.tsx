@@ -1,5 +1,4 @@
-import { useRegionManifest } from '../lib/region-manifest'
-import { useEffect, useId, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import type { Messages } from '../i18n/en'
 import type { Language, Manifest } from '../lib/contracts'
@@ -9,8 +8,11 @@ import { loadAboutManifest } from '../lib/published'
 import { loadV2Comparison } from '../lib/v2-reader'
 import type { V2Selection } from '../lib/published-v2'
 import { clearLocalData } from '../lib/reset-local-data'
+import { PanelBoundary } from './LazyPanel'
 import { aboutCopy } from './about-copy'
 import './About.css'
+
+const ImageCredits = lazy(() => import('./RegionArt').then(({ ImageCredits }) => ({ default: ImageCredits })))
 
 const issueBase = 'https://github.com/deepakkmeena9414/mandi-pulse/issues/new?template='
 const datasetTitle = 'Current Daily Price of Various Commodities from Various Markets (Mandi)'
@@ -56,24 +58,6 @@ function ClearDataDialog({ copy, cancel, close, confirm, pending, trigger }: {
   </dialog>
 }
 
-function ImageCredits({ language }: { language: Language }) {
-  const manifest = useRegionManifest()
-  const hi = language === 'hi'
-  return <section className="state-panel image-credits">
-    <h2>{hi ? 'चित्रों के श्रेय' : 'Image credits'}</h2>
-    <p>{hi ? 'फ़ोटो का आकार बदला गया और उन्हें JPEG में फिर से सहेजा गया। रेखाचित्र मंडी पल्स की मौलिक रचनाएँ हैं।'
-      : 'Photos were resized and recompressed as JPEGs. The line art is original to Mandi Pulse.'}</p>
-    {manifest && <ul role="list">
-      {Object.entries(manifest).map(([id, asset]) => asset.photo && <li key={id}>
-        <strong>{asset.title}</strong>
-        <p>{asset.credit}{asset.attribution && asset.attribution !== asset.credit ? ` (${asset.attribution})` : ''}</p>
-        <ExternalLink href={asset.licence.url}>{asset.licence.name}</ExternalLink>
-        {' · '}<ExternalLink href={asset.source}>{hi ? 'कॉमन्स स्रोत' : 'Commons source'}</ExternalLink>
-      </li>)}
-    </ul>}
-  </section>
-}
-
 type Provenance = Pick<Manifest, 'releaseId' | 'arrivalDate' | 'fetchedAt'>
 
 export function About({ manifest, offline, language, format, t, national, selection }: {
@@ -85,6 +69,7 @@ export function About({ manifest, offline, language, format, t, national, select
   const [publicManifest, setPublicManifest] = useState<Provenance | null>(null)
   const [resetState, setResetState] = useState<'confirm' | 'pending' | 'error' | null>(null)
   const copy = aboutCopy[language]
+  const hi = language === 'hi'
   const release = manifest ?? publicManifest
   const licenceBase = import.meta.env.BASE_URL + 'font-licenses/'
 
@@ -171,7 +156,14 @@ export function About({ manifest, offline, language, format, t, national, select
         <li><ExternalLink href={issueBase + 'bug.yml'}>{copy.bugIssue}</ExternalLink></li>
       </ul>
     </section>
-    {__REGION_ART__ && <ImageCredits language={language} />}
+    {__REGION_ART__ && <section className="state-panel image-credits">
+      <h2>{hi ? 'चित्रों के श्रेय' : 'Image credits'}</h2>
+      <p>{hi ? 'फ़ोटो का आकार बदला गया और उन्हें JPEG में फिर से सहेजा गया। रेखाचित्र मंडी पल्स की मौलिक रचनाएँ हैं।'
+        : 'Photos were resized and recompressed as JPEGs. The line art is original to Mandi Pulse.'}</p>
+      <PanelBoundary fallback={null}><Suspense fallback={null}>
+        <ImageCredits language={language} />
+      </Suspense></PanelBoundary>
+    </section>}
     <section className="state-panel">
       <h2>{copy.credits}</h2>
       <p lang="en">Built with OpenAI Codex · GfG × OpenAI Build with Codex Challenge</p>

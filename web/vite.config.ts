@@ -7,6 +7,15 @@ import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
 import { contentSecurityPolicy } from './build/csp'
 
+function inlineFavicon(): Plugin {
+  const svg = readFileSync(new URL('./public/favicon.svg', import.meta.url), 'utf8').trim()
+  const url = 'data:image/svg+xml,' + encodeURIComponent(svg)
+  return {
+    name: 'mandi-pulse-inline-favicon',
+    transformIndexHtml: (html) => html.replaceAll('%FAVICON_DATA_URL%', url),
+  }
+}
+
 function offlineShell(mode: string): Plugin {
   return {
     name: 'mandi-pulse-offline-shell',
@@ -25,11 +34,12 @@ function offlineShell(mode: string): Plugin {
       order: 'post',
       handler(_options, bundle) {
         const art = Object.keys(bundle).filter((path) =>
-          /^assets\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(path))
+          /^assets\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(path) ||
+          /^assets\/(?:RegionArt|region-manifest)-[^/]+\.js$/.test(path))
         const assets = Object.keys(bundle).filter((path) => path === 'index.html' || (path.startsWith('assets/') && !path.endsWith('.map') && !art.includes(path))).sort()
         // Public files are opt-in here. Keep regions/** on the worker's demand path.
         const publicAssets = [
-          'favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
+          'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
           'font-licenses/anek-devanagari.txt', 'font-licenses/noto-sans-devanagari.txt',
         ]
         const shell = [...assets, 'manifest.webmanifest', ...publicAssets]
@@ -90,7 +100,7 @@ export default defineConfig(({ mode }) => ({
     } : {}),
   },
   // Hash the final HTML before the offline shell hashes and precaches it.
-  plugins: [react(), tailwind(), mode === 'national' && nationalLocale(), contentSecurityPolicy(), offlineShell(mode)],
+  plugins: [react(), tailwind(), inlineFavicon(), mode === 'national' && nationalLocale(), contentSecurityPolicy(), offlineShell(mode)],
   define: {
     __REGION_ART__: JSON.stringify(existsSync(new URL('./public/regions/manifest.json', import.meta.url))),
     __APP_BUILD__: JSON.stringify(/^[a-f0-9]{40}$/i.test(commit) ? commit.slice(0, 7) : 'dev'),
