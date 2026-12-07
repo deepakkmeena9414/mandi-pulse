@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky-uk" x2="0" y2="1">
+      <stop stop-color="#a3b9ba"/>
+      <stop offset=".66" stop-color="#f4c39b"/>
+      <stop offset="1" stop-color="#ffdb9c"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky-uk)" d="M0 0h400v180H0z"/>
+  <circle cx="309" cy="51" r="38" fill="#f2c591"/>
+  <circle cx="309" cy="51" r="29" fill="#ffdf96"/>
+  <g stroke="#fae2b9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M29 32q28-4 54-1m-39 6 61-1m254-4 25 1M72 61h34m241 8h36"/>
+  </g>
+  <path fill="#ad9b81" d="M0 106l67-38 34 15 59-48 41 37 32-16 21 12 46-31 100 61v49H0Z"/>
+  <path fill="#d3cab0" d="m118 71 42-36 41 37-23-9-13 7-11-15zM276 55l24-18 42 26-20-4-16 6-10-13z"/>
+  <path fill="#829468" d="M0 119q91-48 166-12 54 20 101 3 74-33 133-14v53H0Z"/>
+  <g stroke="#596f53" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#829468" d="M0 116q79-25 160-1 49 14 85 1 74-32 155-20v84H0Z"/>
+    <path fill="#a6a573" d="M0 144q105-34 161-20 59 20 114-1 59-23 125-14v15q-73-1-129 34l-46 22H0Z"/>
+    <path fill="#83a5a1" d="M216 117q-36 11-21 18 45 9-17 23-59 15-71 22h58q32-9 64-20 45-18 4-27-29-6-6-16z"/>
+    <path fill="none" d="M28 144q52-20 95-14m150 2 56-14m-89 50q64-24 131-25"/>
+  </g>
+  <g transform="translate(61 173) scale(1)">
+    <g stroke="#596f53" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q3-13 1-30m0 17q-4-6-11-8m11 12 10-11"/>
+    </g>
+    <g stroke="#624635" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#cc8360" d="M1-29q-11 4-10-3 0-5 7-4-5-8 1-10 5-1 5 7 7-5 9 1 1 6-7 6 4 6-1 8-5 1-4-5z"/>
+      <circle cx="2" cy="-34" r="2.5" fill="#f2cd88"/>
+    </g>
+  </g>
+  <g transform="translate(85 181) scale(0.8)">
+    <g stroke="#596f53" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q3-13 1-30m0 17q-4-6-11-8m11 12 10-11"/>
+    </g>
+    <g stroke="#624635" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#f8e0b2" d="M1-29q-11 4-10-3 0-5 7-4-5-8 1-10 5-1 5 7 7-5 9 1 1 6-7 6 4 6-1 8-5 1-4-5z"/>
+      <circle cx="2" cy="-34" r="2.5" fill="#f2cd88"/>
+    </g>
+  </g>
+  <g transform="translate(293 176) scale(0.92)">
+    <g stroke="#596f53" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q3-13 1-30m0 17q-4-6-11-8m11 12 10-11"/>
+    </g>
+    <g stroke="#624635" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#a85b43" d="M1-29q-11 4-10-3 0-5 7-4-5-8 1-10 5-1 5 7 7-5 9 1 1 6-7 6 4 6-1 8-5 1-4-5z"/>
+      <circle cx="2" cy="-34" r="2.5" fill="#f2cd88"/>
+    </g>
+  </g>
+  <g transform="translate(323 169) scale(0.7)">
+    <g stroke="#596f53" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q3-13 1-30m0 17q-4-6-11-8m11 12 10-11"/>
+    </g>
+    <g stroke="#624635" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#f8e0b2" d="M1-29q-11 4-10-3 0-5 7-4-5-8 1-10 5-1 5 7 7-5 9 1 1 6-7 6 4 6-1 8-5 1-4-5z"/>
+      <circle cx="2" cy="-34" r="2.5" fill="#f2cd88"/>
+    </g>
+  </g>
+  <g transform="translate(351 178) scale(1.15)">
+    <g stroke="#596f53" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q3-13 1-30m0 17q-4-6-11-8m11 12 10-11"/>
+    </g>
+    <g stroke="#624635" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#d19a91" d="M1-29q-11 4-10-3 0-5 7-4-5-8 1-10 5-1 5 7 7-5 9 1 1 6-7 6 4 6-1 8-5 1-4-5z"/>
+      <circle cx="2" cy="-34" r="2.5" fill="#f2cd88"/>
+    </g>
+  </g>
+  <g transform="translate(23 179) scale(0.8)">
+    <g stroke="#596f53" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q0-12-8-19M0 0q3-15 11-20m-11 20-11-9m11 9 14-9"/>
+    </g>
+  </g>
+</svg>

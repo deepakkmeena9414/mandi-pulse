@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky-ar" x2="0" y2="1">
+      <stop stop-color="#a3b9ba"/>
+      <stop offset=".66" stop-color="#f4c39b"/>
+      <stop offset="1" stop-color="#ffdb9c"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky-ar)" d="M0 0h400v180H0z"/>
+  <circle cx="243" cy="49" r="38" fill="#f2c591"/>
+  <circle cx="243" cy="49" r="29" fill="#ffdf96"/>
+  <g stroke="#fae2b9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M29 32q28-4 54-1m-39 6 61-1m254-4 25 1M72 61h34m241 8h36"/>
+  </g>
+  <path fill="#ad9b81" d="M0 106l67-38 34 15 59-48 41 37 32-16 21 12 46-31 100 61v49H0Z"/>
+  <path fill="#d3cab0" d="m118 71 42-36 41 37-23-9-13 7-11-15zM276 55l24-18 42 26-20-4-16 6-10-13z"/>
+  <path fill="#829468" d="M0 119q91-48 166-12 54 20 101 3 74-33 133-14v53H0Z"/>
+  <path fill="#829468" d="M0 111q120 7 213-7t187-2v78H0Z"/>
+  <path fill="#ad6e50" d="M0 145q107-38 180-32 79 6 220 41v26H0Z"/>
+  <g stroke="#ecc089" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M-20 175q132-54 208-57m-127 64q85-44 148-63m-48 64q39-43 67-61m29 58q-7-33-18-56m117 56q-52-32-105-50"/>
+  </g>
+  <g stroke="#596f53" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#99aa78" d="M0 123l137-13 82 5 89-7 92 6v66H0Z"/>
+    <path fill="#83a5a1" d="M0 131l141-16 64 5-65 11-140 11zm158 4 75-14 67 2-42 16-63 8zm105 8 54-19 83 6v16l-72 11zm-263 9 145-15 40 14-49 12-136 10zm161 18 60-18 44-5 49 14-99 19h-54z"/>
+    <path fill="none" d="M0 144l146-14 73-12 91-5 90 7m-257 10 51 19 30 31m84-65-54 28 78 20 68 8"/>
+  </g>
+  <g stroke="#624635" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#e5b983" d="M270 103h33v16h-33z"/>
+    <path fill="#a85b43" d="m263 104 15-13h25l8 13z"/>
+    <path fill="none" d="M277 106v10m17-10v10"/>
+  </g>
+  <g transform="translate(32 174) scale(1)">
+    <g stroke="#596f53" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q0-12-8-19M0 0q3-15 11-20m-11 20-11-9m11 9 14-9"/>
+    </g>
+  </g>
+</svg>

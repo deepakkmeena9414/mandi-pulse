@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky-mz" x2="0" y2="1">
+      <stop stop-color="#a3b9ba"/>
+      <stop offset=".66" stop-color="#f4c39b"/>
+      <stop offset="1" stop-color="#ffdb9c"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky-mz)" d="M0 0h400v180H0z"/>
+  <circle cx="325" cy="44" r="38" fill="#f2c591"/>
+  <circle cx="325" cy="44" r="29" fill="#ffdf96"/>
+  <g stroke="#fae2b9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M29 32q28-4 54-1m-39 6 61-1m254-4 25 1M72 61h34m241 8h36"/>
+  </g>
+  <path fill="#a6a18c" d="M0 109q75-37 137-18 53 14 96 10 99-49 167-29v86H0Z"/>
+  <path fill="#829468" d="M0 131q84-44 159-23 47 15 108 2 66-35 133-18v88H0Z"/>
+  <g stroke="#536348" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#596f53" d="M0 161q93-37 148-68 44-26 99-25 14 0 23-10 10 5 15 22l-13 20 45 37 83 26v17H0Z"/>
+    <path fill="#a6a573" d="M0 161q93-37 148-68 44-26 99-25 14 0 23-10l11 15q-7 16-31 16-56-5-105 23-85 43-145 64z"/>
+    <path fill="#c5a082" d="M285 80l-13 20 13 11-17 5-4 18-27 17 3-36 14-28z"/>
+    <path fill="none" d="M259 97l-6 17-6 20m-31-27q-47 5-104 33m94-18q-43 10-61 21m143-25 23 22m-185 19-38 14"/>
+  </g>
+  <g transform="translate(48 171) scale(1)">
+    <g stroke="#596f53" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q0-12-8-19M0 0q3-15 11-20m-11 20-11-9m11 9 14-9"/>
+    </g>
+  </g>
+  <g transform="translate(183 165) scale(1)">
+    <g stroke="#596f53" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q0-12-8-19M0 0q3-15 11-20m-11 20-11-9m11 9 14-9"/>
+    </g>
+  </g>
+  <g transform="translate(373 174) scale(1)">
+    <g stroke="#596f53" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q0-12-8-19M0 0q3-15 11-20m-11 20-11-9m11 9 14-9"/>
+    </g>
+  </g>
+</svg>

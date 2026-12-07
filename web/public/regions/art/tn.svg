@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky-tn" x2="0" y2="1">
+      <stop stop-color="#a3b9ba"/>
+      <stop offset=".66" stop-color="#f4c39b"/>
+      <stop offset="1" stop-color="#ffdb9c"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky-tn)" d="M0 0h400v180H0z"/>
+  <circle cx="321" cy="50" r="38" fill="#f2c591"/>
+  <circle cx="321" cy="50" r="29" fill="#ffdf96"/>
+  <g stroke="#fae2b9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M29 32q28-4 54-1m-39 6 61-1m254-4 25 1M72 61h34m241 8h36"/>
+  </g>
+  <path fill="#aa9d79" d="M0 96Q45 65 89 75T167 96Q239 62 291 77T400 86V142H0Z"/>
+  <path fill="#829468" d="M0 113Q71 85 151 105T302 101Q352 87 400 97V148H0Z"/>
+  <g stroke="#624635" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#a6a573" d="M0 120q80-46 166-15 61 23 111-5 62-29 123-8v88H0Z"/>
+    <path fill="#829468" d="M0 124q87-38 168-10-77-15-168 24zm0 23q86-37 170-25-77 0-170 37zm0 23q99-36 178-39-55 15-109 39zm246-48q76-30 154-18v13q-72-8-154 5zm-6 11q87-19 160-10v12q-75-10-160-2zm-10 12q99-12 170-2v15q-90-12-170-13"/>
+    <path fill="#c18d65" d="M0 157q81-20 161-13 105 11 239-18v11q-124 34-240 18-86-6-160 14z"/>
+    <path fill="none" d="M0 161q84-22 159-12 109 11 241-18"/>
+    <path fill="#c5a082" d="M158 133h88v18h-88z"/>
+    <path fill="#64868a" d="M163 121h78l5 12h-88z"/>
+    <path fill="#64868a" d="M253 125h33v23h-33zm32 10h23v10h-23zm16-1v-14h5v14z"/>
+    <path fill="#f8e0b2" d="M168 136h9v8h-9zm18 0h9v8h-9zm18 0h9v8h-9zm18 0h9v8h-9zm41-4h10v8h-10z"/>
+    <circle cx="173" cy="152" r="4" fill="#624635"/>
+    <circle cx="231" cy="152" r="4" fill="#624635"/>
+    <circle cx="266" cy="149" r="4" fill="#624635"/>
+    <circle cx="300" cy="147" r="4" fill="#624635"/>
+  </g>
+  <g transform="translate(79 92) scale(0.58)">
+    <g stroke="#624635" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#c18d65" d="M-3 2h6v26h-6z"/>
+      <path fill="#596f53" d="M-25 5q-10-13 8-19 1-13 14-13 12-6 20 5 15 1 18 13 8 12-8 17-19 7-52-3z"/>
+      <path fill="none" d="M0 8v-20m0 14-12-8m12 7 12-12"/>
+    </g>
+  </g>
+  <g transform="translate(356 172) scale(0.8)">
+    <g stroke="#596f53" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q0-12-8-19M0 0q3-15 11-20m-11 20-11-9m11 9 14-9"/>
+    </g>
+  </g>
+</svg>
