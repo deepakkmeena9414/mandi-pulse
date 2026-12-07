@@ -1,6 +1,6 @@
 name: Report capture result
 
-on:
+'on':
   workflow_run:
     workflows: [Capture mandi data]
     types: [completed]
@@ -31,7 +31,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Reconcile the capture failure alert
+      - name: Reconcile capture and archive recovery alerts
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          CAPTURE_MODE: ${{ vars.CAPTURE_MODE }}
         run: python3 -m scripts.ci.alerts capture-result
