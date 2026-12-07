@@ -51,11 +51,20 @@ export function hindiHeadingCopy() {
     })
   }
   const copy = new Map()
-  walk(parse(new URL('i18n/hi.ts', source)), (node) => {
-    if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && ts.isStringLiteral(node.initializer)) {
-      copy.set(node.name.text, node.initializer.text)
+  for (const file of ['hi-comparison.ts', 'hi-screens.ts', 'hi-welcome.ts']) {
+    const tree = parse(new URL(`i18n/${file}`, source))
+    for (const statement of tree.statements) {
+      if (!ts.isVariableStatement(statement)) continue
+      for (const declaration of statement.declarationList.declarations) {
+        if (!declaration.name.getText(tree).startsWith('hi')) continue
+        walk(declaration, (node) => {
+          if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && ts.isStringLiteral(node.initializer)) {
+            copy.set(node.name.text, node.initializer.text)
+          }
+        })
+      }
     }
-  })
+  }
   return Object.fromEntries([...keys].sort().map((key) => {
     if (!copy.has(key)) throw new Error(`Missing Hindi heading translation: ${key}`)
     return [key, copy.get(key)]

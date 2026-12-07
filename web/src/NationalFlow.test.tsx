@@ -7,6 +7,7 @@ import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { en } from './i18n/en'
+import { hiWelcome } from './i18n/hi-welcome'
 import { formatters } from './lib/format'
 import { loadSettings, saveSettings } from './lib/settings'
 import type { V2Anchors, V2Catalogue, V2District, V2GrossPart, V2Health, V2Quotes, V2State } from './lib/contracts'
@@ -158,6 +159,33 @@ it('offers language, then all 36 states and UTs with no default or location requ
   expect(host.textContent).toContain(en.noStateReports)
   expect(host.textContent).toContain('6 Dec')
   expect(button(en.changeState)).toBeTruthy()
+})
+
+it('continues from first-entry Settings straight to the Hindi state picker', async () => {
+  history.replaceState(null, '', '#/settings')
+  await open()
+  await step(en.chooseLanguage)
+  await click('हिन्दीHindi')
+  await step(hiWelcome.chooseLanguage)
+  expect(loadSettings()).toMatchObject({ language: 'hi' })
+  expect(loadSettings().nationalLanguageChosen).toBeUndefined()
+  await act(async () => {
+    host.querySelector<HTMLAnchorElement>('.language-next')!.click()
+  })
+  await step('अपना राज्य या केंद्र शासित प्रदेश चुनें')
+  expect(loadSettings().nationalLanguageChosen).toBe(true)
+})
+
+it('previews Hindi on the welcome screen until Continue', async () => {
+  await open()
+  await step(en.chooseLanguage)
+  await click('हिन्दीHindi')
+  expect(host.querySelector('main h1')?.textContent).toBe(hiWelcome.chooseLanguage)
+  expect(loadSettings().nationalLanguageChosen).toBeUndefined()
+  expect(requests()).toEqual([])
+  await click(hiWelcome.next)
+  await step('अपना राज्य या केंद्र शासित प्रदेश चुनें')
+  expect(loadSettings().nationalLanguageChosen).toBe(true)
 })
 
 it('restores a saved selection and shows stale, daily-only, fee unknown and actual fetched time', async () => {

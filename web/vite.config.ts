@@ -24,7 +24,7 @@ function offlineShell(mode: string): Plugin {
     generateBundle: {
       order: 'post',
       handler(_options, bundle) {
-        const assets = Object.keys(bundle).filter((path) => path === 'index.html' || path.startsWith('assets/')).sort()
+        const assets = Object.keys(bundle).filter((path) => path === 'index.html' || (path.startsWith('assets/') && !path.endsWith('.map'))).sort()
         const publicAssets = [
           'favicon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
           'font-licenses/anek-devanagari.txt', 'font-licenses/noto-sans-devanagari.txt',
@@ -50,16 +50,35 @@ function offlineShell(mode: string): Plugin {
   }
 }
 
+// A static pilot dictionary import would otherwise pull English into the Hindi journey.
+function nationalLocale(): Plugin {
+  const pilotCopy = '\0national-no-pilot-copy'
+  return {
+    name: 'mandi-pulse-national-locale',
+    enforce: 'pre',
+    resolveId(id) {
+      return id === './i18n/pilot-copy' ? pilotCopy : null
+    },
+    load(id) {
+      return id === pilotCopy ? 'export const en = undefined, loadHindi = undefined' : null
+    },
+  }
+}
+
 const commit = process.env.GITHUB_SHA ?? ''
 
 export default defineConfig(({ mode }) => ({
   base: '/mandi-pulse/',
+  resolve: { alias: mode === 'national' ? [
+    // Share a compression context for the modules every first comparison uses.
+    { find: './national-entry', replacement: fileURLToPath(new URL('./src/components/NationalFlow.tsx', import.meta.url)) },
+    { find: './comparison-startup', replacement: fileURLToPath(new URL('./src/lib/comparison-startup-national.ts', import.meta.url)) },
+  ] : [] },
   build: {
     target: ['chrome107', 'edge107', 'firefox104', 'safari16'],
-    // Compress the nationwide first comparison within the handset byte gate.
+    minify: 'terser',
+    terserOptions: { compress: { passes: 3 }, safari10: true },
     ...(mode === 'national' ? {
-      minify: 'terser',
-      terserOptions: { compress: { passes: 3 }, safari10: true },
       rollupOptions: { treeshake: {
         // These pure pilot modules must only follow the routes that use their exports.
         moduleSideEffects: (id: string) => !/\/src\/lib\/(published|validate)\.ts$/.test(id),
@@ -67,7 +86,7 @@ export default defineConfig(({ mode }) => ({
     } : {}),
   },
   // Hash the final HTML before the offline shell hashes and precaches it.
-  plugins: [react(), tailwind(), contentSecurityPolicy(), offlineShell(mode)],
+  plugins: [react(), tailwind(), mode === 'national' && nationalLocale(), contentSecurityPolicy(), offlineShell(mode)],
   define: {
     __APP_BUILD__: JSON.stringify(/^[a-f0-9]{40}$/i.test(commit) ? commit.slice(0, 7) : 'dev'),
   },

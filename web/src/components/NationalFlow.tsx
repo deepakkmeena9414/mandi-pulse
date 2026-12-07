@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import type { Messages } from '../i18n/en'
+import type { ComparisonMessages as Messages } from '../i18n/en-comparison'
 import { fill } from '../i18n/fill'
 import type { Formatters } from '../lib/format'
 import type { Manifest, V2District, V2State, V2StateHealth } from '../lib/contracts'
@@ -7,7 +7,7 @@ import { loadV2Comparison, loadV2Details } from '../lib/v2-reader'
 import type { V2Entry, V2Selection, V2SelectionSnapshot } from '../lib/published-v2'
 import type { DistrictChoice, DistrictSuggestion, LocationFailure, LocationFix } from '../lib/resolve-district'
 import type { Settings } from '../lib/settings'
-import { LanguageGrid } from './LanguageGrid'
+import { ScreenCopy } from '../i18n/ScreenCopy'
 import { CoverageDate } from './NationalDated'
 import { matchesChoice, NationalChoices, popularCrops } from './NationalChoices'
 import { asManifest, restoredStateId } from '../lib/national-manifest'
@@ -19,7 +19,7 @@ const NationalHealth = lazy(() => import('./NationalHealth'))
 
 type Reader = typeof import('../lib/v2-comparison')
 type Picker = Awaited<ReturnType<Reader['openPicker']>>
-type Step = 'language' | 'state' | 'district' | 'crop' | 'coverage' | 'suggestions' | 'today'
+type Step = 'state' | 'district' | 'crop' | 'coverage' | 'suggestions' | 'today'
 
 export type NationalProps = {
   settings: Settings
@@ -45,13 +45,12 @@ export default function NationalFlow(props: NationalProps) {
   const { settings, update, route, offline, currentDate, format, t, onManifest } = props
   const { language } = settings
   const initial = useRef(initialSelection(settings))
-  const [step, setStep] = useState<Step>(() => settings.nationalLanguageChosen || settings.districtId ||
-    settings.stateId || settings.cropId || settings.language === 'hi' ? 'state' : 'language')
+  const [step, setStep] = useState<Step>('state')
   const [session, setSession] = useState<Session>()
   const [draft, setDraft] = useState<SelectionDraft>({})
   const [entry, setEntry] = useState<V2Entry>()
   const [snapshot, setSnapshot] = useState<V2SelectionSnapshot>()
-  const [busy, setBusy] = useState(step !== 'language' && !route.startsWith('#/reported') && route !== '#/health')
+  const [busy, setBusy] = useState(!route.startsWith('#/reported') && route !== '#/health')
   const [failed, setFailed] = useState(false)
   const [missing, setMissing] = useState(false)
   const [location, setLocation] = useState<DistrictSuggestion>()
@@ -222,7 +221,7 @@ export default function NationalFlow(props: NationalProps) {
   useEffect(() => { lifecycle.current = { start, step, gross, health } })
   useEffect(() => {
     const screen = lifecycle.current
-    if (screen.gross || screen.health || screen.step === 'language' || hasEntered.current) return
+    if (screen.gross || screen.health || hasEntered.current) return
     let active = true
     queueMicrotask(() => {
       if (!active || hasEntered.current) return
@@ -235,7 +234,7 @@ export default function NationalFlow(props: NationalProps) {
   useEffect(() => {
     const reconnect = offlinePreviously.current && !offline
     offlinePreviously.current = offline
-    if (!reconnect || gross || health || step === 'language') return
+    if (!reconnect || gross || health) return
     if (failed && retry.current) {
       retry.current()
     } else if (snapshot && !busy && step === 'today') {
@@ -315,9 +314,9 @@ export default function NationalFlow(props: NationalProps) {
   }
 
   if (gross || health) return <Suspense fallback={<NationalLoading t={t} />}>
-    {gross ? <GrossPrices {...{ route, offline, currentDate, format, t, language, entry }}
+    <ScreenCopy t={t} language={language}>{(t) => gross ? <GrossPrices {...{ route, offline, currentDate, format, t, language, entry }}
       back={() => { window.location.hash = homeHash }} />
-      : <NationalHealth {...{ entry, offline, currentDate, format, t, onManifest }} />}
+      : <NationalHealth {...{ entry, offline, currentDate, format, t, onManifest }} />}</ScreenCopy>
   </Suspense>
 
   if (step === 'today' && snapshot) return <NationalToday {...props} snapshot={snapshot}
@@ -339,7 +338,7 @@ export default function NationalFlow(props: NationalProps) {
     selectCrop={(cropId) => select({ stateId: snapshot.comparison.state.stateId,
       districtId: snapshot.comparison.district.districtId, cropId })} />
 
-  const title = step === 'language' ? t.chooseLanguage : step === 'state' ? t.chooseState
+  const title = step === 'state' ? t.chooseState
     : step === 'district' ? t.chooseDistrict : step === 'crop' ? t.chooseCrop
       : step === 'suggestions' && location && 'choices' in location
         ? location.polygon ? t.locationConfirm : t.locationNearby : stateInfo?.names[language] ?? t.chooseState
@@ -351,7 +350,7 @@ export default function NationalFlow(props: NationalProps) {
       <h1 className={step === 'coverage' && stateInfo ? "catalogue-heading" : undefined} ref={heading} tabIndex={-1}>{title}</h1>
       {stateInfo && (step === 'district' || step === 'crop') && <p>{stateInfo.names[language]}
         {step === 'crop' && district && <> · {state?.districts.find(({ id }) => id === district.districtId)?.names[language]}</>}</p>}
-      {entry && step !== 'language' && <CoverageDate {...{ entry, currentDate, format, t }} saved={offline} />}
+      {entry && <CoverageDate {...{ entry, currentDate, format, t }} saved={offline} />}
     </header>
     {back && !busy && <div className="national-actions">
       <button className="button" onClick={back}>{step === 'suggestions' ? t.locationManual
@@ -373,15 +372,6 @@ export default function NationalFlow(props: NationalProps) {
       <h2>{t.error}</h2><p>{offline ? t.noSavedPrices : t.errorBody}</p>
       <button className="button" onClick={() => retry.current?.()}>{t.retry}</button>
     </section> : busy ? <NationalLoading t={t} /> : <>
-      {step === 'language' && <>
-        <LanguageGrid language={language} choose={(language) => update({ language })} t={t} availableOnly />
-        <button className="button primary full" onClick={() => {
-          update({ nationalLanguageChosen: true })
-          setBusy(true)
-          move('state')
-        }}>{t.next}</button>
-        <p className="meta">{t.languageTrust}</p>
-      </>}
       {step === 'state' && entry && <>
         <div className="national-actions">{locationButton}
           {!offline && entry.catalogue.states.some(({ hasGross }) => hasGross) && <button className="button" onClick={() => openGross()}>{t.reportedPrices}</button>}

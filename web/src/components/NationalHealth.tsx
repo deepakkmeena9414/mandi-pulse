@@ -6,11 +6,13 @@ import { asManifest } from '../lib/national-manifest'
 import { fill } from '../i18n/fill'
 import { CoverageDate } from './NationalDated'
 import type { DatedProps } from './NationalDated'
+import type { Messages } from '../i18n/en'
 import './Health.css'
 
 type Result = { dated?: V2Entry; coverage?: V2ReleaseHealth; report: V2Entry['health'] }
 
 export default function NationalHealth({ entry, offline, currentDate, format, t, onManifest }: DatedProps & {
+  t: Messages
   entry?: V2Entry
   offline: boolean
   currentDate: string

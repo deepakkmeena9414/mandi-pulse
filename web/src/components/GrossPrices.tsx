@@ -4,6 +4,7 @@ import { loadV2Comparison, loadV2Details } from '../lib/v2-reader'
 import type { V2Entry } from '../lib/published-v2'
 import { CoverageDate, ObservationDate } from './NationalDated'
 import type { DatedProps } from './NationalDated'
+import type { Messages } from '../i18n/en'
 import { SeparatedText, TextSep } from './Sep'
 import { NationalChoices } from './NationalChoices'
 
@@ -17,6 +18,7 @@ function grossRoute(stateId?: string, cropId?: string, partId?: string) {
 }
 
 export default function GrossPrices({ route, entry, language, offline, currentDate, format, t, back }: DatedProps & {
+  t: Messages
   route: string
   entry?: V2Entry
   language: Language

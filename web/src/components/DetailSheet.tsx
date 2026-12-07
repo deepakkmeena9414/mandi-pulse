@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
-import type { Messages } from '../i18n/en'
+import type { WelcomeMessages as Messages } from '../i18n/welcome'
 
 export function DetailSheet({ title, subtitle, onClose, t, children, catalogueTitle = false }: {
   title: string; catalogueTitle?: boolean; subtitle?: ReactNode; onClose: () => void; t: Messages; children: ReactNode

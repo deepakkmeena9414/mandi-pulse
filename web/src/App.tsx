@@ -1,7 +1,11 @@
 import { lazy, Suspense, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CircleAlert, Moon, Sun, WifiOff, X } from 'lucide-react'
-import { en } from './i18n/en'
-import type { Messages } from './i18n/en'
+import { en, loadHindi } from './i18n/pilot-copy'
+import NationalFlow from './national-entry'
+import type { ComparisonMessages } from './i18n/en-comparison'
+import { enWelcome } from './i18n/welcome'
+import { hiWelcome } from './i18n/hi-welcome'
+import { ScreenCopy } from './i18n/ScreenCopy'
 import type { Catalogue, Manifest, ReleaseBundle } from './lib/contracts'
 import { restoredStateId } from './lib/national-manifest'
 import { formatters } from './lib/format'
@@ -28,7 +32,6 @@ import type { VoiceFailure } from './lib/voice'
 
 // The v1 reader and pilot flow remain the default build.
 const nationalEnabled = import.meta.env.MODE === 'national'
-const NationalFlow = lazy(() => import('./components/NationalFlow'))
 
 const About = lazy(() => import('./components/About').then(({ About }) => ({ default: About })))
 const Health = lazy(() => import('./components/Health').then(({ Health }) => ({ default: Health })))
@@ -39,10 +42,13 @@ const VoiceOverlay = lazy(() => import('./components/VoiceOverlay').then(({ Voic
 
 const pickerRetryKey = 'mandiPulsePickerRetry'
 
-let hindiMessages: Promise<Messages> | undefined
-function loadHindi() {
-  return hindiMessages ??= import('./i18n/hi').then(({ hi }) => hi)
+const nationalMessages: Partial<Record<Settings['language'], Promise<ComparisonMessages>>> = {}
+function loadNationalMessages(language: Settings['language']) {
+  return nationalMessages[language] ??= language === 'hi'
+    ? import('./i18n/hi-comparison').then(({ hiComparison }) => hiComparison)
+    : import('./i18n/en-comparison').then(({ enComparison }) => enComparison)
 }
+
 
 type DataState = { key: string; status: 'error'; invalid: boolean } |
   { key: string; status: 'ready'; release: ReleaseBundle; saved: boolean; invalid?: boolean; cacheUnavailable?: boolean }
@@ -51,12 +57,19 @@ interface InstallPrompt extends Event {
   prompt: () => Promise<unknown>
 }
 
+function AppLoading() {
+  const loading = nationalEnabled
+    ? document.documentElement.lang === 'hi-IN' ? hiWelcome.loading : enWelcome.loading
+    : 'लोड हो रहा है…'
+  return <p className="page" role="status">{loading}</p>
+}
+
 export function App() {
   return <PanelBoundary fallback={<main className="page"><section className="state-panel" role="alert">
-    <h1>{en.screenError}</h1>
-    <button className="button primary" onClick={() => window.location.reload()}>{en.reloadToRetry}</button>
+    <h1>{enWelcome.screenError}</h1>
+    <button className="button primary" onClick={() => window.location.reload()}>{enWelcome.reloadToRetry}</button>
   </section></main>}>
-    <Suspense fallback={<p className="page" role="status">लोड हो रहा है…</p>}><LocalizedApp /></Suspense>
+    <Suspense fallback={<AppLoading />}><LocalizedApp /></Suspense>
   </PanelBoundary>
 }
 
@@ -109,7 +122,13 @@ function LocalizedApp() {
   const currentDate = useMemo(() => todayInIst(new Date(now)), [now])
   const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
   const dark = settings.theme === 'dark' || (settings.theme === 'system' && systemDark)
-  const t = settings.language === 'hi' ? use(loadHindi()) : en
+  const [choosingLanguage, setChoosingLanguage] = useState(() => !settings.nationalLanguageChosen &&
+    !settings.cropId && !settings.districtId && !settings.stateId && settings.language !== 'hi')
+  const welcome = nationalEnabled && choosingLanguage && !isPublic && !isSettings && !route.startsWith('#/reported')
+  const pilotCopy = nationalEnabled ? undefined : settings.language === 'hi' ? use(loadHindi()) : en
+  const comparisonCopy = nationalEnabled && !welcome ? use(loadNationalMessages(settings.language)) : pilotCopy
+  const t = nationalEnabled ? comparisonCopy ?? (settings.language === 'hi' ? hiWelcome : enWelcome) : pilotCopy!
+  const welcomeHeading = useRef<HTMLHeadingElement>(null)
   const { stateId, districtId: savedDistrictId, cropId: savedCropId } = settings
   const savedNationalSelection = useMemo(() => {
     if (!nationalEnabled) return
@@ -374,10 +393,63 @@ function LocalizedApp() {
     } catch { /* The banner remains dismissed in this session. */ }
   }
 
-  const offlineLoadError = useCatalogueDefault ? t.noSavedPrices : t.errorOfflineBody
-  const loadError = selectedData?.status === 'error'
-    ? offline ? offlineLoadError : selectedData.invalid ? t.invalidData : t.errorBody
-    : undefined
+  useEffect(() => {
+    if (welcome) welcomeHeading.current?.focus({ preventScroll: true })
+  }, [welcome])
+
+  function completeWelcome() {
+    update({ nationalLanguageChosen: true })
+    setChoosingLanguage(false)
+  }
+
+  function renderScreen(t: ComparisonMessages) {
+    const offlineLoadError = useCatalogueDefault ? t.noSavedPrices : t.errorOfflineBody
+    const loadError = selectedData?.status === 'error'
+      ? offline ? offlineLoadError : selectedData.invalid ? t.invalidData : t.errorBody
+      : undefined
+
+    if (isAbout) return <LazyPanel key="about" t={t} back={backToComparison}>
+      <ScreenCopy t={t} language={settings.language}>{(t) => <About
+        manifest={nationalEnabled ? nationalManifest : release?.manifest} national={nationalEnabled}
+        selection={savedNationalSelection} {...{ offline, format, t }} language={settings.language} />}</ScreenCopy>
+    </LazyPanel>
+    if (isSettings) return <LazyPanel key="settings" t={t} back={backToComparison}>
+      <ScreenCopy t={t} language={settings.language}>{(t) => <SettingsScreen {...{ settings, update, t }}
+        onContinue={nationalEnabled && choosingLanguage ? completeWelcome : undefined} />}</ScreenCopy>
+    </LazyPanel>
+    if (nationalEnabled) return <LazyPanel key="national" t={t} back={backToComparison}>
+      <NationalFlow {...{ settings, update, route, offline, now, currentDate, format, t }} onManifest={setNationalManifest} />
+    </LazyPanel>
+    if (!pilotCopy) return null
+    if (isHealth) return <LazyPanel key="health" t={t} back={backToComparison}>
+      <Health currentDate={currentDate} offline={offline} language={settings.language} format={format} t={pilotCopy} onCatalogue={setHealthCatalogue} />
+    </LazyPanel>
+    if (view === 'alerts' && !areaDraft && !(release && district && crop)) {
+      return <LazyPanel key="alerts" t={t} back={backToComparison}><Alerts {...{ settings, format }} t={pilotCopy} change={changeAlert}
+        previewStatus={loadError ?? (!selectedData && districtId ? t.loading : undefined)}
+        retryPreview={loadError && !offline ? () => setRetry(retry + 1) : undefined} /></LazyPanel>
+    }
+    return selectedData?.status === 'error' ? <section className="state-panel" role="alert">
+      <CircleAlert size={28} aria-hidden="true" /><h1>{t.error}</h1>
+      <p>{loadError}</p>
+      <div className="actions">
+        <button className="button primary" onClick={() => setRetry(retry + 1)}>{t.retry}</button>
+        {switchingArea && <button className="button" onClick={cancelArea}>{t.backToSaved}</button>}
+      </div>
+    </section> : release && district && crop ? <Today key={`${district.id}/${crop.id}`} {...{
+      release, district, crop, settings, saveTrip, saveLot, changeArea, selectCrop, currentDate, now, format, t, detailId, view, changeAlert,
+      focusLot: route === '#/confirm-lot',
+    }} />
+    : !selectedData && districtId ? <div className="loading-state stack" aria-busy="true" role="status">
+      <span className="sr-only">{t.loading}</span>
+      <div className="skeleton skeleton-heading" /><div className="skeleton skeleton-hero" />
+    </div> : <LazyPanel key={isOnboarding ? 'onboarding' : 'picker'} t={t} back={backToComparison}
+      retry={isOnboarding ? undefined : retryPicker}><Onboarding key={voiceFailure ?? 'onboarding'} release={release} settings={{ ...settings, cropId, districtId }} update={updateOnboarding} t={pilotCopy}
+        preferred={isOnboarding ? preferred : undefined}
+        initialStep={voiceFailure ? 2 : undefined} notice={voiceFailure ? pilotCopy[voiceFailure] : undefined}
+        cancel={switchingArea && !districtId && (settings.districtId || landing) ? cancelArea : undefined} /></LazyPanel>
+  }
+
   const changeAlert = (trip: Settings['trip'], alertWhenPays: boolean) => update({ trip, alertWhenPays })
 
   return (
@@ -410,10 +482,10 @@ function LocalizedApp() {
           <UpdateNotice t={t} />
           {offline && <p className="notice"><WifiOff size={18} aria-hidden="true" />{t.offline}</p>}
           {(storageError || (!isPublic && selectedData?.status === 'ready' && selectedData.cacheUnavailable)) && <p className="notice"><CircleAlert size={18} aria-hidden="true" />{storageError ? t.storage : t.offlineStorage}</p>}
-          {!nationalEnabled && !isPublic && selectedData?.status === 'ready' && (selectedData.saved || attemptFailed) &&
+          {pilotCopy && !isPublic && selectedData?.status === 'ready' && (selectedData.saved || attemptFailed) &&
             <div className="notice refresh-notice">
-              <p>{selectedData.invalid ? t.invalidSaved : selectedData.saved ? t.savedQuotes : t.updateFailed}</p>
-              {!offline && <button className="button" onClick={() => setRetry(retry + 1)}>{t.retry}</button>}
+              <p>{selectedData.invalid ? pilotCopy.invalidSaved : selectedData.saved ? pilotCopy.savedQuotes : pilotCopy.updateFailed}</p>
+              {!offline && <button className="button" onClick={() => setRetry(retry + 1)}>{pilotCopy.retry}</button>}
             </div>}
         </div>
         {install && <aside className="notice install-banner" aria-label={t.install}>
@@ -423,40 +495,12 @@ function LocalizedApp() {
           }}>{t.install}</button>
           <button className="icon-button" aria-label={t.dismissInstall} onClick={dismissInstall}><X size={19} aria-hidden="true" /></button>
         </aside>}
-        {isAbout ? <LazyPanel key="about" t={t} back={backToComparison}>
-          <About manifest={nationalEnabled ? nationalManifest : release?.manifest} national={nationalEnabled}
-            selection={savedNationalSelection} {...{ offline, format, t }} language={settings.language} />
-        </LazyPanel>
-          : isSettings ? <LazyPanel key="settings" t={t} back={backToComparison}><SettingsScreen {...{ settings, update, t }} /></LazyPanel>
-          : nationalEnabled ? <LazyPanel key="national" t={t} back={backToComparison}>
-            <NationalFlow {...{ settings, update, route, offline, now, currentDate, format, t }} onManifest={setNationalManifest} />
-          </LazyPanel>
-          : isHealth ? <LazyPanel key="health" t={t} back={backToComparison}>
-          <Health currentDate={currentDate} offline={offline} language={settings.language} format={format} t={t} onCatalogue={setHealthCatalogue} />
-        </LazyPanel>
-          : view === 'alerts' && !areaDraft && !(release && district && crop)
-            ? <LazyPanel key="alerts" t={t} back={backToComparison}><Alerts {...{ settings, format, t }} change={changeAlert}
-              previewStatus={loadError ?? (!selectedData && districtId ? t.loading : undefined)}
-              retryPreview={loadError && !offline ? () => setRetry(retry + 1) : undefined} /></LazyPanel>
-          : selectedData?.status === 'error' ? <section className="state-panel" role="alert">
-            <CircleAlert size={28} aria-hidden="true" /><h1>{t.error}</h1>
-            <p>{loadError}</p>
-            <div className="actions">
-              <button className="button primary" onClick={() => setRetry(retry + 1)}>{t.retry}</button>
-              {switchingArea && <button className="button" onClick={cancelArea}>{t.backToSaved}</button>}
-            </div>
-          </section> : release && district && crop ? <Today key={`${district.id}/${crop.id}`} {...{
-            release, district, crop, settings, saveTrip, saveLot, changeArea, selectCrop, currentDate, now, format, t, detailId, view, changeAlert,
-            focusLot: route === '#/confirm-lot',
-          }} />
-          : !selectedData && districtId ? <div className="loading-state stack" aria-busy="true" role="status">
-            <span className="sr-only">{t.loading}</span>
-            <div className="skeleton skeleton-heading" /><div className="skeleton skeleton-hero" />
-          </div> : <LazyPanel key={isOnboarding ? 'onboarding' : 'picker'} t={t} back={backToComparison}
-            retry={isOnboarding ? undefined : retryPicker}><Onboarding key={voiceFailure ?? 'onboarding'} release={release} settings={{ ...settings, cropId, districtId }} update={updateOnboarding} t={t}
-              preferred={isOnboarding ? preferred : undefined}
-              initialStep={voiceFailure ? 2 : undefined} notice={voiceFailure ? t[voiceFailure] : undefined}
-              cancel={switchingArea && !districtId && (settings.districtId || landing) ? cancelArea : undefined} /></LazyPanel>}
+        {comparisonCopy ? renderScreen(comparisonCopy) : <section className="national national-area stack">
+          <header className="national-heading"><h1 ref={welcomeHeading} tabIndex={-1}>{t.chooseLanguage}</h1></header>
+          <LanguageGrid language={settings.language} choose={(language) => update({ language })} t={t} availableOnly />
+          <button className="button primary full" onClick={completeWelcome}>{t.next}</button>
+          <p className="meta">{t.languageTrust}</p>
+        </section>}
       </main>
       <BottomNav route={route} speak={nationalEnabled ? () => {} : speak} speechDisabled={nationalEnabled || (isPublic && !speechCatalogue)} t={t} />
       {languageMenu && <DetailSheet title={t.chooseLanguage} onClose={() => setLanguageMenu(false)} t={t}>
@@ -468,9 +512,9 @@ function LocalizedApp() {
           <a className="button" href="#/settings" onClick={() => setLanguageMenu(false)}>{t.appSettings}</a>
         </div>
       </DetailSheet>}
-      {!nationalEnabled && voice && <LazyPanel sheet reopen t={t} back={() => closeVoice()} onError={stopVoice}><VoiceOverlay state={voice} match={[speechMatch?.crop?.names[settings.language], speechMatch?.market?.names[settings.language]].filter(Boolean).join(' · ')}
+      {pilotCopy && voice && <LazyPanel sheet reopen t={t} back={() => closeVoice()} onError={stopVoice}><VoiceOverlay state={voice} match={[speechMatch?.crop?.names[settings.language], speechMatch?.market?.names[settings.language]].filter(Boolean).join(' · ')}
         terms={speechMatch ? [speechMatch.crop, speechMatch.market].flatMap((choice) => choice ? Object.values(choice.names) : []) : []}
-        language={settings.language} t={t} close={() => closeVoice()} choose={useVoiceResult} fallback={() => openCropPicker()} /></LazyPanel>}
+        language={settings.language} t={pilotCopy} close={() => closeVoice()} choose={useVoiceResult} fallback={() => openCropPicker()} /></LazyPanel>}
     </>
   )
 }

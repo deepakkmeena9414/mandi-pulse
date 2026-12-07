@@ -1,6 +1,6 @@
 import { Check } from 'lucide-react'
-import { languages } from '../i18n/en'
-import type { Messages } from '../i18n/en'
+import { languages } from '../i18n/languages'
+import type { WelcomeMessages as Messages } from '../i18n/welcome'
 import type { Language } from '../lib/contracts'
 
 export function LanguageGrid({ language, choose, t, availableOnly = false }: {
