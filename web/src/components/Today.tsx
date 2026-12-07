@@ -83,6 +83,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const confirmButton = useRef<HTMLButtonElement>(null)
   const confirmStatus = useRef<HTMLSpanElement>(null)
   const focusConfirmation = useRef(false)
+  const lotSummary = useRef<HTMLElement>(null)
+  const focusRecoveredLot = useRef(false)
   const [announcement, setAnnouncement] = useState('')
   const [sparksNear, setSparksNear] = useState(false)
   const rankingRef = useRef<HTMLElement>(null)
@@ -106,6 +108,10 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     if (focusConfirmation.current && confirmStatus.current) {
       confirmStatus.current.focus({ preventScroll: true })
       focusConfirmation.current = false
+    }
+    if (focusRecoveredLot.current && lotSummary.current) {
+      focusRecoveredLot.current = false
+      lotSummary.current.focus()
     }
   })
 
@@ -215,6 +221,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const baselineLeads = answer !== null && answer.mandiId === result.baselineId
   const runnerUp = result.ranked[1]
   const comparisonQuote = baselineLeads && runnerUp ? lookup.get(runnerUp.mandiId) : baselineQuote
+  const separateCaptures = leadingQuote && comparisonQuote &&
+    (leadingQuote.carriedForward || comparisonQuote.carriedForward || dateOf(leadingQuote) !== dateOf(comparisonQuote))
   const currentComparison = fresh && !saved && !refreshFailed && leadingQuote && comparisonQuote
     && dateOf(leadingQuote) === currentDate && dateOf(comparisonQuote) === currentDate
     && !leadingQuote?.carriedForward && !comparisonQuote?.carriedForward
@@ -302,6 +310,10 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     return <>{nationalBuild ? <time dateTime={quote.arrivalDate}>{fill(t.lastQuoteOn, { date: format.shortDate(quote.arrivalDate) })}</time> : <>{t.stale}<Separator /><time dateTime={quote.arrivalDate}>{format.shortDate(quote.arrivalDate)}</time></>}</>
   }
 
+  function quoteCapture(quote: Quote | undefined) {
+    return quote?.fetchedAt ?? (quote && !quote.carriedForward ? fetchedAt : undefined)
+  }
+
   function captureLabel(timestamp: string) {
     return <>{t.capture}<Separator /><time dateTime={timestamp}>{format.timestamp(timestamp)} IST</time></>
   }
@@ -374,7 +386,10 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           <span className="meta">{t.lotVariety} / {t.lotGrade}</span>
           <select value={selectedKey} onChange={({ target }) => {
             const selection = options.find((option) => lotKey(option) === target.value)
-            if (selection) saveLot({ ...selection, cropId: crop.id, districtId: district.id, confirmed: false })
+            if (selection) {
+              focusRecoveredLot.current = canRecoverLot
+              saveLot({ ...selection, cropId: crop.id, districtId: district.id, confirmed: false })
+            }
           }}>
             {!matching.length && <option value={selectedKey} disabled>{pickerLotLabel(lot)}</option>}
             {options.map((option) => <option key={lotKey(option)} value={lotKey(option)}>{pickerLotLabel(option)}</option>)}
@@ -545,6 +560,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
 
   const comparisonRows = answer && baselineEstimate && baseline && !baselineLeads && answerName
     ? [[answerName, answer], [baseline.names[language], baselineEstimate]] as const : null
+  const nearestCapture = baselineLeads && separateCaptures && quoteCapture(leadingQuote)
+  const runnerUpCapture = nearestMargin && separateCaptures && quoteCapture(comparisonQuote)
 
   return (
     <article className="today stack">
@@ -611,8 +628,10 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             </div>
             {baselineLeads && <div className="nearest-answer">
               <p className="baseline">{t.baseline}<Separator />{baseline?.names[language]}</p>
+              {nearestCapture && <p className="meta">{captureLabel(nearestCapture)}</p>}
               <p>{nearestMargin || t.comparisonUnavailable}
-                {nearestMargin && comparisonQuote?.carriedForward && <><Separator />{t.datedEstimate}<Separator />{carriedLabel(comparisonQuote)}</>}</p>
+                {nearestMargin && comparisonQuote?.carriedForward && <><Separator />{t.datedEstimate}<Separator />{carriedLabel(comparisonQuote)}</>}
+                {runnerUpCapture && <><Separator />{captureLabel(runnerUpCapture)}</>}</p>
             </div>}
             {comparisonRows && <div className="comparison-inset">
               {answer.gainPerTrip > 0 && <div className={harvest ? 'harvest-note' : 'answer-gain'}>
@@ -626,9 +645,11 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
               <p className="baseline">{t.baseline}<Separator />{baseline?.names[language]}</p>
               {comparisonRows.map(([name, estimate]) => {
                 const quote = lookup.get(estimate.mandiId)
+                const capture = separateCaptures && quoteCapture(quote)
                 return <div className="compare-row" key={estimate.mandiId}>
                   <span>{name}{quote && <time dateTime={dateOf(quote)}>{format.shortDate(dateOf(quote))}</time>}</span>
                   <b className="amount">{format.rupees(estimate.netPerTrip, 0)}</b>
+                  {capture && <p className="compare-capture meta">{captureLabel(capture)}</p>}
                   {answer.netPerTrip > 0 && baselineEstimate!.netPerTrip >= 0 && <svg viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true">
                     <rect width={100 * estimate.netPerTrip / answer.netPerTrip} height="4" />
                   </svg>}
@@ -655,7 +676,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           </>}
           {stale && <p className="hero-estimate" id={staleAdviceId}>{t.checkPrices}</p>}
           {lotRow && <details className="crop-details hero-lot" open={focusLot || undefined}>
-            <summary><span>{assumed ? t.assumedLot : t.chooseLot} <b>{lotLabel(assumed ? t.confirmLotSuffix : '')}</b>
+            <summary ref={lotSummary}><span>{assumed ? t.assumedLot : t.chooseLot} <b>{lotLabel(assumed ? t.confirmLotSuffix : '')}</b>
               {lotConfirmed && <><Separator />{t.confirmedShort}</>}</span></summary>
             {lotRow}
           </details>}

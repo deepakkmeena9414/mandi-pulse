@@ -129,19 +129,21 @@ export default function NationalFlow(props: NationalProps) {
     })
   }
 
-  function ready(result: V2SelectionSnapshot, token: number, save = false) {
+  function ready(result: V2SelectionSnapshot, token: number, save = false, showComparison = true) {
     if (token !== active.current) return
     const { entry, state, district, cropId } = result.comparison
     setEntry(entry)
     onManifest(asManifest(entry))
     setSnapshot(result)
-    setDraft({ state, district, cropId })
-    setLocation(undefined)
-    setMissing(false)
-    setStep('today')
+    if (showComparison) {
+      setDraft({ state, district, cropId })
+      setLocation(undefined)
+      setMissing(false)
+      setStep('today')
+    }
     if (save) {
       update({ stateId: state.stateId, districtId: district.districtId, cropId, nationalLanguageChosen: true })
-      if (window.location.hash === '#/onboarding') window.location.hash = '#/'
+      if (showComparison && window.location.hash === '#/onboarding') window.location.hash = '#/'
     }
   }
 
@@ -200,19 +202,26 @@ export default function NationalFlow(props: NationalProps) {
       const stateId = ids.stateId
       if (stateId && ids.districtId && ids.cropId) {
         const reader = await read()
+        let displayed = snapshot
         try {
           const selection = { stateId, districtId: ids.districtId, cropId: ids.cropId }
           const result = await reader.loadSelection(selection, {
             reconnect, showSaved: (saved) => {
               if (token === active.current) {
-                ready(saved, token)
+                ready(saved, token, false, !displayed)
+                displayed = saved
                 setBusy(false)
               }
             },
           })
-          ready(result, token, Boolean(settings.stateId && stateId !== settings.stateId))
+          // Once a comparison is displayed, a refresh owns the data and the farmer owns navigation.
+          ready(result, token, Boolean(settings.stateId && stateId !== settings.stateId), !displayed)
           return
         } catch (error) {
+          if (displayed && error instanceof reader.V2LoadError) {
+            ready({ ...displayed, saved: true, error }, token, false, false)
+            return
+          }
           if (!(error instanceof reader.V2LoadError && error.code === 'scope' &&
             ['states', 'districts', 'comparison'].includes(error.path))) throw error
         }

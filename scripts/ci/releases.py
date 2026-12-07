@@ -1175,7 +1175,6 @@ def check_waterfalls(site, journeys):
                     base + f"districts/{row['district']}.json", base + f"quotes/{row['state']}/{row['crop']}.json"]
         data = [name for name in paths if name.startswith("data/")]
         if (sorted(data) != sorted(required) or "index.html" not in paths
-                or not any(name.endswith(".woff2") for name in paths)
                 or not any(name.endswith(".js") for name in paths)
                 or not all(allowed(name, shell=True) for name in paths)):
             raise ValueError(f"Incomplete or unexpected cold request waterfall for {scenario}")
@@ -1187,6 +1186,9 @@ def check_waterfalls(site, journeys):
             print(f"cold {scenario} {name} {size} bytes")
         if len(paths) > 20 or sum(sizes) > 150_000:
             errors.append(f"{scenario}: {len(paths)} requests, {sum(sizes)} bytes")
+        data_bytes = sum(size for name, size in zip(paths, sizes) if name in data)
+        if data_bytes > v2.MAX_FIRST_COMPARISON:
+            errors.append(f"{scenario}: {data_bytes} gzip data bytes exceed {v2.MAX_FIRST_COMPARISON}")
     if expected or errors:
         raise ValueError(f"Cold comparison gate failed: {errors}, {len(expected)} missing scenarios")
 

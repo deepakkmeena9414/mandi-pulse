@@ -341,7 +341,7 @@ describe('review regressions', () => {
     expect(hero.textContent).not.toContain(en.aboveMinimum)
   })
 
-  it('lets the farmer recover a saved Grade A lot from the empty state when only Grade B reports', async () => {
+  it('recovers a saved Grade A lot with the keyboard and focuses the new Grade B summary', async () => {
     const radish = release.quotes[0]!
     vi.mocked(loadBundle).mockResolvedValue({
       saved: false,
@@ -355,12 +355,17 @@ describe('review regressions', () => {
     expect(picker.options[1]?.textContent).toContain('Grade B')
     expect(loadSettings().lot).toEqual(freshLot)
 
+    picker.focus()
+    expect(document.activeElement).toBe(picker)
+    // jsdom leaves the native keyboard selection to the browser. Dispatch its resulting change.
     act(() => {
       picker.selectedIndex = 1
       picker.dispatchEvent(new Event('change', { bubbles: true }))
     })
     expect(loadSettings().lot).toEqual({ ...freshLot, grade: 'Grade B', confirmed: false })
-    expect(find('.hero-lot b').textContent).toContain('Grade B')
+    const summary = find('.hero-lot summary')
+    expect(summary.textContent).toContain('Grade B')
+    expect(document.activeElement).toBe(summary)
   })
 
   it('preserves the saved Hoshiarpur comparison when an offline Gurdaspur switch fails', async () => {
@@ -1022,6 +1027,30 @@ describe('dated quote comparisons', () => {
   })
 
   it.each([
+    ['en', en, 'light', 'Kalanaur', 'Tanda Urmur'],
+    ['hi', hi, 'dark', 'कलानौर', 'टांडा उरमुड़'],
+  ] as const)('shows each quote and capture date beside its estimate in the %s comparison', async (language, t, theme, leader, nearest) => {
+    const [tanda, kalanaur] = radish.quotes
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: { ...currentRelease, quotes: [{
+      ...radish, quotes: [kalanaur!], carriedQuotes: [{ ...tanda!, ...carry }],
+    }] } })
+    await openApp({ ...hoshiarpur, language, theme, lot: freshLot })
+    const rows = [...host.querySelectorAll('.hero .compare-row')]
+    expect(rows).toHaveLength(2)
+    for (const [row, name, quote, capture] of [
+      [rows[0]!, leader, arrivalDate, currentRelease.manifest.fetchedAt],
+      [rows[1]!, nearest, carry.arrivalDate, carry.fetchedAt],
+    ] as const) {
+      expect(row.textContent).toContain(name)
+      const times = [...row.querySelectorAll('time')]
+      expect(times.map((time) => time.dateTime)).toEqual([quote, capture])
+      const label = times[1]!.parentElement
+      expect(label?.textContent).toContain(t.capture)
+      expect(label?.textContent).toContain(formatters(language).timestamp(capture) + ' IST')
+    }
+  })
+
+  it.each([
     ['en', en, 'light', 'Tanda Urmur', 'Kalanaur'],
     ['hi', hi, 'dark', 'टांडा उरमुड़', 'कलानौर'],
   ] as const)('dates the carried runner-up beside the %s hero margin', async (language, t, theme, nearest, runnerUp) => {
@@ -1041,6 +1070,10 @@ describe('dated quote comparisons', () => {
     expect(margin?.textContent).toContain(runnerUp)
     expect(margin?.textContent).toContain(t.datedEstimate)
     expect(date.textContent).toBe(formatters(language).shortDate(carry.arrivalDate))
+    expect(margin?.querySelector(`time[datetime="${carry.fetchedAt}"]`)?.textContent)
+      .toBe(formatters(language).timestamp(carry.fetchedAt) + ' IST')
+    expect(find(`.nearest-answer > .meta time[datetime="${currentRelease.manifest.fetchedAt}"]`).textContent)
+      .toBe(formatters(language).timestamp(currentRelease.manifest.fetchedAt) + ' IST')
     expect(find('.rank-list .market-row:nth-child(2)').textContent).toContain(t.stale)
   })
 

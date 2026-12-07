@@ -456,6 +456,45 @@ it('shows cached-as-of with a saved offline selection', async () => {
   expect(host.querySelector('.today .hero')).toBeTruthy()
 })
 
+it('refreshes a returning comparison without closing the crop picker or clearing its search', async () => {
+  saveSettings({ ...loadSettings(), ...selection })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  const cacheKey = [...cache.keys()].find((key) => key.includes('/selection/mp/mp-ujjain/soybean'))!
+  const cached = cache.get(cacheKey)
+  expect(cached).toBeTruthy()
+  await act(async () => root.unmount())
+  root = createRoot(host)
+
+  const read = fetchFile.getMockImplementation()!
+  let completeLatest!: () => void
+  const latest = new Promise<void>((resolve) => { completeLatest = resolve })
+  fetchFile.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/data/v2/latest.json')) await latest
+    return read(url, init)
+  })
+  await open()
+  await until(() => expect(host.textContent).toContain(en.savedQuotes))
+  await click('Soybean')
+  await step(en.chooseCrop)
+  const input = host.querySelector<HTMLInputElement>('input[type=search]')!
+  input.focus()
+  await search('whea')
+  expect(host.querySelector('.national-options')?.textContent).toContain('Wheat')
+
+  await act(async () => completeLatest())
+  await until(() => expect(cache.get(cacheKey)).not.toBe(cached))
+  expect(host.querySelector('main h1')?.textContent).toBe(en.chooseCrop)
+  expect(host.querySelector('input[type=search]')).toBe(input)
+  expect(input.value).toBe('whea')
+  expect(document.activeElement).toBe(input)
+
+  await click(en.backToSaved)
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  expect(host.textContent).not.toContain(en.savedQuotes)
+  expect(loadSettings()).toMatchObject(selection)
+})
+
 it('reopens the current and another downloaded crop from the offline crop picker', async () => {
   const districtPath = base + 'districts/mp-ujjain.json'
   const district = fixture<V2District>(districtPath)

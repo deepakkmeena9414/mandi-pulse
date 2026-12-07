@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta
 from pathlib import Path
+from random import Random
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -889,6 +890,26 @@ class BridgeTests(unittest.TestCase):
         self.assertTrue(self.prepare(site))
         self.assertFalse((site / bridge.V2).exists())
         self.assertEqual(read_json(site / bridge.VERSION / "latest.json")["schemaVersion"], 1)
+
+    def test_cold_waterfalls_allow_system_fonts_and_keep_the_data_budget(self):
+        site = self.candidate("p", "a")
+        base = read_json(site / bridge.V2 / "latest.json")["basePath"]
+        quote_shard = base + "quotes/mp/maize.json"
+        paths = ["index.html", "assets/app-pilot.js", bridge.v2.LATEST, bridge.v2.HEALTH,
+                 base + "catalogue.json", base + "states/mp.json", base + "districts/mp-dewas.json", quote_shard]
+        scenarios = [{"language": lang, "width": width, "selection": selection, "user": user, "requests": paths,
+                      "state": "mp", "district": "mp-dewas", "crop": "maize"}
+                     for lang, width, selection, user in product(
+                         ("en", "hi"), (320, 430), ("typical", "largest"), ("new", "saved"))]
+        bridge.check_waterfalls(site, scenarios)
+        with self.assertRaisesRegex(ValueError, "Incomplete or unexpected"):
+            bridge.check_waterfalls(site, [{**row, "requests": paths[:-1]} for row in scenarios])
+
+        # Only the data cap fails; the full font-free waterfall is still below 150,000 B.
+        (site / quote_shard).write_bytes(Random(0).randbytes(bridge.v2.MAX_FIRST_COMPARISON))
+        self.assertLess(sum(bridge.v2.gzip_bytes((site / path).read_bytes()) for path in paths), 150_000)
+        with self.assertRaisesRegex(ValueError, "gzip data bytes exceed 40960"):
+            bridge.check_waterfalls(site, scenarios)
 
     def test_cold_waterfalls_measure_actual_shell_fonts_and_data_at_the_boundary(self):
         site = self.candidate("p", "a")
