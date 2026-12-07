@@ -333,6 +333,12 @@ export default function NationalFlow(props: NationalProps) {
       if (!offline) run(async (token) => { await open(token) })
       if (route !== homeHash) window.location.hash = homeHash
     }}
+    changeCrop={() => {
+      const { state, district, cropId } = snapshot.comparison
+      setDraft({ state, district, cropId })
+      move('crop')
+      if (route !== homeHash) window.location.hash = homeHash
+    }}
     openGross={openGross}
     chooseDistrict={(id) => chooseDistrict(id, snapshot.comparison.cropId)}
     selectCrop={(cropId) => select({ stateId: snapshot.comparison.state.stateId,

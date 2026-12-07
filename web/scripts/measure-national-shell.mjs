@@ -150,10 +150,10 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     await context.route('**/*', (route) => route.request().url().startsWith(origin + base) ? route.continue() : route.abort())
     const { stateId, districtId, cropId } = journey
     const saved = entry === 'saved' ? {
-      language, theme: 'system', textScale: 100, alertWhenPays: true, nationalLanguageChosen: true,
+      language, theme, textScale: 100, alertWhenPays: true, nationalLanguageChosen: true,
       stateId, districtId, cropId, lot: null,
       trip: { vehicleId: 'tractor', loadQuintals: 20, minimumGainPerTrip: 1000, rates: {}, overridesByDistrict: {} },
-    } : null
+    } : { theme, language }
     const fixedTime = Date.parse(`${journey.arrivalDate}T15:30:00+05:30`)
     await context.addInitScript(({ settings, fixedTime, origin }) => {
       if (globalThis.location.origin !== origin) return
@@ -164,7 +164,7 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
         construct: (target, args, newTarget) => Reflect.construct(target, args.length ? args : [fixedTime], newTarget),
         get: (target, key, receiver) => key === 'now' ? () => fixedTime : Reflect.get(target, key, receiver),
       })
-      if (settings) globalThis.localStorage.setItem('mandi-pulse.settings.v1', JSON.stringify(settings))
+      globalThis.localStorage.setItem('mandi-pulse.settings.v1', JSON.stringify(settings))
       const observer = new MutationObserver(() => {
         const comparison = document.querySelector('.today .hero, .today .state-panel')
         if (!comparison || !comparison.getClientRects().length) return
@@ -184,15 +184,21 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     }
     const requests = []
     const installationRequests = []
+    const optionalRequests = []
+    const optional = (url) => /\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(url)
+      || url.startsWith(origin + base + 'regions/')
     const errors = []
     const scriptCount = workerScripts.length
     page.on('pageerror', (error) => errors.push(error.message))
+    page.on('request', (request) => {
+      if (optional(request.url())) optionalRequests.push(request)
+    })
     page.on('response', (response) => {
       if (response.url() !== origin + base + 'sw.js') requests.push(response)
     })
     context.on('response', (response) => {
       if (response.request().serviceWorker() && response.url() !== origin + base + 'sw.js') {
-        installationRequests.push(response)
+        if (!optional(response.url())) installationRequests.push(response)
       }
     })
     let paint
@@ -230,6 +236,9 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     }
     await page.waitForLoadState('networkidle')
     assert.deepEqual(errors, [], 'Page errors during comparison')
+    for (const request of optionalRequests) {
+      assert(request.timing().startTime >= paint.origin + paint.painted, 'Optional artwork was requested before comparison paint')
+    }
     const entries = await Promise.all(requests.map(async (response) => {
       assert(response.ok(), `${response.status()} from ${new URL(response.url()).pathname}`)
       const name = new URL(response.url()).pathname.slice(base.length) || 'index.html'
@@ -255,6 +264,10 @@ async function verifyInstalled(browser, origin, journey, language, theme) {
   const context = await browser.newContext({ viewport: { width: 320, height: 810 }, isMobile: true, hasTouch: true,
     colorScheme: theme, reducedMotion: 'reduce', timezoneId: 'Asia/Kolkata' })
   try {
+    await context.addInitScript(({ origin, theme, language }) => {
+      if (globalThis.location.origin !== origin || globalThis.localStorage.getItem('mandi-pulse.settings.v1')) return
+      globalThis.localStorage.setItem('mandi-pulse.settings.v1', JSON.stringify({ theme, language }))
+    }, { origin, theme, language })
     let fail = true
     await context.route('**/*', (route) => {
       const url = route.request().url()

@@ -33,7 +33,7 @@ function harness() {
   const skipWaiting = vi.fn(async () => {})
   const names = () => [...store.keys()].filter((name) => /^mandi-pulse-shell-[a-f0-9]{16}$/.test(name)).sort()
 
-  function worker(version: string, active = false) {
+  function worker(version: string, active = false, art: string[] = []) {
     const files: Record<string, string> = shellFiles(version)
     const network = vi.fn(async (request: Request, options?: RequestInit) => {
       void options
@@ -48,6 +48,7 @@ function harness() {
     runInNewContext(source
       .replace("/* @version */ ''", JSON.stringify(version))
       .replace('/* @shell */ []', JSON.stringify(Object.keys(files)))
+      .replace('/* @art */ []', JSON.stringify(art))
       .replace('/* @digests */ []', JSON.stringify(Object.values(files).map((file) =>
         createHash('sha256').update(file).digest('hex')))), {
       self: {
@@ -210,4 +211,37 @@ it('finishes activation when deleting an obsolete cache fails', async () => {
   sw.remove.mockRejectedValueOnce(new Error('Delete failed'))
   await expect(sw.worker(c, true).activate()).resolves.toBeUndefined()
   expect(sw.remove).toHaveBeenCalledWith(shellName(a))
+})
+
+
+it('warms scene art on demand and keeps it across one shell update', async () => {
+  const sw = harness()
+  const scene = 'assets/road-to-mandi-fixture.svg'
+  const url = scope + scene
+  const first = sw.worker(a, false, [scene])
+  await first.install()
+  await first.activate()
+  expect(first.network.mock.calls.map(([request]) => request.url)).not.toContain(url)
+
+  sw.assetFailures.set(url, basic('<svg/>', url, { headers: { 'Content-Type': 'image/svg+xml' } }))
+  expect(await (await first.fetch(url))?.text()).toBe('<svg/>')
+  first.network.mockRejectedValue(new Error('Offline fixture'))
+  expect(await (await first.fetch(url))?.text()).toBe('<svg/>')
+
+  const second = sw.worker(b, true)
+  await second.install()
+  await second.activate()
+  second.network.mockRejectedValue(new Error('Offline fixture'))
+  expect(await (await second.fetch(url))?.text()).toBe('<svg/>')
+})
+
+it('does not store an HTML response served at an optional scene URL', async () => {
+  const sw = harness()
+  const scene = 'assets/crop-growing-fixture.svg'
+  const url = scope + scene
+  const worker = sw.worker(a, false, [scene])
+  await worker.install()
+  sw.assetFailures.set(url, basic('<html></html>', url, { headers: { 'Content-Type': 'text/html' } }))
+  await worker.fetch(url)
+  expect(sw.store.get(shellName(a))?.has(url)).toBe(false)
 })

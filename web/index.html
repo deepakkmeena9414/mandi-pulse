@@ -14,41 +14,35 @@
     <meta name="twitter:title" content="Mandi Pulse" />
     <meta name="twitter:description" content="Compare estimated proceeds for the same crop load at nearby mandis." />
     <meta name="twitter:image" content="https://deepakkmeena9414.github.io/mandi-pulse/icon-512.png" />
-    <meta name="theme-color" content="#F5F6F1" />
+    <meta name="theme-color" content="#FCF8EE" />
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
     <link rel="icon" href="%BASE_URL%favicon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="%BASE_URL%icon-192.png" />
-    <link id="startup-font-en" rel="preload" href="/src/fonts/anek-latin.woff2" as="font" type="font/woff2" crossorigin media="not all" />
-    <link id="startup-font-hi" rel="preload" href="/src/fonts/anek-hindi.woff2" as="font" type="font/woff2" crossorigin media="not all" />
+    <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
     <title>Mandi Pulse</title>
     <script id="startup-preferences">
       const national = "%MODE%" === "national";
-      if (national) document.documentElement.dataset.national = '';
-      let choosingLanguage = national;
+      const root = document.documentElement;
+      root.dataset.theme = 'light';
+      root.lang = national ? 'hi-IN' : 'en-IN';
       try {
         const settings = JSON.parse(localStorage.getItem('mandi-pulse.settings.v1'));
-        const root = document.documentElement;
         if (settings?.theme === 'light' || settings?.theme === 'dark') root.dataset.theme = settings.theme;
-        if (settings?.language === 'hi') root.lang = 'hi-IN';
-        if (settings?.nationalLanguageChosen || settings?.language === 'hi' || settings?.districtId || settings?.cropId || settings?.stateId) {
-          choosingLanguage = false;
+        if (settings?.theme === 'system' && settings.matchPhoneTheme === true && matchMedia('(prefers-color-scheme: dark)').matches) {
+          root.dataset.theme = 'dark';
         }
+        if (settings?.language === 'en') root.lang = 'en-IN';
+        if (settings?.language === 'hi') root.lang = 'hi-IN';
       } catch {}
-      if (choosingLanguage) document.documentElement.dataset.chooseLanguage = '';
-      const language = document.documentElement.lang === 'hi-IN' ? 'hi' : 'en';
-      if (!choosingLanguage) document.getElementById('startup-font-' + language).media = 'all';
+      document.querySelector('meta[name="theme-color"]').content = root.dataset.theme === 'dark' ? '#211914' : '#FCF8EE';
     </script>
     <style>
-      :root { background: #f5f6f1; }
-      :root[data-theme="dark"] { background: #0d1611; }
-      @media (prefers-color-scheme: dark) {
-        :root:not([data-theme]) { background: #0d1611; }
-      }
+      :root { background: #fcf8ee; color-scheme: light; }
+      :root[data-theme="dark"] { background: #211914; color-scheme: dark; }
       body { margin: 0; }
       .startup {
-        --startup-ink: #0f1a14;
-        --startup-shape: #e3e6dc;
-        --startup-hero: #deebe2;
+        --startup-ink: #36251e;
+        --startup-shape: #e3d6c3;
+        --startup-hero: #ffe3a8;
         box-sizing: border-box;
         width: min(100%, 520px);
         padding: 16px 16px 0;
@@ -57,16 +51,9 @@
         font: 700 20px/1.2 system-ui, sans-serif;
       }
       :root[data-theme="dark"] .startup {
-        --startup-ink: #e9f5ec;
-        --startup-shape: #293a30;
-        --startup-hero: #20382c;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root:not([data-theme]) .startup {
-          --startup-ink: #e9f5ec;
-          --startup-shape: #293a30;
-          --startup-hero: #20382c;
-        }
+        --startup-ink: #fff0da;
+        --startup-shape: #594336;
+        --startup-hero: #4b3024;
       }
       .startup-brand { display: flex; align-items: center; gap: 10px; min-height: 48px; }
       .startup-hi, :lang(hi) .startup-en { display: none; }

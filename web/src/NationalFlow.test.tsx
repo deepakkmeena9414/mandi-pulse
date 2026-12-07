@@ -62,7 +62,7 @@ async function step(name: string) {
 }
 async function enter() {
   await open()
-  await step(en.chooseLanguage)
+  await step('Your harvest. A fair price.')
   await click(en.next)
   await until(() => expect(button('Madhya Pradesh')).toBeTruthy())
 }
@@ -125,6 +125,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-12-07T00:00:00Z'))
   localStorage.clear()
+  saveSettings({ ...loadSettings(), language: 'en' })
   history.replaceState(null, '', '/')
   host = document.createElement('div')
   document.body.append(host)
@@ -147,7 +148,7 @@ it('offers language, then all 36 states and UTs with no default or location requ
     lgdCode: String(state.lgdCode),
   })) })
   await open()
-  await step(en.chooseLanguage)
+  await step('Your harvest. A fair price.')
   expect(requests()).toEqual([])
   await click(en.next)
   await step(en.chooseState)
@@ -176,11 +177,19 @@ it('continues from first-entry Settings straight to the Hindi state picker', asy
   expect(loadSettings().nationalLanguageChosen).toBe(true)
 })
 
+it('welcomes a new national visitor in Hindi before opening the catalogue', async () => {
+  localStorage.clear()
+  await open()
+  await step('आपकी फसल, आपकी मेहनत का दाम।')
+  expect(document.documentElement.lang).toBe('hi-IN')
+  expect(requests()).toEqual([])
+})
+
 it('previews Hindi on the welcome screen until Continue', async () => {
   await open()
-  await step(en.chooseLanguage)
+  await step('Your harvest. A fair price.')
   await click('हिन्दीHindi')
-  expect(host.querySelector('main h1')?.textContent).toBe(hiWelcome.chooseLanguage)
+  expect(host.querySelector('main h1')?.textContent).toBe('आपकी फसल, आपकी मेहनत का दाम।')
   expect(loadSettings().nationalLanguageChosen).toBeUndefined()
   expect(requests()).toEqual([])
   await click(hiWelcome.next)
@@ -729,6 +738,32 @@ it.each([
   expect(prompt?.textContent?.endsWith(ending)).toBe(true)
   const css = readFileSync(new FileURL('./vivid.css', import.meta.url), 'utf8')
   expect(css).toMatch(/\.lot-question\s*\{[^}]*white-space:\s*nowrap/)
+})
+
+it('practices voice with the current crop and opens manual crop selection without the microphone', async () => {
+  const start = vi.fn()
+  vi.stubGlobal('SpeechRecognition', class { start = start })
+  saveSettings({ ...loadSettings(), ...selection })
+  try {
+    await open()
+    await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+    await import('./components/VoicePractice')
+    await click(en.speak)
+    await until(() => expect(host.querySelector('dialog[open]')?.textContent).toContain('The microphone is off.'))
+    await click('Start practice')
+    expect(host.querySelector('dialog [role=status]')?.textContent).toContain('listening')
+    await click('Show sample phrase')
+    expect(host.querySelector('dialog q')?.textContent).toContain('Soybean')
+    await click('See comparison')
+    expect(document.activeElement?.classList.contains('voice-invite')).toBe(true)
+    await click(en.speak)
+    await click(en.chooseCrop)
+    await step(en.chooseCrop)
+    expect(button('Soybean')).toBeTruthy()
+    expect(start).not.toHaveBeenCalled()
+  } finally {
+    vi.stubGlobal('SpeechRecognition', undefined)
+  }
 })
 
 it('uses a native compact disclosure for the itemised national calculation', async () => {

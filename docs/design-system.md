@@ -4,28 +4,15 @@ A farmer should see where the price was reported, what the load could earn after
 
 ## Tokens
 
-| Semantic colour | Light | Dark | Use |
-|---|---|---|---|
-| Canvas | #F7F8F6 | #111613 | Page background |
-| Surface | #FFFFFF | #1B211D | Cards, sheets and table |
-| Text | #18211B | #F2F5F2 | Body, headings and primary button fill |
-| Secondary text | #48554B | #B8C5BA | Units, dates and sources |
-| Control outline | #69766C | #87978B | Field edges, focusable boundaries |
-| Divider | #DCE2DD | #38453B | Decorative separators |
-| Best foreground / tint | #11633D / #E2F4E8 | #8AE3AC / #173825 | Only the winning estimate, paired with a text label |
-| Stale foreground / tint | #754600 / #FFF1CD | #FFD181 / #3C2E16 | Dated or overdue status with clock icon |
-| Focus | #18211B | #F2F5F2 | 3 px solid ring with 2 px surface-colour gap |
-
-Neutral primary buttons invert text and surface colours. Errors use text, an alert icon and an outlined field. Use a neutral modal line, patterned min–max area and legend. A positive number in a losing row does not receive the best accent.
+Use the [v10 palette and measured contrast](design/v10/README.md#palette-and-type). Light is the device default. Dark and Match phone are explicit choices. The warm canvas, field lines and sunrise use the v10 surfaces in both themes.
 
 | Token | Specification |
 |---|---|
-| Families | Inter for Latin/numerals, Noto Sans Devanagari for Hindi, Noto Sans Gurmukhi for Punjabi. System sans fallback. Self-host licensed WOFF2 subsets, load the active script on demand and keep system text visible during download. |
-| Type scale, size/line in px | Metadata 14/22, body 16/24, row title 18/28, section 24/32, hero net 32/40. Use rem equivalents, 400/500/600 weights, tabular numerals in money columns. Allow extra line height for script marks and wrapping. |
-| Spacing | 8 px grid with steps 8, 16, 24, 32, 48, 64. A 4 px optical gap may connect a value to its unit. Use 16 px phone gutters and 24 px between sections. |
-| Shape and depth | Radius 8 px for controls, 16 px for cards and sheets, pill radius for chips. Flat cards with subtle dividers. Modal backdrop and border distinguish sheets in both themes. |
-| Motion | 120 ms for pressed/focus transitions, 180 ms ease-out for sheets. Respect reduced motion with immediate transitions and static skeletons. Avoid looping chart or price animations. |
-| Sizing | 48 × 48 CSS px minimum interactive area, 8 px between adjacent controls where possible. Let Hindi labels wrap onto another line. Desktop retains a readable single comparison column. |
+| Families | System sans with tabular figures. Use local Georgia for the Latin greeting and welcome headline, and device Devanagari with normal tracking for Hindi. The Grain in Hand header lockups ship as local SVGs. |
+| Type scale | Metadata at 14 CSS px, body at 16 px and responsive in-hand amounts. Let prices, units and names wrap with zoom. |
+| Spacing and shape | 16 px phone gutters, 24 px card radii and a 1,312 px desktop comparison canvas. |
+| Motion | 120 ms press feedback, 240 ms sheets and a first comparison reveal under 700 ms. Show the final amount throughout. Reduced motion stops the reveal, waveform and loading animation. |
+| Sizing | 48 × 48 CSS px minimum for app controls, with 8 px between adjacent controls where possible and a 3 px external focus ring. |
 
 ## Components and interaction
 
@@ -33,7 +20,7 @@ Neutral primary buttons invert text and surface colours. Errors use text, an ale
 |---|---|
 | Language/crop/district picker | Autonyms, text labels, search/clear, visible selection, back navigation. GPS denied opens the same district options. |
 | Context header | Current district, lot and date. Label the origin “distance from district centre” or actual named anchor. Keep language and settings within reach. |
-| Best mandi card | Mandi name → estimated net ₹/q → gain ₹/trip with load → named baseline and gain ₹/q. Freshness and edit-cost action on the card. Suppress winner treatment for a lone quote. |
+| Best mandi card | Quote date and mandi name, estimated in-hand amount for the load, net per quintal, and comparison bars against the named nearest covered mandi. Keep lot and cost details one action away. Use a neutral card for older, saved, lone and tied results. |
 | Ranked mandi row | Rank, name, distance/method, transport, net, both gains and freshness. Wrap into two columns on narrow phones. Whole row has a single consistent detail link. |
 | Freshness chip and banner | “Today, 29 Nov”, “Last quote, 28 Nov”, “Saved offline”, “Update failed”. Localize actual dates. Link to the public health report. An offline label can accompany either quote date. |
 | Trip editor | Label every input with ₹/vehicle-km, q, one-way km or %. Show effective defaults, source, override/reset and live itemised preview. On save restore focus to Edit trip. |

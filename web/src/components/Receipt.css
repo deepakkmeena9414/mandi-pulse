@@ -14,9 +14,8 @@
   pointer-events: none;
 }
 .receipt-toggle { width: 100%; padding: 14px 16px; min-height: 58px; display: flex; align-items: center; gap: 8px; text-align: start; font-size: 1.12rem; font-weight: 800; }
-.receipt-toggle strong { margin-inline-start: auto; color: var(--gd); text-align: end; font-size: .96rem; }
 .receipt-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; flex: none; background: var(--h50); color: var(--hd); }
-.receipt-chevron { color: var(--mut); transition: transform .45s var(--ease); }
+.receipt-chevron { margin-inline-start: auto; color: var(--mut); transition: transform .45s var(--ease); }
 .receipt[data-open="true"] .receipt-chevron { transform: rotate(180deg); }
 .receipt-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .55s var(--ease); }
 .receipt[data-open="true"] .receipt-fold { grid-template-rows: 1fr; }
@@ -36,6 +35,3 @@
 .receipt-compare strong { font-size: 1.2rem; font-weight: 800; }
 .receipt-notes { margin-block-start: 10px; }
 
-@media (max-width: 360px) {
-  .receipt-toggle strong { text-wrap: balance; }
-}

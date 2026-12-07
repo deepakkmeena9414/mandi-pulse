@@ -33,6 +33,7 @@ import type { VoiceFailure } from './lib/voice'
 // The v1 reader and pilot flow remain the default build.
 const nationalEnabled = import.meta.env.MODE === 'national'
 
+const Welcome = lazy(() => import('./components/Welcome'))
 const About = lazy(() => import('./components/About').then(({ About }) => ({ default: About })))
 const Health = lazy(() => import('./components/Health').then(({ Health }) => ({ default: Health })))
 const Onboarding = lazy(() => import('./components/Onboarding').then(({ Onboarding }) => ({ default: Onboarding })))
@@ -58,10 +59,11 @@ interface InstallPrompt extends Event {
 }
 
 function AppLoading() {
-  const loading = nationalEnabled
-    ? document.documentElement.lang === 'hi-IN' ? hiWelcome.loading : enWelcome.loading
-    : 'लोड हो रहा है…'
-  return <p className="page" role="status">{loading}</p>
+  const loading = document.documentElement.lang === 'hi-IN' ? hiWelcome.loading : enWelcome.loading
+  return <div className="page loading-state stack" aria-busy="true" role="status">
+    <span className="sr-only">{loading}</span>
+    <div className="skeleton skeleton-heading" /><div className="skeleton skeleton-hero" />
+  </div>
 }
 
 export function App() {
@@ -102,9 +104,9 @@ function LocalizedApp() {
   const isPublic = isHealth || isAbout
   const isSettings = route === '#/settings' || route === '#/lang'
   const isOnboarding = route === '#/onboarding'
-  const detail = /^#\/mandi\/([a-z0-9_-]+)(\?from=map)?$/.exec(route)
+  const detail = /^#\/mandi\/([a-z0-9_-]+)(?:\?from=(map|ranked))?$/.exec(route)
   const detailId = detail?.[1]
-  const view = route === '#/map' || detail?.[2] ? 'map' : route === '#/alerts' ? 'alerts' : 'today'
+  const view = route === '#/map' || detail?.[2] === 'map' ? 'map' : route === '#/ranked' || detail?.[2] === 'ranked' ? 'ranked' : route === '#/alerts' ? 'alerts' : 'today'
   const screen = isAbout ? 'about' : isHealth ? 'health' : isSettings ? 'settings' : isOnboarding ? 'onboarding' : view
   const useCatalogueDefault = landing && !areaDraft && !isOnboarding
   const requested = areaDraft ?? (isOnboarding ? { cropId: null, districtId: null } : landing ? legacyDefaultSelection : settings)
@@ -123,12 +125,11 @@ function LocalizedApp() {
   const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
   const dark = settings.theme === 'dark' || (settings.theme === 'system' && systemDark)
   const [choosingLanguage, setChoosingLanguage] = useState(() => !settings.nationalLanguageChosen &&
-    !settings.cropId && !settings.districtId && !settings.stateId && settings.language !== 'hi')
+    !settings.cropId && !settings.districtId && !settings.stateId)
   const welcome = nationalEnabled && choosingLanguage && !isPublic && !isSettings && !route.startsWith('#/reported')
   const pilotCopy = nationalEnabled ? undefined : settings.language === 'hi' ? use(loadHindi()) : en
   const comparisonCopy = nationalEnabled && !welcome ? use(loadNationalMessages(settings.language)) : pilotCopy
   const t = nationalEnabled ? comparisonCopy ?? (settings.language === 'hi' ? hiWelcome : enWelcome) : pilotCopy!
-  const welcomeHeading = useRef<HTMLHeadingElement>(null)
   const { stateId, districtId: savedDistrictId, cropId: savedCropId } = settings
   const savedNationalSelection = useMemo(() => {
     if (!nationalEnabled) return
@@ -261,13 +262,7 @@ function LocalizedApp() {
     document.documentElement.dataset.textScale = String(settings.textScale)
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     document.title = t.brand
-    if (nationalEnabled) {
-      const root = document.documentElement
-      root.dataset.national = ''
-      root.toggleAttribute('data-choose-language', !(settings.nationalLanguageChosen || settings.cropId ||
-        settings.districtId || settings.stateId || settings.language === 'hi'))
-    }
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0D1611' : '#F5F6F1')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#211914' : '#FCF8EE')
   }, [settings, dark, t.brand])
 
   useLayoutEffect(() => {
@@ -393,10 +388,6 @@ function LocalizedApp() {
     } catch { /* The banner remains dismissed in this session. */ }
   }
 
-  useEffect(() => {
-    if (welcome) welcomeHeading.current?.focus({ preventScroll: true })
-  }, [welcome])
-
   function completeWelcome() {
     update({ nationalLanguageChosen: true })
     setChoosingLanguage(false)
@@ -439,6 +430,10 @@ function LocalizedApp() {
     </section> : release && district && crop ? <Today key={`${district.id}/${crop.id}`} {...{
       release, district, crop, settings, saveTrip, saveLot, changeArea, selectCrop, currentDate, now, format, t, detailId, view, changeAlert,
       focusLot: route === '#/confirm-lot',
+      saved: offline || selectedData?.status === 'ready' && selectedData.saved,
+      refreshFailed: attemptFailed,
+      firstVisit: useCatalogueDefault && !route,
+      speak,
     }} />
     : !selectedData && districtId ? <div className="loading-state stack" aria-busy="true" role="status">
       <span className="sr-only">{t.loading}</span>
@@ -460,7 +455,7 @@ function LocalizedApp() {
       }}>{t.skip}</a>
       <header className="topbar">
         <div className="topbar-inner">
-          <Logo t={t} />
+          <Logo t={t} language={settings.language} welcome={welcome} />
           <div className="top-actions">
             <button className="icon-button text-size" aria-label={`A+, ${t.textSize}`} aria-pressed={settings.textScale > 100}
               title={`${t.textSize} · ${settings.textScale}%`} onClick={() => update({
@@ -477,7 +472,7 @@ function LocalizedApp() {
           </div>
         </div>
       </header>
-      <main id="content" tabIndex={-1} className="page">
+      <main id="content" tabIndex={-1} className="page" data-welcome={welcome}>
         <div aria-live="polite" className="banners">
           <UpdateNotice t={t} />
           {offline && <p className="notice"><WifiOff size={18} aria-hidden="true" />{t.offline}</p>}
@@ -495,14 +490,12 @@ function LocalizedApp() {
           }}>{t.install}</button>
           <button className="icon-button" aria-label={t.dismissInstall} onClick={dismissInstall}><X size={19} aria-hidden="true" /></button>
         </aside>}
-        {comparisonCopy ? renderScreen(comparisonCopy) : <section className="national national-area stack">
-          <header className="national-heading"><h1 ref={welcomeHeading} tabIndex={-1}>{t.chooseLanguage}</h1></header>
-          <LanguageGrid language={settings.language} choose={(language) => update({ language })} t={t} availableOnly />
-          <button className="button primary full" onClick={completeWelcome}>{t.next}</button>
-          <p className="meta">{t.languageTrust}</p>
-        </section>}
+        {comparisonCopy ? renderScreen(comparisonCopy) : <Suspense fallback={<AppLoading />}>
+          <Welcome language={settings.language} stateId={savedNationalSelection?.stateId ?? 'mp'}
+            now={now} t={t} choose={(language) => update({ language })} start={completeWelcome} />
+        </Suspense>}
       </main>
-      <BottomNav route={route} speak={nationalEnabled ? () => {} : speak} speechDisabled={nationalEnabled || (isPublic && !speechCatalogue)} t={t} />
+      {!welcome && <BottomNav route={route} speak={speak} hideSpeech={nationalEnabled} speechDisabled={nationalEnabled || (isPublic && !speechCatalogue)} t={t} />}
       {languageMenu && <DetailSheet title={t.chooseLanguage} onClose={() => setLanguageMenu(false)} t={t}>
         <div className="stack compact language-menu">
           <LanguageGrid language={settings.language} choose={(language) => {

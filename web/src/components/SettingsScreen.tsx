@@ -9,6 +9,8 @@ export function SettingsScreen({ settings, update, t, onContinue }: {
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
+  const hi = settings.language === 'hi'
+  const themes = hi ? ['हल्की', 'गहरी', 'फ़ोन जैसी'] : ['Light', 'Dark', 'Match phone']
   return <section className="settings-screen stack">
     <header className="screen-heading">
       <p className="eyebrow" lang="en">{settings.language === 'hi' ? t.languagePrompt : null}</p>
@@ -21,6 +23,13 @@ export function SettingsScreen({ settings, update, t, onContinue }: {
       <a className="button" href="#/health">{t.health}</a>
       <a className="button" href="#/about">{t.about}</a>
     </div>
+    <section className="state-panel stack compact">
+      <h2>{hi ? 'स्क्रीन का रंग' : 'Display theme'}</h2>
+      <div className="actions">
+        {(['light', 'dark', 'system'] as const).map((theme, index) => <button className="button" key={theme}
+          aria-pressed={settings.theme === theme} onClick={() => update({ theme })}>{themes[index]}</button>)}
+      </div>
+    </section>
     <section className="state-panel stack compact">
       <h2>{t.install}</h2>
       <p>{t.installSafari}</p>

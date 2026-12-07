@@ -1,6 +1,6 @@
 import { Fragment, lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
-import { Check, Clock3, Info, Leaf, MapPin, Scale, Store, Truck } from 'lucide-react'
+import { Check, Clock3, Info, Leaf, Map as MapIcon, MapPin, Mic, Store, Truck } from 'lucide-react'
 import type { Catalogue, District, ReleaseBundle, Market, Quote, Route } from '../lib/contracts'
 import { districtCentreLabel, lotDisplayParts } from '../lib/display-labels'
 import { distanceLabel } from '../lib/distance-label'
@@ -18,7 +18,10 @@ import { shiftDate } from '../lib/calendar'
 import { exampleFeePct, exampleFreightRate, pilotExample } from '../lib/example-costs'
 import { fill } from '../i18n/fill'
 import { ScreenCopy } from '../i18n/ScreenCopy'
-import { CountUp } from './CountUp'
+import { AfterPaint } from './AfterPaint'
+import { Dawn } from './Dawn'
+import Scene from './Scene'
+import { greeting } from '../lib/greeting'
 import { Sep, SeparatedText, TextSep } from './Sep'
 import { DetailSheet } from './DetailSheet'
 import { LazyPanel, PanelBoundary } from './LazyPanel'
@@ -34,6 +37,9 @@ const MandiDetail = lazy(() => import('./MandiDetail').then(({ MandiDetail }) =>
 
 const MarketMap = lazy(() => import('./MarketMap').then(({ ComparisonMap }) => ({ default: ComparisonMap })))
 const Alerts = lazy(() => import('./Alerts').then(({ Alerts }) => ({ default: Alerts })))
+const RegionArt = lazy(() => import('./RegionArt'))
+const CompactMap = lazy(() => import('./MarketMap').then(({ CompactMap }) => ({ default: CompactMap })))
+const VoicePractice = lazy(() => import('./VoicePractice'))
 const Sparkline = lazy(() => import('./Sparkline'))
 
 interface Props {
@@ -44,9 +50,14 @@ interface Props {
   saveTrip: (trip: TripSettings) => void
   saveLot: (lot: Settings['lot']) => void
   changeArea: () => void
+  changeCrop?: () => void
   selectCrop: (cropId: string) => void
   detailId?: string
-  view: 'today' | 'map' | 'alerts'
+  view: 'today' | 'ranked' | 'map' | 'alerts'
+  saved?: boolean
+  refreshFailed?: boolean
+  firstVisit?: boolean
+  speak?: () => void
   changeAlert: (trip: TripSettings, alertWhenPays: boolean) => void
   focusLot: boolean
   currentDate: string
@@ -59,11 +70,12 @@ interface Props {
   nearbyDistrict?: (id: string) => void
 }
 
-export function Today({ release, district, crop, settings, saveTrip, saveLot, changeArea, selectCrop, currentDate, now, format, t, detailId, view, changeAlert, focusLot, national, nationalCheckConfirmed, gross, nearbyDistrict }: Props) {
+export function Today({ release, district, crop, settings, saveTrip, saveLot, changeArea, changeCrop = changeArea, selectCrop, currentDate, now, format, t, detailId, view, changeAlert, focusLot, national, nationalCheckConfirmed, gross, nearbyDistrict, saved = false, refreshFailed = false, firstVisit = false, speak }: Props) {
   const { language } = settings
   const Separator = nationalBuild ? TextSep : Sep
   const [draft, setDraft] = useState<TripSettings | null>(null)
   const [changingLot, setChangingLot] = useState(false)
+  const [practice, setPractice] = useState(false)
   const [showInfo, setShowInfo] = useState(false)
   const lotOptionsId = useId()
   const staleAdviceId = useId()
@@ -79,10 +91,10 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   useLayoutEffect(() => () => releaseEditor.current?.(), [])
   const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
-    if (view !== 'today') return
+    if (view !== 'today' && view !== 'ranked') return
     if (focusLot && confirmButton.current) confirmButton.current.focus()
-    else title.current?.focus({ preventScroll: true })
-  }, [view, focusLot])
+    else if (!firstVisit) title.current?.focus({ preventScroll: true })
+  }, [view, focusLot, firstVisit])
   useLayoutEffect(() => {
     if (focusConfirmation.current && confirmStatus.current) {
       confirmStatus.current.focus({ preventScroll: true })
@@ -196,7 +208,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const baselineLeads = answer !== null && answer.mandiId === result.baselineId
   const runnerUp = result.ranked[1]
   const comparisonQuote = baselineLeads && runnerUp ? lookup.get(runnerUp.mandiId) : baselineQuote
-  const currentComparison = fresh && Boolean(leadingQuote && comparisonQuote)
+  const currentComparison = fresh && !saved && !refreshFailed && leadingQuote && comparisonQuote
+    && dateOf(leadingQuote) === currentDate && dateOf(comparisonQuote) === currentDate
     && !leadingQuote?.carriedForward && !comparisonQuote?.carriedForward
   const runnerUpMarket = markets.find(({ id }) => id === runnerUp?.mandiId)
   const runnerUpName = runnerUpMarket?.names[language]
@@ -220,14 +233,16 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   }
   const answerUsesExampleCosts = answerMarket && (usesExampleCosts(answerMarket)
     || (nearestBest && runnerUpMarket && usesExampleCosts(runnerUpMarket)))
-  const best = currentComparison ? result.best : null
+  const tied = leading !== undefined && leading.netPerTrip === runnerUp?.netPerTrip
+  const best = currentComparison && !tied ? result.best : null
+  const signature = Boolean(currentComparison && !tied && answer && !baselineLeads && answer.gainPerTrip > 0)
+  const harvest = signature && best !== null && best.netPerTrip > 0 && !illustrative && !observation(leadingQuote)?.flags.includes('seed_example_only')
   const verified = best && !baselineLeads && lot && !answerUsesExampleCosts ? release.rules.validatedRoutes.find((entry) =>
     entry.districtId === district.id && entry.baselineId === baseline?.id && entry.marketId === best.mandiId
     && entry.cropId === crop.id && sameLot(entry, lot) && entry.validatedOn <= currentDate && entry.validThrough >= currentDate
   ) : undefined
   const missesArrivalWindow = verified && now + travelMinutes * 60_000
     > Date.parse(`${currentDate}T${verified.latestArrivalIST}:00+05:30`)
-  const answerDistrict = release.catalogue.districts.find(({ id }) => id === answerMarket?.displayDistrictId)
   const leadingMarket = markets.find(({ id }) => id === leading?.mandiId)
   const baselineEstimate = result.ranked.find(({ mandiId }) => mandiId === baseline?.id)
   const baselineRoute = routes.find(({ marketId }) => marketId === baseline?.id)
@@ -291,7 +306,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     const name = market.names[language]
     return (
       <li className="market-row" key={market.id} data-winner={Boolean(winner)}>
-        <a className="market-heading" href={`#/mandi/${market.id}${view === 'map' ? '?from=map' : ''}`}>
+        <a className="market-heading" href={`#/mandi/${market.id}${view === 'map' || view === 'ranked' ? `?from=${view}` : ''}`}>
           {rank !== undefined && <span className="rank">{winner ? <><span aria-hidden="true">★</span><span className="sr-only">{format.number(rank)}</span></> : format.number(rank)}</span>}
           <div className="market-name">
             <h3>{name}</h3>
@@ -319,7 +334,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const detailEstimate = result.ranked.find(({ mandiId }) => mandiId === detailId)
   const detailOverride = detailId ? overrides[detailId] : undefined
   const detailRoute = routes.find(({ marketId }) => marketId === detailId)
-  const returnRoute = view === 'map' ? '#/map' : '#/'
+  const returnRoute = view === 'map' ? '#/map' : view === 'ranked' ? '#/ranked' : '#/'
   const backToComparison = () => { window.location.hash = '#/' }
 
   function confirmLot() {
@@ -379,7 +394,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       {hasRanks && <p className="meta">{t.afterCosts}</p>}
     </header>
     {hasRanks && <ol className="rank-list" role="list">
-      {result.ranked.slice(0, view === 'map' ? 12 : 5).map((estimate, index) => {
+      {result.ranked.slice(0, view === 'ranked' ? undefined : view === 'map' ? 12 : 5).map((estimate, index) => {
         const market = markets.find(({ id }) => id === estimate.mandiId)
         const quote = lookup.get(estimate.mandiId)
         return market && quote ? row(market, quote, estimate, matching.length > 1 ? index + 1 : undefined) : null
@@ -408,7 +423,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             </>
             return <li className="market-row" key={`${market.id}/${lotKey(quote)}`}>
               {otherLot ? <div className="market-heading">{content}</div> :
-                <a className="market-heading" href={`#/mandi/${market.id}${view === 'map' ? '?from=map' : ''}`}>{content}</a>}
+                <a className="market-heading" href={`#/mandi/${market.id}${view === 'map' || view === 'ranked' ? `?from=${view}` : ''}`}>{content}</a>}
             </li>
           })}
         </ul>
@@ -468,10 +483,6 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   }
 
   const answerName = answerMarket?.names[language]
-  const answerDistrictName = answerDistrict?.names[language]
-  const answerSubtitle = answerDistrictName === answerName ? undefined : answerDistrictName
-  const routeEnd = !farmerDistance && answerRoute?.destinationMethod === 'district_fallback' && answerDistrict
-    ? districtCentreLabel(answerDistrict.names[language], t.districtCentre) : answerName
   const highestQuote = answer ? undefined : matching.reduce<Quote | undefined>(
     (highest, quote) => !highest || quote.modal > highest.modal ? quote : highest, undefined,
   )
@@ -480,6 +491,15 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const heroDate = heroQuote ? dateOf(heroQuote) : arrivalDate
   const stale = Boolean(heroQuote?.carriedForward) || heroDate < currentDate
   const staleTag = !heroQuote?.carriedForward && heroDate === shiftDate(currentDate, -1) ? t.yesterdayPrice : t.stale
+  const hi = language === 'hi'
+  const greetingText = greeting(now, language)
+  const rankedTitle = hi ? 'आसपास की मंडियाँ' : 'Nearby mandis'
+  const titleText = saved ? (hi ? 'सहेजी गई तुलना' : 'Saved comparison')
+    : stale ? (hi ? 'पिछले भावों की तुलना' : 'Comparison from older quotes')
+    : answer && (comparisonQuote?.carriedForward || comparisonQuote && dateOf(comparisonQuote) < currentDate)
+      ? (hi ? 'तुलना में पुराने भाव भी हैं' : 'Comparison includes older quotes')
+    : matching.length === 1 ? (hi ? 'एक मंडी का भाव' : 'One mandi quote')
+    : matching.length === 0 || !fresh ? t.savedHeadline : greetingText
   const heroCapture = heroQuote?.fetchedAt ?? fetchedAt
   const captureTime = format.shortTimestamp(heroCapture)
   const loneQuote = matching.length === 1 ? matching[0] : undefined
@@ -487,18 +507,41 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     ? `${result.exceedsMinimumGain ? t.aboveMinimum : t.belowMinimum} ${format.rupees(trip.minimumGainPerTrip, 0)}${t.unitTrip}`
     : undefined
 
+  if (view === 'ranked') return <article className="stack">
+    <a className="button back-link" href="#/">{hi ? 'तुलना पर लौटें' : 'Back to comparison'}</a>
+    <h1 ref={title} tabIndex={-1}>{rankedTitle}</h1>
+    {ranking || <p className="state-panel">{t.noQuotes}</p>}
+    {detailSheet()}
+  </article>
+
+  const comparisonRows = answer && baselineEstimate && baseline && !baselineLeads && answerName
+    ? [[answerName, answer], [baseline.names[language], baselineEstimate]] as const : null
+
   return (
-    <article className="today stack">
+    <article className="today stack" data-first-visit={firstVisit}>
+      {firstVisit && <section className="pilot-welcome">
+        <p className="meta">{greetingText}</p>
+        <h1>{hi ? 'आपकी फसल, आपकी मेहनत का दाम।' : 'Your harvest. A fair price.'}</h1>
+        <p>{hi ? 'भाड़ा और शुल्क काटकर आसपास की मंडियों की तुलना करें।' : 'Compare what you could bring home from nearby mandis after freight and fees.'}</p>
+        <a className="button primary" href="#/onboarding">{hi ? 'अपनी फसल और जगह चुनें' : 'Choose your crop and area'}</a>
+      </section>}
       <header className="today-header">
-        <div className="today-greeting"><p>{t.namaste}<Separator /><time dateTime={currentDate}>{format.weekdayDate(currentDate)}</time></p>
-          <h1 ref={title} tabIndex={-1}>{fresh ? nearestBest && currentComparison ? t.nearestBest : t.todayHeadline : t.savedHeadline}</h1></div>
+        <div className="today-greeting">
+          {titleText !== greetingText && <p>{greetingText}</p>}
+          {firstVisit ? <h2 ref={title} tabIndex={-1}>{titleText}</h2> : <h1 ref={title} tabIndex={-1}>{titleText}</h1>}
+        </div>
         <div className="context-chips">
           <button className="chip" aria-label={`${districtName}, ${t.changeArea}`} onClick={changeArea}><MapPin size={17} aria-hidden="true" />{districtName}</button>
-          <button className="chip" onClick={lot ? () => { setChangingLot(true); changeLotButton.current?.focus() } : changeArea}><Leaf size={17} aria-hidden="true" /><span>{lotLabel()}</span></button>
-          {markets.length > 0 ? <button className="chip" onClick={openEditor}>
-            <Scale size={17} aria-hidden="true" />{load}</button> : <span className="chip"><Scale size={17} aria-hidden="true" />{load}</span>}
+          <button className="chip" onClick={changeCrop}><Leaf size={17} aria-hidden="true" />{cropName}</button>
+          <button className="chip voice-invite" onClick={(event) => {
+            event.currentTarget.focus()
+            if (speak) speak()
+            else setPractice(true)
+          }}><Mic size={18} aria-hidden="true" />{t.speak}</button>
         </div>
       </header>
+      <div className="today-grid">
+      <div className="today-main stack">
       {matching.length === 0 ? <>
         <section className="state-panel">
           <Store size={28} aria-hidden="true" /><h2>{t.noQuotes}</h2>
@@ -519,63 +562,88 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           </>}
           {gross && <button className="button" onClick={gross}>{t.reportedPrices}</button>}
         </section>
-        {lotRow}
-        {ranking}
+        <AfterPaint className="scene-empty"><Scene name="crop" /></AfterPaint>
       </> : <>
-        <section className="hero" data-answer={Boolean(answer)} data-winner={Boolean(best)} data-stale={stale}>
-          {best && <svg className="hero-pulse" viewBox="0 0 354 80" preserveAspectRatio="none" aria-hidden="true">
-            <path pathLength="1" d="M0 54H92L104 54L114 18L126 72L138 36L146 54H232L244 54L254 24L264 70L274 46L282 54H354" />
-          </svg>}
-          <p className="hero-tag" tabIndex={stale ? 0 : undefined} aria-describedby={stale ? staleAdviceId : undefined}>{best && <i aria-hidden="true" />}{stale
-            ? <span>{staleTag}<Separator /><time dateTime={heroDate}>{format.shortDate(heroDate)}</time></span>
-            : best && !answerUsesExampleCosts ? verified && !missesArrivalWindow ? t.sellToday : t.best : answer ? t.estimateTag : t.comparison}</p>
-          {stale && <span className="sr-only" id={staleAdviceId}>{t.checkPrices}</span>}
-          {answerName && answer ? <>
-            <div className="hero-answer">
-              <h2>{answerName}</h2>
-              {(answerSubtitle || verified) && <p className="hero-subtitle">{answerSubtitle}
-                {verified && <>{answerSubtitle && <Separator />}{fill(t.fieldChecked, { date: format.shortDate(verified.validatedOn) })}</>}</p>}
-              {baselineLeads ? <div className="nearest-answer">
-                <p><strong className="amount">{format.rupees(answer.netPerQuintal)}{t.unitQ}</strong><Separator />{t.net}</p>
-                <p>{nearestMargin || t.comparisonUnavailable}
-                  {nearestMargin && comparisonQuote?.carriedForward && <><Separator />{t.datedEstimate}<Separator />{carriedLabel(comparisonQuote)}</>}
-                </p>
-                {answerUsesExampleCosts && <small>{t.withExampleCosts}</small>}
-              </div> : <div className="answer-gain amount">
-                <CountUp value={answer.gainPerTrip} format={format} />
-                <div className="gain-caption">{t.moreThisTrip}
-                  {answerUsesExampleCosts && <small>{t.withExampleCosts}</small>}</div>
+        <section className="hero" data-answer={Boolean(answer)} data-winner={Boolean(best && signature)} data-sunrise={signature} data-stale={stale}>
+          <div className="hero-tag" aria-describedby={stale ? staleAdviceId : undefined}>
+            <Clock3 size={17} aria-hidden="true" />
+            <span>{stale ? staleTag : heroDate === currentDate ? t.freshQuotes : t.future}<Separator />
+              <time dateTime={heroDate}>{stale && staleTag === t.stale ? format.date(heroDate) : format.shortDate(heroDate)}</time></span>
+          </div>
+          {stale && <p className="hero-estimate" id={staleAdviceId}>{t.checkPrices}</p>}
+          <div className="hero-summary">
+            <div>
+              {answer && <p className="hero-estimate">{tied ? (hi ? 'दो या अधिक मंडियों में बराबर अनुमान' : 'Joint highest estimate')
+                : signature && best && !answerUsesExampleCosts ? t.best : t.estimateTag}</p>}
+              <h2>{answerName ?? highestQuotedMarket?.names[language]}</h2>
+            </div>
+            {signature && <Dawn />}
+          </div>
+          {answer ? <>
+            <div className="hero-amount-block">
+              <strong className="hero-money amount">{format.rupees(answer.netPerTrip, 0)}</strong>
+              <p>{hi ? `${load} के लिए हाथ में · भाड़ा और शुल्क काटकर` : `In hand for ${load} · after freight and fees`}</p>
+              <p><b className="amount">{format.rupees(answer.netPerQuintal, 2)}</b>{t.unitQ}</p>
+              {answerUsesExampleCosts && <p className="hero-estimate cost-basis">{t.withExampleCosts}</p>}
+            </div>
+            {baselineLeads && <div className="nearest-answer">
+              <p className="baseline">{t.baseline}<Separator />{baseline?.names[language]}</p>
+              <p>{nearestMargin || t.comparisonUnavailable}
+                {nearestMargin && comparisonQuote?.carriedForward && <><Separator />{t.datedEstimate}<Separator />{carriedLabel(comparisonQuote)}</>}</p>
+            </div>}
+            {comparisonRows && <div className="comparison-inset">
+              {answer.gainPerTrip > 0 && <div className={harvest ? 'harvest-note' : 'answer-gain'}>
+                <div>
+                  <strong className="gain-figure">{answer.gainPerTrip < 1 ? `<${format.rupees(1)}` : format.rupees(answer.gainPerTrip, 0)}</strong>
+                  {harvest ? (hi ? ' आपकी फसल पर ज़्यादा' : ' more for your harvest') : (hi ? ' ज़्यादा का अनुमान' : ' more, estimated')}
+                  {harvest && <p>{hi ? 'इस खेप का अनुमान' : 'Estimated for this load'}</p>}
+                </div>
+                {harvest && <AfterPaint className="harvest-art"><Scene name="grain" /></AfterPaint>}
               </div>}
-              {(arrivalDate > currentDate || (verified && missesArrivalWindow)) && <p className="hero-caution">
-                {arrivalDate > currentDate ? t.futureNote : fill(t.arrivalWindowMissed, { time: verified!.latestArrivalIST })}
-              </p>}
-            </div>
+              <p className="baseline">{t.baseline}<Separator />{baseline?.names[language]}</p>
+              {comparisonRows.map(([name, estimate]) => {
+                const quote = lookup.get(estimate.mandiId)
+                return <div className="compare-row" key={estimate.mandiId}>
+                  <span>{name}{quote && <time dateTime={dateOf(quote)}>{format.shortDate(dateOf(quote))}</time>}</span>
+                  <b className="amount">{format.rupees(estimate.netPerTrip, 0)}</b>
+                  {answer.netPerTrip > 0 && baselineEstimate!.netPerTrip >= 0 && <svg viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true">
+                    <rect width={100 * estimate.netPerTrip / answer.netPerTrip} height="4" />
+                  </svg>}
+                </div>
+              })}
+            </div>}
             <div className="route-strip">
-              <p>{format.number(answer.oneWayKm)} {t.km}<Separator />{fill(t.approxMinutes, { minutes: format.number(Math.round(travelMinutes)) })}
-                {!farmerDistance && <><Separator /><SeparatedText text={distanceLabel(answerRoute, undefined, exampleDistanceIds.has(answer.mandiId), t)} /></>}</p>
-              <div><span>{farmerDistance ? t.manual : districtCentreLabel(districtName, t.districtCentre)}</span><span className="route-track" aria-hidden="true"><i /><b><Truck size={14} /></b></span><span>{routeEnd}</span></div>
+              <p><MapPin size={16} aria-hidden="true" />{format.number(answer.oneWayKm)} {t.km}<Separator />
+                {farmerDistance ? t.manual : <>{districtCentreLabel(districtName, t.districtCentre)}<Separator />
+                  <SeparatedText text={distanceLabel(answerRoute, undefined, exampleDistanceIds.has(answer.mandiId), t)} /></>}</p>
             </div>
+            {verified && <p>{fill(t.fieldChecked, { date: format.shortDate(verified.validatedOn) })}</p>}
+            {verified && !missesArrivalWindow && !nationalBuild && <p className="trip-advice">{t.sellToday}</p>}
+            {(arrivalDate > currentDate || (verified && missesArrivalWindow)) && <p className="hero-caution">
+              {arrivalDate > currentDate ? t.futureNote : fill(t.arrivalWindowMissed, { time: verified!.latestArrivalIST })}
+            </p>}
           </> : <>
-            {highestQuotedMarket && <h2>{highestQuotedMarket.names[language]}</h2>}
-            {highestQuote && !loneQuote && <p>{t.topQuote}<Separator />{format.rupees(highestQuote.modal)}{t.unitQ}</p>}
-            {loneQuote && <p className="hero-single amount">{format.rupees(loneQuote.modal)}{t.unitQ}<Separator />{t.modal}</p>}
-            <p>{markets.length ? status : t.noCoveredMandis}</p>
+            {highestQuote && <p className="hero-single amount">{format.rupees(highestQuote.modal)}{t.unitQ}<Separator />{loneQuote ? t.modal : t.topQuote}</p>}
+            <p>{loneQuote ? t.singleQuote : markets.length ? status : t.noCoveredMandis}</p>
             {arrivalDate > currentDate && <p>{t.futureNote}</p>}
           </>}
-          {lotRow}
+          {lotRow && <details className="crop-details" open={focusLot || undefined}>
+            <summary>{hi ? 'फसल की किस्म और ग्रेड' : 'Crop variety and grade'}</summary>
+            {lotRow}
+          </details>}
           {nationalBuild && rowProvenance(heroQuote)}
           <div className="hero-source">
             <a className="hero-source-link date-link" href="#/health">
               <Clock3 size={15} aria-hidden="true" />
               <span>{freshness}{latestQuoteDate && <><Separator /><time dateTime={latestQuoteDate}>{format.shortDate(latestQuoteDate)}</time></>}
-                {baseline && <><Separator /><span className="baseline">{nationalBuild ? `${t.baseline} · ${baseline.names[language]}` : baselineLeads ? t.baseline : fill(t.versusMarket, { market: baseline.names[language] })}
-                  {!baselineLeads && baselineQuote?.carriedForward && <><Separator />{carriedLabel(baselineQuote)}</>}</span></>}
+                {baseline && <><Separator /><span className="baseline">{t.baseline}<Separator />{baseline.names[language]}</span>
+                  {baselineQuote?.carriedForward && <><Separator />{carriedLabel(baselineQuote)}</>}</>}
               </span>
             </a>
           </div>
         </section>
         {nationalBuild && leading && leadingQuote && <details className="national-receipt">
-          <summary>{t.howCalculated}</summary>
+          <summary>{hi ? 'फेरे का हिसाब' : 'Trip calculation'}</summary>
           <dl className="stack compact">
             <div><dt>{t.modal}</dt><dd>{format.rupees(leadingQuote.modal)}{t.unitQ}</dd></div>
             <div><dt>{t.transport} · {format.number(2 * leading.oneWayKm)} {t.km}</dt><dd>{format.rupees(leading.freightPerQuintal)}{t.unitQ}</dd></div>
@@ -598,8 +666,32 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
               {exampleRate && <><Separator />{nationalBuild ? fill(t.exampleAsOf, { date: format.shortDate(vehicle?.asOf ?? arrivalDate) }) : t.sampleCost}</>}</>}</p></div>
           <button className="button soft" onClick={openEditor}>{t.edit}</button>
         </section>}
-        {ranking}
       </>}
+      </div>
+      <aside className="today-rail">
+        {ranking}
+        {saved && <AfterPaint className="scene-yard"><Scene name="yard" /></AfterPaint>}
+        {quotes.length > 0 && <div className="actions rail-actions">
+          <a href="#/ranked" className="button">{hi ? 'सभी मंडियाँ' : 'All mandis'}</a>
+          <a href="#/map" className="button"><MapIcon size={18} aria-hidden="true" />{t.mapTab}</a>
+        </div>}
+        {!firstVisit && district.anchor && hasRanks && <AfterPaint desktop className="compact-map">
+          <PanelBoundary fallback={null}><Suspense fallback={null}>
+            <CompactMap district={district} districts={release.catalogue.districts}
+              markets={result.ranked.slice(0, 5).flatMap((estimate) => {
+                const market = localMarketById.get(estimate.mandiId)
+                return market ? [{ market, price: estimate.netPerTrip, winner: signature && market.id === leading?.mandiId,
+                  net: true, oneWayKm: estimate.oneWayKm }] : []
+              })} t={t} />
+          </Suspense></PanelBoundary>
+        </AfterPaint>}
+        {!saved && <AfterPaint desktop className="scene-road">
+          <Scene name="road" />
+          {__REGION_ART__ && firstVisit && <Suspense fallback={null}><RegionArt stateId={district.stateId} kind="photo" /></Suspense>}
+        </AfterPaint>}
+        {__REGION_ART__ && <AfterPaint className="regional-slot"><Suspense fallback={null}><RegionArt stateId={district.stateId} /></Suspense></AfterPaint>}
+      </aside>
+      </div>
       <footer className="data-note">
         <div className="source-info meta">
           <a href="#/about">{t.sourceShort}<Separator /><time dateTime={heroCapture}>{captureTime}</time></a>
@@ -629,6 +721,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       {draft && !nationalBuild && <LazyPanel t={t} back={() => closeEditor(false)} sheet reopen loading={t.loadingTrip}><ScreenCopy t={t} language={language}>{(t) => <TripEditor trip={draft} districtId={district.id} vehicles={vehicles} markets={markets} routes={routes} exampleDistanceIds={exampleDistanceIds}
         language={language} t={t} format={format} preview={preview} change={setDraft} close={closeEditor} />}</ScreenCopy></LazyPanel>}
       {detailSheet()}
+      {practice && <LazyPanel t={t} sheet back={() => setPractice(false)}><VoicePractice {...{ language, t }} crop={cropName}
+        close={() => setPractice(false)} manual={() => { setPractice(false); changeCrop() }} /></LazyPanel>}
     </article>
   )
 }

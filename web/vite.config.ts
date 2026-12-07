@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import type { Plugin } from 'vite'
@@ -24,9 +24,11 @@ function offlineShell(mode: string): Plugin {
     generateBundle: {
       order: 'post',
       handler(_options, bundle) {
-        const assets = Object.keys(bundle).filter((path) => path === 'index.html' || (path.startsWith('assets/') && !path.endsWith('.map'))).sort()
+        const art = Object.keys(bundle).filter((path) =>
+          /^assets\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(path))
+        const assets = Object.keys(bundle).filter((path) => path === 'index.html' || (path.startsWith('assets/') && !path.endsWith('.map') && !art.includes(path))).sort()
         const publicAssets = [
-          'favicon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
+          'favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
           'font-licenses/anek-devanagari.txt', 'font-licenses/noto-sans-devanagari.txt',
         ]
         const shell = [...assets, 'manifest.webmanifest', ...publicAssets]
@@ -43,7 +45,8 @@ function offlineShell(mode: string): Plugin {
           fileName: 'sw.js',
           source: worker.replace("/* @version */ ''", JSON.stringify(hash.digest('hex').slice(0, 16)))
             .replace('/* @shell */ []', JSON.stringify(shell))
-            .replace('/* @digests */ []', JSON.stringify(digests)),
+            .replace('/* @digests */ []', JSON.stringify(digests))
+            .replace('/* @art */ []', JSON.stringify(art)),
         })
       },
     },
@@ -88,6 +91,7 @@ export default defineConfig(({ mode }) => ({
   // Hash the final HTML before the offline shell hashes and precaches it.
   plugins: [react(), tailwind(), mode === 'national' && nationalLocale(), contentSecurityPolicy(), offlineShell(mode)],
   define: {
+    __REGION_ART__: JSON.stringify(existsSync(new URL('./public/regions/manifest.json', import.meta.url))),
     __APP_BUILD__: JSON.stringify(/^[a-f0-9]{40}$/i.test(commit) ? commit.slice(0, 7) : 'dev'),
   },
   test: { setupFiles: ['./src/test-setup.ts'] },

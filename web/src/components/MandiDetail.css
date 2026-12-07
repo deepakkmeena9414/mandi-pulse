@@ -19,7 +19,7 @@
 .detail-chart > p { margin-block: 6px; overflow-wrap: anywhere; }
 .chart-toggle { display: flex; gap: 2px; background: var(--card); border-radius: 14px; padding: 4px; }
 .chart-toggle button { min-height: 48px; min-width: 48px; padding: 3px 8px; border-radius: 11px; font-weight: 800; font-size: .86rem; }
-.chart-toggle [aria-pressed="true"] { background: var(--action); color: #fff; }
+.chart-toggle [aria-pressed="true"] { background: var(--action); color: var(--on-action); }
 .outlook { display: flex; align-items: start; gap: 10px; margin-block-start: 12px; padding: 13px; background: var(--h50); border: 0; border-radius: 18px; }
 .outlook h2, .outlook svg { color: var(--hd); }
 .detail-actions { margin-block-start: 16px; }

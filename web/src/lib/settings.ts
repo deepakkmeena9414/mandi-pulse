@@ -38,7 +38,7 @@ export interface Settings {
 export const settingsKey = 'mandi-pulse.settings.v1'
 export const installDismissedKey = 'mandi-pulse.install-dismissed'
 const initial: Settings = {
-  language: 'en', theme: 'system', textScale: 100, alertWhenPays: true, cropId: null, districtId: null, lot: null,
+  language: import.meta.env.MODE === 'national' ? 'hi' : 'en', theme: 'light', textScale: 100, alertWhenPays: true, cropId: null, districtId: null, lot: null,
   trip: {
     vehicleId: 'tractor', loadQuintals: DEFAULT_LOAD_QUINTALS,
     minimumGainPerTrip: DEFAULT_MINIMUM_GAIN_PER_TRIP, rates: {}, overridesByDistrict: {},
@@ -63,8 +63,8 @@ export function loadSettings(): Settings {
     const rates = isObject(trip.rates) ? trip.rates : {}
     const overridesByDistrict = isObject(trip.overridesByDistrict) ? trip.overridesByDistrict : {}
     return {
-      language: raw.language === 'hi' ? 'hi' : 'en',
-      theme: raw.theme === 'dark' || raw.theme === 'light' ? raw.theme : 'system',
+      language: raw.language === 'hi' || raw.language === 'en' ? raw.language : initial.language,
+      theme: raw.theme === 'dark' || (raw.theme === 'system' && raw.matchPhoneTheme === true) ? raw.theme : 'light',
       textScale: raw.textScale === 115 || raw.textScale === 130 ? raw.textScale : 100,
       alertWhenPays: raw.alertWhenPays !== false,
       ...(typeof raw.stateId === 'string' ? { stateId: raw.stateId } : {}),
@@ -101,7 +101,7 @@ export function loadSettings(): Settings {
 export function saveSettings(settings: Settings) {
   if (!localDataIsCurrent()) return false
   try {
-    window.localStorage.setItem(settingsKey, JSON.stringify(settings))
+    window.localStorage.setItem(settingsKey, JSON.stringify({ ...settings, matchPhoneTheme: settings.theme === 'system' }))
     return true
   } catch {
     return false

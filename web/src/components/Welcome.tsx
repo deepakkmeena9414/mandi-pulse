@@ -1,0 +1,46 @@
+import { lazy, Suspense, useEffect, useRef } from 'react'
+import { greeting } from '../lib/greeting'
+import type { Language } from '../lib/contracts'
+import type { WelcomeMessages } from '../i18n/welcome'
+import { AfterPaint } from './AfterPaint'
+import { Dawn } from './Dawn'
+import { LanguageGrid } from './LanguageGrid'
+import Scene from './Scene'
+import './Welcome.css'
+
+const RegionArt = lazy(() => import('./RegionArt'))
+
+export default function Welcome({ language, stateId, now, t, choose, start }: {
+  language: Language; stateId: string; now: number; t: WelcomeMessages
+  choose: (language: Language) => void; start: () => void
+}) {
+  const hi = language === 'hi'
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
+  return <section className="welcome">
+    <header className="welcome-intro">
+      <p className="meta">{greeting(now, language)}</p>
+      <h1 ref={heading} tabIndex={-1}>{hi ? 'आपकी फसल, आपकी मेहनत का दाम।' : 'Your harvest. A fair price.'}</h1>
+      <p>{hi ? 'निकलने से पहले देख लें, भाड़ा और मंडी शुल्क कटने पर किस मंडी से कितने रुपये घर ला सकते हैं।'
+        : 'Before you set out, compare what you could bring home after freight and fees.'}</p>
+    </header>
+    <section className="hero welcome-sample" data-sunrise="true">
+      <div className="hero-tag">{hi ? 'तुलना का नमूना' : 'Sample comparison'} · <time dateTime="2026-12-07">{hi ? '7 दिसंबर 2026' : '7 Dec 2026'}</time></div>
+      <div className="hero-summary"><h2>{hi ? 'बड़नगर मंडी' : 'Badnagar Mandi'}</h2><Dawn /></div>
+      <strong className="hero-money amount">₹91,592</strong>
+      <p>{hi ? '20 क्विंटल सोयाबीन · भाड़ा और शुल्क काटकर' : '20 quintals of soybean · after freight and fees'}</p>
+      <p>{hi ? 'सबसे पास की शामिल उज्जैन मंडी से ₹2,120 ज़्यादा' : '₹2,120 more than Ujjain Mandi, the nearest covered mandi'}</p>
+    </section>
+    <div className="welcome-setup stack compact">
+      <h2>{t.chooseLanguage}</h2>
+      <LanguageGrid language={language} choose={choose} t={t} availableOnly />
+      <button className="button primary full" onClick={start}>{t.next}</button>
+      <p className="meta">{t.languageTrust}</p>
+    </div>
+    <AfterPaint className="welcome-scene scene-road" desktop>
+      <Scene name="road" />
+      {__REGION_ART__ && <Suspense fallback={null}><RegionArt stateId={stateId} kind="photo" /></Suspense>}
+    </AfterPaint>
+    <a className="button welcome-data" href="#/health">{t.dataNav}</a>
+  </section>
+}
