@@ -195,9 +195,34 @@ async function fetchPointerAndHealth() {
   return { ...verified, health }
 }
 
-let pendingPointer: ReturnType<typeof fetchPointerAndHealth> | undefined
-function readPointerAndHealth() {
-  return pendingPointer ??= fetchPointerAndHealth().finally(() => { pendingPointer = undefined })
+type PointerCheck = Awaited<ReturnType<typeof fetchPointerAndHealth>>
+let pendingPointer: Promise<PointerCheck> | undefined
+let livePointer: PointerCheck | undefined
+
+if (typeof window !== 'undefined') {
+  let online = navigator.onLine
+  const invalidateOnTransition = () => {
+    if (online === navigator.onLine) return
+    online = navigator.onLine
+    pendingPointer = undefined
+    livePointer = undefined
+  }
+  window.addEventListener('offline', invalidateOnTransition)
+  window.addEventListener('online', invalidateOnTransition)
+}
+
+function readPointerAndHealth(): Promise<PointerCheck> {
+  if (pendingPointer) return pendingPointer
+  livePointer = undefined
+  const pending = fetchPointerAndHealth().then((verified) => {
+    if (pendingPointer === pending) return livePointer = verified
+    if (navigator.onLine) return readPointerAndHealth()
+    throw new check.V2LoadError('unavailable', latestPath)
+  }).finally(() => {
+    if (pendingPointer === pending) pendingPointer = undefined
+  })
+  pendingPointer = pending
+  return pending
 }
 
 export async function loadEntry(): Promise<V2Entry> {
@@ -301,8 +326,8 @@ async function readSavedSelection(key: string, selection: V2Selection) {
   }
 }
 
-async function attempt(selection: V2Selection, key: string, cache: Promise<CachedSelection | null>, read: Transport): Promise<V2SelectionSnapshot> {
-  const { pointer, health, checkedAt } = await readPointerAndHealth()
+async function stageSelection(selection: V2Selection, read: Transport,
+  { pointer, health, checkedAt }: PointerCheck, cache?: Promise<CachedSelection | null>) {
   const cached = await cache
   const warm = cached && sameRelease(pointer, cached.pointer) ? cached.documents : null
   const documents: Documents = { [latestPath]: pointer, [healthPath]: health }
@@ -311,14 +336,14 @@ async function attempt(selection: V2Selection, key: string, cache: Promise<Cache
     documents[path] = value
     return value
   })
-  return { comparison, saved: false, cacheUnavailable: !(await commit(key, comparison, documents)) }
+  return { comparison, documents }
 }
 
 /** A cold load or refresh of a saved selection. Reconnect uses one pointer check. */
 export async function loadSelection(selection: V2Selection, options: {
   reconnect?: boolean
   showSaved?: (snapshot: V2SelectionSnapshot) => void
-} = {}, read: Transport = request): Promise<V2SelectionSnapshot> {
+} = {}, read: Transport = request, confirm?: (retry: boolean) => Promise<PointerCheck>): Promise<V2SelectionSnapshot> {
   const key = selectionId(selection)
   const cache = readSavedSelection(key, selection)
   let pending = true
@@ -326,12 +351,27 @@ export async function loadSelection(selection: V2Selection, options: {
   if (notify) void cache.then((copy) => {
     if (copy && pending) notify({ comparison: copy.comparison, saved: true })
   }).catch(() => {})
+  async function attempt(retry = false): Promise<V2SelectionSnapshot> {
+    for (;;) {
+      const checked = await (confirm ? confirm(retry) : readPointerAndHealth())
+      try {
+        const { comparison, documents } = await stageSelection(selection, read, checked, cache)
+        if (!confirm || checked === livePointer) {
+          return { comparison, saved: false, cacheUnavailable: !(await commit(key, comparison, documents)) }
+        }
+      } catch (error) {
+        if (!confirm || checked === livePointer) throw error
+      }
+      // A newer check started while immutable selection files were loading.
+      retry = true
+    }
+  }
   try {
     try {
-      return await attempt(selection, key, cache, read)
+      return await attempt()
     } catch (error) {
       if (!options.reconnect && error instanceof check.V2LoadError && error.code === 'retired') {
-        return await attempt(selection, key, cache, read)
+        return await attempt(true)
       }
       throw error
     }
@@ -342,6 +382,21 @@ export async function loadSelection(selection: V2Selection, options: {
   } finally {
     pending = false
   }
+}
+
+async function browseArea(entry: V2Entry, read: Transport, stateId: string, districtId?: string | null,
+  known?: { state?: V2State; district?: V2District }) {
+  const info = entry.catalogue.states.find(({ id }) => id === stateId)
+  if (!info) return { entry, state: undefined, district: undefined, step: 'state' } as const
+  const { releaseId } = entry.pointer
+  const state = known?.state?.releaseId === releaseId && known.state.stateId === stateId
+    ? known.state : await readState(entry, stateId, read)
+  const hasReports = info.hasComparison || info.hasGross
+  const district = hasReports && districtId && state.districts.some(({ id }) => id === districtId)
+    ? known?.district?.releaseId === releaseId && known.district.stateId === stateId && known.district.districtId === districtId
+      ? known.district : await readDistrict(entry, state, districtId, read)
+    : undefined
+  return { entry, state, district, step: district ? 'crop' : hasReports && state.districts.length ? 'district' : 'coverage' } as const
 }
 
 /**
@@ -379,40 +434,37 @@ export async function openPicker(from?: V2Entry) {
   return {
     get entry() { return entry! },
     loadState: (stateId: string) => run(({ entry, read }) => readState(entry, stateId, read)),
-    loadArea: (stateId: string, districtId?: string | null, known?: { state?: V2State; district?: V2District }) => run(async ({ entry, read }) => {
-      const info = knownState(entry, stateId)
-      const releaseId = entry.pointer.releaseId
-      const state = known?.state?.releaseId === releaseId && known.state.stateId === stateId
-        ? known.state : await readState(entry, stateId, read)
-      const hasReports = info.hasComparison || info.hasGross
-      const district = hasReports && districtId && state.districts.some(({ id }) => id === districtId)
-        ? known?.district?.releaseId === releaseId && known.district.stateId === stateId && known.district.districtId === districtId
-          ? known.district : await readDistrict(entry, state, districtId, read)
-        : undefined
-      return { entry, state, district, hasReports }
-    }),
+    loadArea: (stateId: string, districtId?: string | null, known?: { state?: V2State; district?: V2District }) =>
+      run(({ entry, read }) => browseArea(entry, read, stateId, districtId, known)),
     loadDistrict: (state: V2State, districtId: string) => run(async ({ entry, read }) => {
       // Keep the choice from an old screen and revalidate its state in the new release.
       const selected = state.releaseId === retiredRelease ? await readState(entry, state.stateId, read) : state
       return readDistrict(entry, selected, districtId, read)
     }),
-    async confirm(selection: V2Selection) {
-      // The check can join a reconnect. The staged transport only reuses immutable paths.
-      const { read } = await current
-      return loadSelection(selection, {}, read)
+    async confirm(selection: V2Selection, reuse: boolean) {
+      const { entry, read } = await current
+      let checked: PointerCheck | undefined
+      const verify = async (retry: boolean) => {
+        checked = !retry && reuse && navigator.onLine && !pendingPointer && livePointer?.pointer === entry.pointer
+          ? livePointer : await readPointerAndHealth()
+        return checked
+      }
+      const missing = (error: unknown) => error instanceof check.V2LoadError && error.code === 'scope' &&
+        ['states', 'districts', 'comparison'].includes(error.path)
+      const result = await loadSelection(selection, {}, read, verify).catch((error: unknown) => {
+        if (!missing(error)) throw error
+      })
+      if (result && !missing(result.error)) return result
+      if (!checked) throw new check.V2LoadError('unavailable', latestPath)
+      const { pointer, health, checkedAt } = checked
+      const successor = entryFrom(pointer, await readCatalogue(pointer, read), health, checkedAt)
+      return { area: await browseArea(successor, read, selection.stateId, selection.districtId) }
     },
     async select(selection: V2Selection): Promise<V2SelectionSnapshot> {
       const key = selectionId(selection)
       try {
-        const { comparison, documents } = await run(async ({ entry: { pointer, checkedAt }, health, read }) => {
-          const documents: Documents = { [latestPath]: pointer, [healthPath]: health }
-          const comparison = await assemble(pointer, health, checkedAt, selection, async (path, limit) => {
-            const value = await read(path, limit)
-            documents[path] = value
-            return value
-          })
-          return { comparison, documents }
-        })
+        const { comparison, documents } = await run(({ entry, health, read }) =>
+          stageSelection(selection, read, { ...entry, health }))
         return { comparison, saved: false, cacheUnavailable: !(await commit(key, comparison, documents)) }
       } catch (error) {
         const copy = await readSavedSelection(key, selection)

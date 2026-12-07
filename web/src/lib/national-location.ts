@@ -1,5 +1,5 @@
 import type { V2State } from './contracts'
-import type { openPicker } from './v2-comparison'
+import type { openPicker, V2Entry } from './v2-comparison'
 import { loadAnchors, loadPolygons } from './v2-details'
 import { polygonCandidateStates, suggestDistricts } from './resolve-district'
 import type { LocationFix } from './resolve-district'
@@ -26,4 +26,25 @@ export function findDistrict(picker: Awaited<ReturnType<typeof openPicker>>, fix
     }))
     return outcomes.flatMap((result) => result.status === 'fulfilled' && result.value ? [result.value] : [])
   }, getAnchors)
+}
+
+/** Repeat the lookup if the displayed release changes while geography is loading. */
+export async function locateDistrict(
+  displayed: () => { entry: V2Entry; state?: V2State } | undefined,
+  open: (entry?: V2Entry) => ReturnType<typeof openPicker>,
+  fix: () => LocationFix | null,
+) {
+  while (fix()) {
+    const current = displayed()
+    const sameEntry = () => displayed()?.entry === current?.entry
+    try {
+      const picker = await open(current?.entry)
+      const source = picker.entry
+      const result = await findDistrict(picker, () => sameEntry() ? fix() : null, current?.state)
+      if (sameEntry()) return [result, 'choices' in result ? source : undefined] as const
+    } catch (error) {
+      if (sameEntry()) throw error
+    }
+  }
+  return undefined
 }
