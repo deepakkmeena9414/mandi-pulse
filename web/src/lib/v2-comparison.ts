@@ -374,6 +374,14 @@ export async function openPicker(from?: V2Entry) {
   return {
     get entry() { return entry! },
     loadState: (stateId: string) => run(({ entry, read }) => readState(entry, stateId, read)),
+    loadArea: (stateId: string, districtId?: string | null) => run(async ({ entry, read }) => {
+      const info = knownState(entry, stateId)
+      const state = await readState(entry, stateId, read)
+      const hasReports = info.hasComparison || info.hasGross
+      const district = hasReports && districtId && state.districts.some(({ id }) => id === districtId)
+        ? await readDistrict(entry, state, districtId, read) : undefined
+      return { entry, state, district, hasReports }
+    }),
     loadDistrict: (state: V2State, districtId: string) => run(async ({ entry, read }) => {
       // Keep the choice from an old screen and revalidate its state in the new release.
       const selected = state.releaseId === retiredRelease ? await readState(entry, state.stateId, read) : state

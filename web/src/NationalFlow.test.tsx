@@ -7,10 +7,11 @@ import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { en } from './i18n/en'
+import { hiComparison } from './i18n/hi-comparison'
 import { hiWelcome } from './i18n/hi-welcome'
 import { formatters } from './lib/format'
 import { loadSettings, saveSettings, settingsKey } from './lib/settings'
-import type { V2Anchors, V2Catalogue, V2District, V2GrossPart, V2Health, V2Quotes, V2State } from './lib/contracts'
+import type { V2Anchors, V2Catalogue, V2District, V2GrossPart, V2Health, V2Manifest, V2Quotes, V2ReleaseHealth, V2State, V2StateHealth } from './lib/contracts'
 
 vi.hoisted(() => { vi.stubEnv('MODE', 'national') })
 
@@ -456,82 +457,306 @@ it('shows cached-as-of with a saved offline selection', async () => {
   expect(host.querySelector('.today .hero')).toBeTruthy()
 })
 
-it.each([['whea', false], ['wheat only', true]] as const)(
-  'refreshes one release while preserving crop search %s (focused option removed: %s)', async (query, focusOption) => {
-    const statePath = base + 'states/mp.json'
-    const original = fixture<V2State>(statePath)
-    put(statePath, { ...original, crops: original.crops.map((crop) =>
-      crop.id === 'wheat' ? { ...crop, searchAliases: ['wheat only'] } : crop) })
-    saveSettings({ ...loadSettings(), ...selection })
-    await open()
-    await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
-    const cacheKey = [...cache.keys()].find((key) => key.includes('/selection/mp/mp-ujjain/soybean'))!
-    const cached = cache.get(cacheKey)
-    expect(cached).toBeTruthy()
+const latestPath = 'data/v2/latest.json'
+const predecessorCapture = '2026-12-06T09:46:00Z'
+const successorCapture = '2026-12-06T10:00:00Z'
+const successorBase = base.replace('a'.repeat(64), 'b'.repeat(64))
+
+function delayNext(path: string) {
+  const transport = fetchFile.getMockImplementation()!
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  let waiting = false
+  fetchFile.mockImplementation(async (url, init) => {
+    if (!waiting && String(url).endsWith(path)) {
+      waiting = true
+      await pending
+    }
+    return transport(url, init)
+  })
+  return {
+    started: () => until(() => expect(waiting).toBe(true)),
+    finish: () => act(async () => release()),
+  }
+}
+
+function showCapture(value: string) {
+  expect(host.querySelector('.national-dates time')?.getAttribute('datetime')).toBe(value)
+}
+
+async function refreshRace({ removedSaved = false, reconnect = false, hindi = false } = {}) {
+  const statePath = 'states/mp.json'
+  const districtPath = 'districts/mp-ujjain.json'
+  const exclusionsPath = 'health/mp.json'
+  const polygonsPath = 'geography/polygons/mp.json'
+  const state = fixture<V2State>(base + statePath)
+  const soybean = state.crops.find(({ id }) => id === 'soybean')!
+  const wheat = state.crops.find(({ id }) => id === 'wheat')!
+  const extra = Array.from({ length: 14 }, (_, index) => ({
+    ...wheat, id: 'zz-' + index.toString().padStart(2, '0'), category: 'vegetable', reportingMarkets: 0,
+    names: { en: 'Sample crop ' + index, hi: 'नमूना फ़सल ' + index }, hasHistoryDirectory: false,
+  }))
+  put(base + statePath, { ...state, crops: [...state.crops, ...extra] })
+  saveSettings({ ...loadSettings(), ...selection, lot: yellowLot,
+    ...(hindi ? { language: 'hi', theme: 'dark' } : {}) })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  showCapture(predecessorCapture)
+
+  const nextCrop = removedSaved ? wheat : {
+    ...wheat, id: 'buckwheat', names: { en: 'Buckwheat', hi: 'कुट्टू' }, sourceLabel: 'Buckwheat',
+    searchAliases: ['On-farm crop'],
+  }
+  const index = {
+    ...state, crops: [...(removedSaved ? [] : [soybean]), { ...nextCrop, hasQuotes: true, hasHistoryDirectory: false },
+      ...state.crops.filter(({ id, category }) => id !== 'soybean' && id !== 'wheat' && category !== 'vegetable')],
+    districts: state.districts.map((district) => district.id === selection.districtId
+      ? { ...district, names: { ...district.names, en: 'Ujjain district' } } : district),
+  }
+  const district = fixture<V2District>(base + districtPath)
+  const availability = district.availability.find(({ cropId }) => cropId === 'soybean')!
+  const quotes = fixture<V2Quotes>(quotePath)
+  const health = fixture<V2Health>(stableHealth)
+  const releaseHealth = fixture<V2ReleaseHealth>(base + 'health.json')
+  const lastComplete = { ...health.lastComplete!, fetchedAt: successorCapture }
+  const catalogue = fixture<V2Catalogue>(base + 'catalogue.json')
+  promote({
+    'catalogue.json': { ...catalogue, states: catalogue.states.map((state) => state.id === 'mp'
+      ? { ...state, names: { en: 'Madhya Pradesh (MP)', hi: 'मध्य प्रदेश (म.प्र.)' } } : state) },
+    [statePath]: index,
+    [districtPath]: { ...district, markets: district.markets.map((market) => ({
+      ...market, cropIds: [...market.cropIds.filter((id) => id !== 'wheat' && (!removedSaved || id !== 'soybean')),
+        ...(market.cropIds.includes('soybean') ? [nextCrop.id] : [])],
+    })), availability: [...(removedSaved ? [] : [availability]), { ...availability, cropId: nextCrop.id }] },
+    ...(!removedSaved ? { 'quotes/mp/soybean.json': quotes } : {}),
+    [`quotes/mp/${nextCrop.id}.json`]: { ...quotes, cropId: nextCrop.id },
+    [polygonsPath]: fixture(base + polygonsPath),
+    [exclusionsPath]: { ...fixture<V2StateHealth>(base + exclusionsPath), crops: [],
+      exclusions: [{ sourceLabel: 'Egg (updated)', reason: 'unit_unverified', rows: 1 }] },
+    'health.json': { ...releaseHealth, lastComplete, reportingMarkets: 3 },
+  })
+  put(latestPath, { ...JSON.parse(files.get(latestPath)!) as V2Manifest, fetchedAt: successorCapture })
+  put(stableHealth, { ...health, lastComplete: { ...lastComplete, releaseId: 'b'.repeat(64) } })
+  const latest = delayNext(latestPath)
+
+  if (reconnect) {
+    online = false
+    await act(async () => window.dispatchEvent(new Event('offline')))
+    online = true
+    await act(async () => window.dispatchEvent(new Event('online')))
+  } else {
     await act(async () => root.unmount())
     root = createRoot(host)
-
-    const district = fixture<V2District>(base + 'districts/mp-ujjain.json')
-    const soybean = district.availability.find(({ cropId }) => cropId === 'soybean')!
-    const soybeanQuotes = fixture<V2Quotes>(quotePath)
-    promote({
-      'states/mp.json': { ...original, crops: original.crops.map((crop) => crop.id === 'wheat' ? {
-        ...crop, id: 'buckwheat', names: { en: 'Buckwheat', hi: 'कुट्टू' }, sourceLabel: 'Buckwheat',
-        hasQuotes: true, hasHistoryDirectory: false,
-      } : crop) },
-      'districts/mp-ujjain.json': {
-        ...district, markets: district.markets.map((market) => market.cropIds.includes('soybean')
-          ? { ...market, cropIds: [...market.cropIds.filter((id) => id !== 'wheat'), 'buckwheat'] } : market),
-        availability: district.availability.map((crop) => crop.cropId === 'wheat' ? { ...soybean, cropId: 'buckwheat' } : crop),
-      },
-      'quotes/mp/soybean.json': soybeanQuotes,
-      'quotes/mp/buckwheat.json': { ...soybeanQuotes, cropId: 'buckwheat' },
-    }, 'states/mp.json')
-    const latestPath = 'data/v2/latest.json'
-    const refreshedCapture = '2026-12-06T10:00:00Z'
-    put(latestPath, { ...JSON.parse(files.get(latestPath)!), fetchedAt: refreshedCapture })
-
-    const read = fetchFile.getMockImplementation()!
-    let completeLatest!: () => void
-    const latest = new Promise<void>((resolve) => { completeLatest = resolve })
-    fetchFile.mockImplementation(async (url, init) => {
-      if (String(url).endsWith(latestPath)) await latest
-      return read(url, init)
-    })
     await open()
-    await until(() => expect(host.textContent).toContain(en.savedQuotes))
-    await click('Soybean')
-    await step(en.chooseCrop)
-    const input = host.querySelector<HTMLInputElement>('input[type=search]')!
-    input.focus()
-    await search(query)
-    expect(button('Wheat')).toBeTruthy()
-    if (focusOption) button('Wheat').focus()
+    await until(() => expect(host.textContent).toContain((hindi ? hiComparison : en).savedQuotes))
+  }
+  await latest.started()
+  return latest
+}
 
-    await act(async () => completeLatest())
-    await until(() => expect(cache.get(cacheKey)).not.toBe(cached))
-    expect(host.querySelector('main h1')?.textContent).toBe(en.chooseCrop)
-    expect(host.querySelector('input[type=search]')).toBe(input)
-    expect(input.value).toBe(query)
-    expect(document.activeElement).toBe(input)
-    expect(host.querySelector(`.national-heading time[datetime="${refreshedCapture}"]`)).toBeTruthy()
-    if (focusOption) {
-      expect(host.textContent).toContain(en.noMatches)
-      expect(host.querySelector('.national-options')).toBeNull()
-      await search('buck')
-    }
-    expect([...host.querySelectorAll('.national-options button > span')].map((item) => item.textContent)).toEqual(['Buckwheat'])
-    expect(button('Buckwheat').textContent).toContain(en.localCrop)
+it('refreshes Today in place with an open trip editor', async () => {
+  const latest = await refreshRace()
+  await click(en.edit)
+  await until(() => expect(host.querySelector('dialog')).toBeTruthy())
+  const dialog = host.querySelector('dialog')
+  const focus = document.activeElement
+  const route = window.location.hash
+  showCapture(predecessorCapture)
+  await latest.finish()
+  await until(() => showCapture(successorCapture))
+  expect(window.location.hash).toBe(route)
+  expect(host.querySelector('dialog')).toBe(dialog)
+  expect(document.activeElement).toBe(focus)
+  expect(host.querySelector('.today .context-chips')?.textContent).toContain('Ujjain district')
+})
 
-    fetchFile.mockClear()
-    files.set(latestPath, null)
-    await click('Buckwheat')
-    await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
-    expect(loadSettings()).toMatchObject({ ...selection, cropId: 'buckwheat' })
-    expect(requests()).toContainEqual(expect.stringContaining('/' + 'b'.repeat(64) + '/quotes/mp/buckwheat.json'))
-    expect(requests()).not.toContainEqual(expect.stringMatching(/\/latest\.json$/))
-  },
-)
+it('refreshes the Hindi state picker in dark mode without interrupting search', async () => {
+  const latest = await refreshRace({ hindi: true })
+  await click('उज्जैन, ' + hiComparison.changeArea)
+  await step(hiComparison.chooseState)
+  const route = window.location.hash
+  const input = host.querySelector<HTMLInputElement>('input[type=search]')!
+  input.focus()
+  await search('मध्य')
+  expect(button('मध्य प्रदेश')).toBeTruthy()
+  await latest.finish()
+  await until(() => showCapture(successorCapture))
+  expect(document.documentElement.dataset.theme).toBe('dark')
+  expect(window.location.hash).toBe(route)
+  expect(host.querySelector('main h1')?.textContent).toBe(hiComparison.chooseState)
+  expect(document.activeElement).toBe(input)
+  expect(input.value).toBe('मध्य')
+  expect(button('मध्य प्रदेश (म.प्र.)')).toBeTruthy()
+})
+
+it.each([
+  { name: 'focused search', query: 'whea', focus: 'search' },
+  { name: 'removed crop', query: 'whea', focus: 'Wheat' },
+  { name: 'removed category', query: 'on', focus: 'search', category: 'vegetable' },
+  { name: 'removed Show more', query: '', focus: en.showMore },
+])('refreshes the crop picker with $name', async ({ query, focus, category }) => {
+  const latest = await refreshRace()
+  await click('Soybean')
+  await step(en.chooseCrop)
+  const route = window.location.hash
+  const input = host.querySelector<HTMLInputElement>('input[type=search]')!
+  const categories = host.querySelector<HTMLSelectElement>('select')!
+  if (category) await act(async () => {
+    categories.value = category
+    categories.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await search(query)
+  if (category) {
+    expect(categories.value).toBe(category)
+    expect(button('Onion')).toBeTruthy()
+  }
+  const focused = focus === 'search' ? input : button(focus)
+  focused.focus()
+  showCapture(predecessorCapture)
+
+  await latest.finish()
+  await until(() => showCapture(successorCapture))
+  expect(window.location.hash).toBe(route)
+  expect(host.querySelector('main h1')?.textContent).toBe(en.chooseCrop)
+  expect(host.querySelector('input[type=search]')).toBe(input)
+  expect(input.value).toBe(query)
+  expect(document.activeElement).toBe(input)
+  if (category) {
+    expect(categories.value).toBe('')
+    expect(categories.querySelector('option[value=vegetable]')).toBeNull()
+  }
+  expect(host.querySelector('.national-options')?.textContent).not.toContain('Wheat')
+  expect(host.querySelector('.national-options button')?.textContent).not.toContain('Sample crop')
+  expect(host.textContent).not.toContain(en.showMore)
+  expect(button('Buckwheat').textContent).toContain(en.localCrop)
+  fetchFile.mockClear()
+  files.set(latestPath, null)
+  await click('Buckwheat')
+  await until(() => expect(host.querySelector('.today .context-chips')?.textContent).toContain('Buckwheat'))
+  expect(requests()).toContainEqual(expect.stringContaining(successorBase + 'quotes/mp/buckwheat.json'))
+  expect(requests()).not.toContainEqual(expect.stringMatching(/\/latest\.json$/))
+})
+
+it('refreshes the open exclusions panel with the crop picker', async () => {
+  const latest = await refreshRace()
+  await click('Soybean')
+  await step(en.chooseCrop)
+  await click(en.excludedCrops)
+  await until(() => expect(host.querySelector('.state-panel strong')?.textContent).toBe('Egg'))
+  const input = host.querySelectorAll<HTMLInputElement>('input[type=search]')[1]!
+  input.focus()
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'egg')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await latest.finish()
+  await until(() => showCapture(successorCapture))
+  await until(() => expect(host.querySelector('.state-panel strong')?.textContent).toBe('Egg (updated)'))
+  expect(document.activeElement).toBe(input)
+  expect(input.value).toBe('egg')
+})
+
+it.each(['district', 'GPS prompt', 'GPS lookup'] as const)('refreshes during %s and locates using the successor', async (screen) => {
+  const latest = await refreshRace({ reconnect: true })
+  await click('Soybean')
+  await click(en.back)
+  await step(en.chooseDistrict)
+  const route = window.location.hash
+  const input = host.querySelector<HTMLInputElement>('input[type=search]')!
+  await search('Ujj')
+  input.focus()
+  let geography: ReturnType<typeof delayNext> | undefined
+  const accept = () => getPosition.mock.calls.at(-1)![0]({
+    coords: { longitude: 75.78, latitude: 23.18, accuracy: 100 },
+  } as GeolocationPosition)
+  if (screen !== 'district') await click(en.location)
+  if (screen === 'GPS lookup') {
+    geography = delayNext(base + 'geography/polygons/mp.json')
+    await act(async () => accept())
+    await geography.started()
+  }
+  showCapture(predecessorCapture)
+  await latest.finish()
+  await until(() => showCapture(successorCapture))
+  expect(window.location.hash).toBe(route)
+  expect(host.querySelector('main h1')?.textContent).toBe(en.chooseDistrict)
+  expect(host.querySelector('input[type=search]')).toBe(input)
+  expect(input.value).toBe('Ujj')
+  expect(document.activeElement).toBe(input)
+  expect(button('Ujjain district')).toBeTruthy()
+  if (screen === 'district') await click(en.location)
+  expect(getPosition).toHaveBeenCalledTimes(1)
+  if (geography) await geography.finish()
+  else await act(async () => accept())
+  await step(en.locationConfirm)
+  expect(button('Ujjain district')).toBeTruthy()
+  expect(requests()).toContainEqual(expect.stringContaining(successorBase + 'geography/polygons/mp.json'))
+  expect(loadSettings()).toMatchObject(selection)
+})
+
+it('refreshes Data Health coverage without changing the route or focus', async () => {
+  const latest = await refreshRace()
+  await navigate('#/health')
+  await step(en.health)
+  const count = (n: number) => en.healthMarketCount.replace('{count}', String(n))
+  await until(() => expect(host.querySelector('.health')?.textContent).toContain(count(4)))
+  showCapture(predecessorCapture)
+  const about = host.querySelector<HTMLAnchorElement>('.health a')!
+  about.focus()
+  const coverage = delayNext(successorBase + 'health.json')
+  await latest.finish()
+  await coverage.started()
+  await until(() => showCapture(successorCapture))
+  expect(host.querySelector('.health')?.textContent).not.toContain(count(4))
+  await coverage.finish()
+  await until(() => expect(host.querySelector('.health')?.textContent).toContain(count(3)))
+  expect(window.location.hash).toBe('#/health')
+  expect(document.activeElement).toBe(about)
+})
+
+it('refreshes the reported-price directory while keeping its search and focus', async () => {
+  const latest = await refreshRace({ reconnect: true })
+  await navigate('#/reported')
+  await until(() => expect(button('Madhya Pradesh')).toBeTruthy())
+  showCapture(predecessorCapture)
+  const input = host.querySelector<HTMLInputElement>('input[type=search]')!
+  input.focus()
+  await search('Madhya')
+  await latest.finish()
+  await until(() => showCapture(successorCapture))
+  expect(window.location.hash).toBe('#/reported')
+  expect(document.activeElement).toBe(input)
+  expect(input.value).toBe('Madhya')
+  expect(button('Madhya Pradesh (MP)')).toBeTruthy()
+})
+
+it('revalidates a saved fallback before treating a crop selection as live', async () => {
+  const latest = await refreshRace({ removedSaved: true })
+  await latest.finish()
+  await until(() => expect(host.textContent).toContain(en.invalidSaved))
+  showCapture(predecessorCapture)
+  expect(host.querySelector('.today .context-chips')?.textContent).toContain('Soybean')
+  await click('Soybean')
+  await step(en.chooseCrop)
+  await search('Whe')
+  const route = window.location.hash
+  const validation = delayNext(latestPath)
+  fetchFile.mockClear()
+  await click('Wheat')
+  await validation.started()
+  expect(window.location.hash).toBe(route)
+  expect(host.querySelector('main h1')?.textContent).toBe(en.chooseCrop)
+  showCapture(predecessorCapture)
+  expect(host.textContent).toContain(en.savedQuotes)
+  expect(loadSettings()).toMatchObject(selection)
+  expect(requests()).not.toContainEqual(expect.stringContaining(base + 'quotes/mp/wheat.json'))
+  await validation.finish()
+  await until(() => showCapture(successorCapture))
+  expect(host.querySelector('.today .context-chips')?.textContent).toContain('Wheat')
+  expect(host.textContent).not.toContain(en.savedQuotes)
+  expect(requests()).toContainEqual(expect.stringContaining(successorBase + 'quotes/mp/wheat.json'))
+  expect(loadSettings().cropId).toBe('wheat')
+})
 
 it('reopens the current and another downloaded crop from the offline crop picker', async () => {
   const districtPath = base + 'districts/mp-ujjain.json'
@@ -699,13 +924,14 @@ async function navigate(hash: string) {
   })
 }
 
-function promote(replacements: Readonly<Record<string, unknown>>, retiredPath: string) {
+function promote(replacements: Readonly<Record<string, unknown>>, retiredPath?: string) {
   const nextBase = base.replace('a'.repeat(64), 'b'.repeat(64))
   for (const path of ['catalogue.json', ...Object.keys(replacements)]) {
     const value = replacements[path] ?? fixture(base + path)
     files.set(nextBase + path, JSON.stringify(value).replaceAll('a'.repeat(64), 'b'.repeat(64)))
   }
   files.set('data/v2/latest.json', JSON.stringify(fixture('data/v2/latest.json')).replaceAll('a'.repeat(64), 'b'.repeat(64)))
+  if (!retiredPath) return
   files.delete(base + retiredPath)
   // Intercept only the retired response; every other read stays in the fixture transport.
   const transport = fetchFile.getMockImplementation()!
