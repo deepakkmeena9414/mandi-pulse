@@ -74,7 +74,12 @@ it('opens regional art after paint and requests welcome photography only at the 
     expect(host.querySelector('.welcome-scene img')?.getAttribute('src')).toBe(import.meta.env.BASE_URL + 'regions/art/mp.svg')
 
     await act(async () => root.render(<AfterPaint className="regional-slot"><RegionArt stateId="ka" language="en" /></AfterPaint>))
-    expect(host.querySelector('.regional-slot img')).toBeNull()
+    const slot = host.querySelector('.regional-slot')!
+    expect(slot.querySelector('img')).toBeNull()
+    const css = readFileSync(new FileURL('../vivid.css', import.meta.url), 'utf8')
+    expect(css).toMatch(/\.regional-slot\s*\{[^}]*aspect-ratio:\s*20\s*\/\s*9/)
+    expect(css).toMatch(/\.regional-slot::before\s*\{[^}]*var\(--furrow-mask\)/)
+    expect(css).toMatch(/prefers-reduced-motion: reduce[\s\S]*transition:\s*none !important/)
     act(() => frames.shift()!(3))
     act(() => frames.shift()!(4))
     await act(async () => vi.runOnlyPendingTimers())
@@ -82,6 +87,10 @@ it('opens regional art after paint and requests welcome photography only at the 
     expect(line.getAttribute('src')).toBe(import.meta.env.BASE_URL + 'regions/art/ka.svg')
     expect(line.getAttribute('alt')).toBe('')
     expect(line.getAttribute('aria-hidden')).toBe('true')
+    expect(line.getAttribute('data-loaded')).toBe('false')
+    await act(async () => line.dispatchEvent(new Event('load')))
+    expect(line.getAttribute('data-loaded')).toBe('true')
+    expect(host.querySelector('.regional-slot')).toBe(slot)
     expect(host.querySelector('img[src$=".jpg"]')).toBeNull()
 
     await act(async () => root.render(<About language="en" offline={false} format={formatters('en')} t={en}

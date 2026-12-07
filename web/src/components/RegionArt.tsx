@@ -13,6 +13,7 @@ export default function RegionArt({ stateId, language, kind = 'line' }: {
   const data = useRegionManifest()
   const [failedPhoto, setFailedPhoto] = useState('')
   const [failedArt, setFailedArt] = useState('')
+  const [loadedArt, setLoadedArt] = useState('')
   const asset = data?.[stateId]
   if (!asset) return null
 
@@ -32,7 +33,8 @@ export default function RegionArt({ stateId, language, kind = 'line' }: {
     </figure>
   }
   return failedArt === asset.art ? null : <img className="regional-line" src={base + asset.art}
-    alt="" aria-hidden="true" decoding="async" onError={() => setFailedArt(asset.art)} />
+    alt="" aria-hidden="true" decoding="async" data-loaded={loadedArt === asset.art}
+    onLoad={() => setLoadedArt(asset.art)} onError={() => setFailedArt(asset.art)} />
 }
 
 export function ImageCredits({ language }: { language: Language }) {

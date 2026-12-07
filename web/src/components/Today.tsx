@@ -57,7 +57,6 @@ interface Props {
   view: 'today' | 'ranked' | 'map' | 'alerts'
   saved?: boolean
   refreshFailed?: boolean
-  firstVisit?: boolean
   speak?: () => void
   changeAlert: (trip: TripSettings, alertWhenPays: boolean) => void
   focusLot: boolean
@@ -71,7 +70,7 @@ interface Props {
   nearbyDistrict?: (id: string) => void
 }
 
-export function Today({ release, district, crop, settings, saveTrip, saveLot, changeArea, changeCrop = changeArea, selectCrop, currentDate, now, format, t, detailId, view, changeAlert, focusLot, national, nationalCheckConfirmed, gross, nearbyDistrict, saved = false, refreshFailed = false, firstVisit = false, speak }: Props) {
+export function Today({ release, district, crop, settings, saveTrip, saveLot, changeArea, changeCrop = changeArea, selectCrop, currentDate, now, format, t, detailId, view, changeAlert, focusLot, national, nationalCheckConfirmed, gross, nearbyDistrict, saved = false, refreshFailed = false, speak }: Props) {
   const { language } = settings
   const Separator = nationalBuild ? TextSep : Sep
   const [draft, setDraft] = useState<TripSettings | null>(null)
@@ -101,8 +100,8 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   useEffect(() => {
     if (view !== 'today' && view !== 'ranked') return
     if (focusLot && confirmButton.current) confirmButton.current.focus()
-    else if (!firstVisit) title.current?.focus({ preventScroll: true })
-  }, [view, focusLot, firstVisit])
+    else title.current?.focus({ preventScroll: true })
+  }, [view, focusLot])
   useLayoutEffect(() => {
     if (focusConfirmation.current && confirmStatus.current) {
       confirmStatus.current.focus({ preventScroll: true })
@@ -196,7 +195,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   }))
   const result = compareTrips(candidates, tripInputs, { fresh, lotConfirmed: lotConfirmed && !illustrative })
   useEffect(() => {
-    if (!rankingRef.current || sparksNear || nationalBuild || (view === 'today' && !comparisonPainted)) return
+    if (view === 'today' || !rankingRef.current || sparksNear || nationalBuild) return
     if (typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting) {
@@ -206,7 +205,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     }, { rootMargin: '0px 0px 100px' })
     observer.observe(rankingRef.current)
     return () => observer.disconnect()
-  }, [view, sparksNear, release.manifest.releaseId, result.ranked.length, comparisonPainted])
+  }, [view, sparksNear, release.manifest.releaseId, result.ranked.length])
   const assumed = !lotConfirmed
   const leading = result.ranked[0]
   const leadingQuote = leading ? lookup.get(leading.mandiId) : undefined
@@ -321,14 +320,14 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             <p className="meta">{distance == null ? method : <>{format.number(distance)} {t.km}<Separator /><SeparatedText text={method} /></>}</p>
             {nationalBuild ? rowProvenance(quote) : quote.carriedForward && <p className="meta row-quote-date">{carriedLabel(quote)}</p>}
           </div>
-          {!nationalBuild && sparksNear && (view !== 'today' || comparisonPainted) && <PanelBoundary fallback={null}><Suspense fallback={null}><Sparkline
+          {!nationalBuild && view !== 'today' && sparksNear && <PanelBoundary fallback={null}><Suspense fallback={null}><Sparkline
             key={`${release.manifest.releaseId}/${market.id}/${selectedKey}`} manifest={release.manifest}
             stateId={district.stateId} cropId={crop.id} quote={quote} /></Suspense></PanelBoundary>}
           <div className="market-amount">
-            <strong className="amount">{format.rupees(estimate.netPerQuintal, 2)}<small>{t.unitQ}</small></strong>
+            <strong className="amount">{format.rupees(estimate.netPerQuintal, 2)}<small className="row-unit">{t.unitQ}</small></strong>
             <span className="meta">
               {market.id === baseline?.id ? t.baselineShort : estimate.gainPerTrip == null ? t.gainUnavailable
-                : `${format.rupees(estimate.gainPerTrip, 0, true)}${t.unitTrip}`}
+                : <>{format.rupees(estimate.gainPerTrip, 0, true)}<span className="row-unit">{t.unitTrip}</span></>}
               {usesExampleCosts(market) && <span className="row-example-costs">{t.withExampleCosts}</span>}
             </span>
           </div>
@@ -425,7 +424,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
               <div className="market-name"><strong>{market.names[language]}</strong><p className="meta"><SeparatedText text={note} /></p>
                 {nationalBuild ? rowProvenance(quote) : quote.carriedForward && <p className="meta row-quote-date">{carriedLabel(quote)}</p>}</div>
               <div className="market-amount">
-                <strong className="amount">{format.rupees(quote.modal)}<small>{t.unitQ}</small></strong>
+                <strong className="amount">{format.rupees(quote.modal)}<small className="row-unit">{t.unitQ}</small></strong>
                 <span className="meta">{t.modal}</span>
               </div>
             </>
@@ -526,17 +525,11 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     ? [[answerName, answer], [baseline.names[language], baselineEstimate]] as const : null
 
   return (
-    <article className="today stack" data-first-visit={firstVisit}>
-      {firstVisit && <section className="pilot-welcome">
-        <p className="meta">{greetingText}</p>
-        <h1>{hi ? 'आपकी फसल, आपकी मेहनत का दाम।' : 'Your harvest. A fair price.'}</h1>
-        <p>{hi ? 'भाड़ा और शुल्क काटकर आसपास की मंडियों की तुलना करें।' : 'Compare what you could bring home from nearby mandis after freight and fees.'}</p>
-        <a className="button primary" href="#/onboarding">{hi ? 'अपनी फसल और जगह चुनें' : 'Choose your crop and area'}</a>
-      </section>}
+    <article className="today stack">
       <header className="today-header">
         <div className="today-greeting">
           {titleText !== greetingText && <p>{greetingText}</p>}
-          {firstVisit ? <h2 ref={title} tabIndex={-1}>{titleText}</h2> : <h1 ref={title} tabIndex={-1}>{titleText}</h1>}
+          <h1 ref={title} tabIndex={-1}>{titleText}</h1>
         </div>
         <div className="context-chips">
           <button className="chip" aria-label={`${districtName}, ${t.changeArea}`} onClick={changeArea}><MapPin size={17} aria-hidden="true" />{districtName}</button>
@@ -578,7 +571,6 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             <span>{stale ? staleTag : heroDate === currentDate ? t.freshQuotes : t.future}<Separator />
               <time dateTime={heroDate}>{stale && staleTag === t.stale ? format.date(heroDate) : format.shortDate(heroDate)}</time></span>
           </div>
-          {stale && <p className="hero-estimate" id={staleAdviceId}>{t.checkPrices}</p>}
           <div className="hero-summary">
             <div>
               {answer && <p className="hero-estimate">{tied ? (hi ? 'दो या अधिक मंडियों में बराबर अनुमान' : 'Joint highest estimate')
@@ -635,6 +627,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             <p>{loneQuote ? t.singleQuote : markets.length ? status : t.noCoveredMandis}</p>
             {arrivalDate > currentDate && <p>{t.futureNote}</p>}
           </>}
+          {stale && <p className="hero-estimate" id={staleAdviceId}>{t.checkPrices}</p>}
           {lotRow && <details className="crop-details" open={focusLot || undefined}>
             <summary>{hi ? 'फसल की किस्म और ग्रेड' : 'Crop variety and grade'}</summary>
             {lotRow}
@@ -686,7 +679,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           <a href="#/ranked" className="button">{hi ? 'सभी मंडियाँ' : 'All mandis'}</a>
           <a href="#/map" className="button"><MapIcon size={18} aria-hidden="true" />{t.mapTab}</a>
         </div>}
-        {!firstVisit && district.anchor && hasRanks && <AfterPaint enabled={comparisonPainted} idle minWidth={880} className="compact-map">
+        {district.anchor && hasRanks && <AfterPaint enabled={comparisonPainted} idle minWidth={880} className="compact-map">
           <PanelBoundary fallback={null}><Suspense fallback={null}>
             <CompactMap district={district} districts={release.catalogue.districts}
               markets={result.ranked.slice(0, 5).flatMap((estimate) => {

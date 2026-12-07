@@ -521,6 +521,8 @@ describe('the published 29 November release', () => {
     await act(async () => root.render(<App />))
     expect(find('.context-chips').textContent).toMatch(/Ujjain.*Soybean/)
     expect(find('.hero h2').textContent).toBe('Gautampura')
+    expect(host.querySelector('.pilot-welcome')).toBeNull()
+    expect(find('.today-header').textContent?.match(/Hello, welcome/g)).toHaveLength(1)
     expect(find('.gain-figure').textContent).toBe('₹29,960')
     expect(find('.hero .cost-basis').textContent).toContain(en.withExampleCosts)
     expect(find('.route-strip').textContent).toContain('Ujjain district centre')
@@ -534,6 +536,21 @@ describe('the published 29 November release', () => {
     expect(find('.hero-tag time').getAttribute('datetime')).toBe('2026-11-29')
     expect(host.querySelector('.context-strip')).toBeNull()
     expect(localStorage.length).toBe(0)
+  })
+
+  it.each([
+    ['en', 'light', 'Hello, welcome', 'Comparison from older quotes'],
+    ['hi', 'dark', 'नमस्ते, आपका स्वागत है', 'पिछले भावों की तुलना'],
+  ] as const)('puts the returning Ujjain price after one greeting (%s, %s)', async (language, theme, greeting, headline) => {
+    await openApp({ language, theme, districtId: 'mp-ujjain', cropId: 'soybean' })
+    const today = find('.today')
+    expect(today.querySelector('.pilot-welcome')).toBeNull()
+    expect(today.textContent?.split(greeting)).toHaveLength(2)
+    expect(find('.today-header h1').textContent).toBe(headline)
+    expect(find('.today-header').nextElementSibling?.querySelector('.hero-money')?.textContent).toMatch(/₹[\d,]+/)
+    expect(find('.hero-tag time').getAttribute('datetime')).toBe('2026-11-29')
+    expect(find('.market-amount strong > small.row-unit').textContent).toBe(language === 'hi' ? hi.unitQ : en.unitQ)
+    expect(document.documentElement.dataset.theme).toBe(theme)
   })
 
   it('requires manual distance for Dhar’s Kukshi even with example freight and fees', async () => {
@@ -565,7 +582,7 @@ describe('the published 30 November release', () => {
     if (language === 'hi') saveSettings({ ...loadSettings(), language })
     else expect(localStorage.length).toBe(0)
     await act(async () => root.render(<App />))
-    expect(find('.pilot-welcome h1').textContent).toBe(language === 'hi' ? 'आपकी फसल, आपकी मेहनत का दाम।' : 'Your harvest. A fair price.')
+    expect(find('.today-header h1').textContent).toBe(language === 'hi' ? 'नमस्ते, आपका स्वागत है' : 'Hello, welcome')
     expect(find('.hero h2').textContent).toBe(market)
     expect(find('.hero-estimate').textContent).toBe(t.estimateTag)
     expect(find('.hero-source time').getAttribute('datetime')).toBe('2026-11-30')
@@ -974,7 +991,7 @@ describe('dated quote comparisons', () => {
         : { ...radish, quotes: [], lastQuoteDate: '2026-11-22', availableCropIds: ['carrot'] }] },
     }))
     await act(async () => root.render(<App />))
-    expect(find('.today-header h2').textContent).toBe(en.savedHeadline)
+    expect(find('.today-header h1').textContent).toBe(en.savedHeadline)
     expect(find('.state-panel').textContent).toContain('Last nearby quote for Radish')
     expect(find('.state-panel time').getAttribute('datetime')).toBe('2026-11-22')
     expect(host.textContent).not.toContain(en.freshQuotes)

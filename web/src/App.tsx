@@ -432,7 +432,6 @@ function LocalizedApp() {
       focusLot: route === '#/confirm-lot',
       saved: offline || selectedData?.status === 'ready' && selectedData.saved,
       refreshFailed: attemptFailed,
-      firstVisit: useCatalogueDefault && !route,
       speak,
     }} />
     : !selectedData && districtId ? <div className="loading-state stack" aria-busy="true" role="status">
