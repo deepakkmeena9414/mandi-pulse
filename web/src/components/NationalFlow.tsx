@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ComparisonMessages as Messages } from '../i18n/en-comparison'
 import { fill } from '../i18n/fill'
 import type { Formatters } from '../lib/format'
@@ -69,17 +69,28 @@ export default function NationalFlow(props: NationalProps) {
   const [exclusionRequest, setExclusionRequest] = useState(0)
   const [exclusionQuery, setExclusionQuery] = useState('')
   const active = useRef(0)
+  const areaRefresh = useRef<number>(undefined)
   const locationRequest = useRef(0)
   const locationFix = useRef<LocationFix | null>(null)
   const retry = useRef<() => void>(undefined)
   const readerRequest = useRef<Promise<Reader> | undefined>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
+  const locationRetry = useRef<HTMLButtonElement>(null)
+  const focusedSuggestion = useRef<HTMLElement>(null)
   const offlinePreviously = useRef(offline)
   const pickerCache = useRef<Picker>(undefined)
   const [refreshing, setRefreshing] = useState(false)
   const hasEntered = useRef(false)
   const gross = route.startsWith('#/reported')
   const health = route === '#/health'
+
+  useLayoutEffect(() => {
+    const suggestion = focusedSuggestion.current
+    if (suggestion && !suggestion.isConnected && locationRetry.current) {
+      if (document.activeElement === document.body) locationRetry.current.focus()
+      focusedSuggestion.current = null
+    }
+  }, [location])
 
   function move(next: Step) {
     locationRequest.current++
@@ -114,7 +125,7 @@ export default function NationalFlow(props: NationalProps) {
   const read = () => readerRequest.current ??= loadV2Comparison()
 
   async function open(from?: DisplayedRelease) {
-    const seed = from?.saved ? undefined : from?.entry
+    const seed = from?.entry
     if (seed && pickerCache.current?.entry.pointer === seed.pointer) return pickerCache.current
     const reader = await read()
     const picker = await reader.openPicker(seed)
@@ -171,7 +182,7 @@ export default function NationalFlow(props: NationalProps) {
       setMissing(false)
       move('today')
     }
-    if (save) {
+    if (save && !result.saved) {
       update({ stateId: state.stateId, districtId: district.districtId, cropId, nationalLanguageChosen: true })
       if (showComparison && window.location.hash === '#/onboarding') window.location.hash = '#/'
     }
@@ -186,23 +197,42 @@ export default function NationalFlow(props: NationalProps) {
         ready({ ...snapshot, saved: true }, token)
         return
       }
-      // A cached entry is enough to draw the picker. Only a fresh pointer check can make its choices live.
-      const result = offline || saved
-        ? await (await read()).loadSelection(value)
-        : await (await open(display)).select(value)
-      ready(result, token, true)
+      await confirm(await open(display), value, token)
     })
   }
 
+  async function confirm(picker: Picker, value: V2Selection, token: number) {
+    if (token !== active.current) return
+    try {
+      ready(await picker.confirm(value), token, true)
+    } catch (error) {
+      if (token === active.current) keepSaved()
+      throw error
+    }
+  }
+
+  function keepSaved() {
+    const current = displayed.current
+    if (!current) return
+    publish({ ...current, saved: true,
+      comparison: current.comparison && { ...current.comparison, saved: true } })
+  }
+
   async function pickState(picker: Picker, stateId: string, token: number, districtId?: string | null, cropId?: string | null) {
-    const { entry, state, district, hasReports } = await picker.loadArea(stateId, districtId)
+    const current = displayed.current
+    const known = current && {
+      state: current.state?.stateId === stateId ? current.state : current.comparison?.comparison.state,
+      district: current.district?.districtId === districtId ? current.district : current.comparison?.comparison.district,
+    }
+    const { entry, state, district, hasReports } = await picker.loadArea(stateId, districtId, known)
     if (token !== active.current) return
     setExclusionRequest(0)
     setExclusionQuery('')
     if (district && cropId && state.crops.some(({ id }) => id === cropId)) {
-      ready(await picker.select({ stateId, districtId: district.districtId, cropId }), token, true)
+      await confirm(picker, { stateId, districtId: district.districtId, cropId }, token)
     } else {
-      publish({ entry, saved: false, state, district, comparison: snapshot })
+      const saved = offline || Boolean(current?.saved && current.entry.pointer.releaseId === entry.pointer.releaseId)
+      publish({ entry, saved, state, district, comparison: snapshot })
       move(district ? 'crop' : hasReports && state.districts.length ? 'district' : 'coverage')
     }
   }
@@ -221,6 +251,7 @@ export default function NationalFlow(props: NationalProps) {
               if (token === active.current && !previous) {
                 ready(saved, token)
                 previous = saved
+                setRefreshing(true)
                 setBusy(false)
               }
             },
@@ -290,6 +321,26 @@ export default function NationalFlow(props: NationalProps) {
     })
   }
 
+  function changeArea() {
+    move('state')
+    if (route !== '#/') window.location.hash = '#/'
+    if (offline || busy || refreshing) return
+    run(async (token) => {
+      areaRefresh.current = token
+      try {
+        const { entry } = await open()
+        const current = displayed.current
+        if (token !== active.current || !current) return
+        if (entry.pointer.releaseId === current.entry.pointer.releaseId) publish({ ...current, entry, saved: false })
+        else publish({ entry, saved: false, comparison: current.comparison && { ...current.comparison, saved: true } })
+      } catch {
+        if (token === active.current) keepSaved()
+      } finally {
+        if (areaRefresh.current === token) areaRefresh.current = undefined
+      }
+    }, true)
+  }
+
   function chooseDistrict(districtId: string, retainedCrop?: string) {
     if (!state) return
     move('district')
@@ -331,7 +382,7 @@ export default function NationalFlow(props: NationalProps) {
             const picker = await open(current)
             const source = picker.entry
             // A fix can finish against a predecessor while a new release is being displayed.
-            const result = await findDistrict(picker, () => sameEntry() ? fix() : null)
+            const result = await findDistrict(picker, () => sameEntry() ? fix() : null, current?.state)
             if (!sameEntry()) continue
             show(result, 'choices' in result ? source : undefined)
             return
@@ -353,7 +404,7 @@ export default function NationalFlow(props: NationalProps) {
     id, names, category, aliases: [sourceLabel, ...searchAliases], note: local.has(id) ? t.localCrop
       : fill(t.popularCrop, { count: format.number(reportingMarkets) }),
   }))
-  const locationButton = <button className="button" disabled={locating} onClick={locate}>{locating ? t.finding : t.location}</button>
+  const locationButton = <button ref={locationRetry} className="button" disabled={locating} onClick={locate}>{locating ? t.finding : t.location}</button>
   const homeHash = '#/'
   function openGross(stateId?: string) {
     move(step)
@@ -361,7 +412,7 @@ export default function NationalFlow(props: NationalProps) {
   }
 
   if (gross || health) return <Suspense fallback={<NationalLoading t={t} />}>
-    <ScreenCopy t={t} language={language}>{(t) => gross ? <GrossPrices {...{ route, offline, currentDate, format, t, language, entry: saved ? undefined : entry }}
+    <ScreenCopy t={t} language={language}>{(t) => gross ? <GrossPrices {...{ route, offline, currentDate, format, t, language, entry, saved }}
       back={() => { window.location.hash = homeHash }} />
       : <NationalHealth {...{ entry, saved, offline, currentDate, format, t, onManifest }} />}</ScreenCopy>
   </Suspense>
@@ -373,10 +424,7 @@ export default function NationalFlow(props: NationalProps) {
       initial.current = { stateId: state.stateId, districtId: district.districtId, cropId }
       start(true)
     } : undefined}
-    changeArea={() => {
-      move('state')
-      if (route !== homeHash) window.location.hash = homeHash
-    }}
+    changeArea={changeArea}
     changeCrop={() => {
       move('crop')
       if (route !== homeHash) window.location.hash = homeHash
@@ -406,8 +454,12 @@ export default function NationalFlow(props: NationalProps) {
     </div>}
     {snapshot && <div className="national-actions">
       <button className="button" onClick={() => {
-        const token = busy ? ++active.current : active.current
-        if (busy) setBusy(false)
+        if (busy || areaRefresh.current === active.current) {
+          active.current++
+          setBusy(false)
+          setRefreshing(false)
+        }
+        const token = active.current
         setFailed(false)
         ready(snapshot, token)
       }}>{t.backToSaved}</button>
@@ -419,7 +471,8 @@ export default function NationalFlow(props: NationalProps) {
     {failed ? <section className="state-panel" role="alert">
       <h2>{t.error}</h2><p>{offline ? t.noSavedPrices : t.errorBody}</p>
       <button className="button" onClick={() => retry.current?.()}>{t.retry}</button>
-    </section> : busy ? <NationalLoading t={t} /> : <>
+    </section> : null}
+    {busy ? <NationalLoading t={t} /> : <>
       {step === 'state' && entry && <>
         <div className="national-actions">{locationButton}
           {!offline && entry.catalogue.states.some(({ hasGross }) => hasGross) && <button className="button" onClick={() => openGross()}>{t.reportedPrices}</button>}
@@ -432,7 +485,8 @@ export default function NationalFlow(props: NationalProps) {
           releaseId={state.releaseId} searchLabel={t.searchDistrict} choose={chooseDistrict} />
       </>}
       {step === 'suggestions' && (!location || 'reason' in location) && locationButton}
-      {step === 'suggestions' && location && 'choices' in location && <ul className="national-options" role="list">
+      {step === 'suggestions' && location && 'choices' in location && <ul className="national-options" role="list"
+        onFocus={({ target }) => { focusedSuggestion.current = target }}>
         {location.choices.map(({ stateId, districtId, names }: DistrictChoice) => <li key={`${stateId}/${districtId}`}>
           <button className="button" onClick={() => chooseState(stateId, districtId)}>
             <span>{names[language]}</span><small>{entry?.catalogue.states.find(({ id }) => id === stateId)?.names[language]}</small>
@@ -448,7 +502,8 @@ export default function NationalFlow(props: NationalProps) {
           onClick={() => openGross(stateInfo.id)}>{t.reportedPrices}</button>}
         <NationalChoices key={district.districtId} choices={cropChoices} {...{ language, format, t }} categories
           releaseId={state.releaseId} searchLabel={t.searchCrop} choose={(cropId) => select({ stateId: state.stateId, districtId: district.districtId, cropId })} />
-        {!exclusionRequest && <button className="button" onClick={() => setExclusionRequest(1)}>{t.excludedCrops}</button>}
+        <button className="button" aria-expanded={exclusionRequest > 0}
+          onClick={() => setExclusionRequest(exclusionRequest ? 0 : 1)}>{t.excludedCrops}</button>
         {exclusionRequest > 0 && <section className="state-panel stack compact">
           <h2>{t.excludedCrops}</h2>
           <label className="national-field">{t.searchCrop}<input type="search" value={exclusionQuery}

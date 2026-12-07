@@ -354,7 +354,8 @@ it('searches districts by either script and shows dated zero quotes with alterna
   await until(() => expect(host.querySelector('.today .state-panel')?.textContent).toContain(en.noQuotes))
   expect(host.textContent).toContain('22 Nov')
   expect(host.textContent).toContain(en.nearbyDistricts)
-  expect(requests().filter((url) => url.includes('/data/v2/'))).toHaveLength(5)
+  expect(requests().map((url) => url.split('/').at(-1)))
+    .toEqual(['latest.json', 'health.json', 'catalogue.json', 'mp.json', 'mp-ujjain.json', 'latest.json', 'health.json'])
 })
 
 it('offers a polygon match and requires confirmation', async () => {
@@ -484,7 +485,7 @@ function showCapture(value: string) {
   expect(host.querySelector('.national-dates time')?.getAttribute('datetime')).toBe(value)
 }
 
-async function refreshRace({ removedSaved = false, reconnect = false, hindi = false } = {}) {
+function publishSuccessor(removedSaved = false) {
   const statePath = 'states/mp.json'
   const districtPath = 'districts/mp-ujjain.json'
   const exclusionsPath = 'health/mp.json'
@@ -492,17 +493,6 @@ async function refreshRace({ removedSaved = false, reconnect = false, hindi = fa
   const state = fixture<V2State>(base + statePath)
   const soybean = state.crops.find(({ id }) => id === 'soybean')!
   const wheat = state.crops.find(({ id }) => id === 'wheat')!
-  const extra = Array.from({ length: 14 }, (_, index) => ({
-    ...wheat, id: 'zz-' + index.toString().padStart(2, '0'), category: 'vegetable', reportingMarkets: 0,
-    names: { en: 'Sample crop ' + index, hi: 'नमूना फ़सल ' + index }, hasHistoryDirectory: false,
-  }))
-  put(base + statePath, { ...state, crops: [...state.crops, ...extra] })
-  saveSettings({ ...loadSettings(), ...selection, lot: yellowLot,
-    ...(hindi ? { language: 'hi', theme: 'dark' } : {}) })
-  await open()
-  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
-  showCapture(predecessorCapture)
-
   const nextCrop = removedSaved ? wheat : {
     ...wheat, id: 'buckwheat', names: { en: 'Buckwheat', hi: 'कुट्टू' }, sourceLabel: 'Buckwheat',
     searchAliases: ['On-farm crop'],
@@ -537,6 +527,24 @@ async function refreshRace({ removedSaved = false, reconnect = false, hindi = fa
   })
   put(latestPath, { ...JSON.parse(files.get(latestPath)!) as V2Manifest, fetchedAt: successorCapture })
   put(stableHealth, { ...health, lastComplete: { ...lastComplete, releaseId: 'b'.repeat(64) } })
+}
+
+async function refreshRace({ removedSaved = false, reconnect = false, hindi = false } = {}) {
+  const statePath = 'states/mp.json'
+  const state = fixture<V2State>(base + statePath)
+  const wheat = state.crops.find(({ id }) => id === 'wheat')!
+  const extra = Array.from({ length: 14 }, (_, index) => ({
+    ...wheat, id: 'zz-' + index.toString().padStart(2, '0'), category: 'vegetable', reportingMarkets: 0,
+    names: { en: 'Sample crop ' + index, hi: 'नमूना फ़सल ' + index }, hasHistoryDirectory: false,
+  }))
+  put(base + statePath, { ...state, crops: [...state.crops, ...extra] })
+  saveSettings({ ...loadSettings(), ...selection, lot: yellowLot,
+    ...(hindi ? { language: 'hi', theme: 'dark' } : {}) })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  showCapture(predecessorCapture)
+
+  publishSuccessor(removedSaved)
   const latest = delayNext(latestPath)
 
   if (reconnect) {
@@ -630,11 +638,10 @@ it.each([
   expect(host.textContent).not.toContain(en.showMore)
   expect(button('Buckwheat').textContent).toContain(en.localCrop)
   fetchFile.mockClear()
-  files.set(latestPath, null)
   await click('Buckwheat')
   await until(() => expect(host.querySelector('.today .context-chips')?.textContent).toContain('Buckwheat'))
   expect(requests()).toContainEqual(expect.stringContaining(successorBase + 'quotes/mp/buckwheat.json'))
-  expect(requests()).not.toContainEqual(expect.stringMatching(/\/latest\.json$/))
+  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(1)
 })
 
 it('refreshes the open exclusions panel with the crop picker', async () => {
@@ -758,7 +765,202 @@ it('revalidates a saved fallback before treating a crop selection as live', asyn
   expect(loadSettings().cropId).toBe('wheat')
 })
 
-it('reopens the current and another downloaded crop from the offline crop picker', async () => {
+it('waits for reconnect validation before committing a crop removed by the successor', async () => {
+  const latest = await refreshRace({ reconnect: true })
+  fetchFile.mockClear()
+  await click('Soybean')
+  await step(en.chooseCrop)
+  await click('Wheat')
+  expect(host.querySelector('.today')).toBeNull()
+  expect(loadSettings()).toMatchObject(selection)
+  await latest.finish()
+  await until(() => expect(host.querySelector('main [role=alert]')?.textContent).toContain(en.error))
+  expect(host.querySelector('.today')).toBeNull()
+  expect(loadSettings()).toMatchObject(selection)
+  expect([...cache.keys()].some((key) => key.includes('/selection/mp/mp-ujjain/wheat'))).toBe(false)
+  expect(requests()).toContainEqual(expect.stringContaining(successorBase + 'states/mp.json'))
+  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(0)
+})
+
+it('checks the catalogue on Change area without a reconnect', async () => {
+  saveSettings({ ...loadSettings(), ...selection })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  publishSuccessor()
+  fetchFile.mockClear()
+  await click('Ujjain, ' + en.changeArea)
+  await step(en.chooseState)
+  await until(() => expect(button('Madhya Pradesh (MP)')).toBeTruthy())
+  showCapture(successorCapture)
+  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(1)
+})
+
+it('keeps the comparison and its crop picker together when leaving Change area during its check', async () => {
+  saveSettings({ ...loadSettings(), ...selection })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  publishSuccessor()
+  const latest = delayNext(latestPath)
+  await click('Ujjain, ' + en.changeArea)
+  await step(en.chooseState)
+  await latest.started()
+  await click(en.backToSaved)
+  await latest.finish()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  showCapture(predecessorCapture)
+  await click('Soybean')
+  await step(en.chooseCrop)
+  showCapture(predecessorCapture)
+  expect(button('Wheat')).toBeTruthy()
+})
+
+it('browses dated reported prices while the latest pointer returns 503', async () => {
+  saveSettings({ ...loadSettings(), ...selection })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  await act(async () => root.unmount())
+  root = createRoot(host)
+  files.set(latestPath, null)
+  await open()
+  await until(() => expect(host.textContent).toContain(en.savedQuotes))
+  fetchFile.mockClear()
+  await navigate('#/reported')
+  await until(() => expect(button('Madhya Pradesh')).toBeTruthy())
+  expect(requests()).toContainEqual(expect.stringContaining(latestPath))
+  showCapture(predecessorCapture)
+  expect(host.textContent).toContain('Cached as of')
+  await click('Madhya Pradesh')
+  await until(() => expect(button('Tur')).toBeTruthy())
+  await click('Tur')
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  showCapture(predecessorCapture)
+  expect(host.textContent).toContain('Cached as of')
+  expect(host.querySelector('main [role=alert]')).toBeNull()
+})
+
+it('uses last-good geography after a reconnect pointer failure', async () => {
+  const latest = await refreshRace({ reconnect: true })
+  files.set(latestPath, null)
+  await latest.finish()
+  await until(() => expect(host.textContent).toContain(en.savedQuotes))
+  await click('Soybean')
+  await click(en.back)
+  await step(en.chooseDistrict)
+  fetchFile.mockClear()
+  await locate(75.78, 23.18, 100)
+  await step(en.locationConfirm)
+  expect(button('Ujjain')).toBeTruthy()
+  showCapture(predecessorCapture)
+  expect(host.textContent).toContain('Cached as of')
+  expect(requests()).toContainEqual(expect.stringContaining(base + 'geography/polygons/mp.json'))
+  expect(requests()).not.toContainEqual(expect.stringContaining(latestPath))
+})
+
+it('focuses the location retry when the focused shortlist is invalidated', async () => {
+  const latest = await refreshRace({ reconnect: true })
+  await click('Soybean')
+  await click(en.back)
+  await step(en.chooseDistrict)
+  await locate(75.78, 23.18, 100)
+  await step(en.locationConfirm)
+  button('Ujjain').focus()
+  const route = window.location.hash
+  await latest.finish()
+  await until(() => showCapture(successorCapture))
+  expect(document.activeElement).toBe(button(en.location))
+  expect(window.location.hash).toBe(route)
+})
+
+it('keeps keyboard focus on the Excluded crops disclosure', async () => {
+  await pick()
+  const trigger = button(en.excludedCrops)
+  trigger.focus()
+  await act(async () => trigger.click())
+  await until(() => expect(host.querySelector('.state-panel strong')?.textContent).toBe('Egg'))
+  expect(trigger.getAttribute('aria-expanded')).toBe('true')
+  expect(document.activeElement).toBe(trigger)
+})
+
+it('keeps Data Health Retry focused while the successor health shard fails', async () => {
+  const latest = await refreshRace()
+  files.set(base + 'health.json', null)
+  files.set(successorBase + 'health.json', null)
+  await navigate('#/health')
+  await step(en.health)
+  await until(() => expect(button(en.retry)).toBeTruthy())
+  const retry = button(en.retry)
+  retry.focus()
+  const coverage = delayNext(successorBase + 'health.json')
+  await latest.finish()
+  await coverage.started()
+  await until(() => showCapture(successorCapture))
+  expect(document.activeElement).toBe(retry)
+  expect(host.querySelector('.health')?.textContent).not.toContain(en.healthMarketCount.replace('{count}', '4'))
+  await coverage.finish()
+  await until(() => expect(host.querySelector('.health [role=alert]')).toBeTruthy())
+  expect(document.activeElement).toBe(button(en.retry))
+})
+
+it.each(['committing', 'browsing'] as const)('preserves the main offline journey for %s', async (rule) => {
+  giveWheatQuotes()
+  saveSettings({ ...loadSettings(), ...selection, cropId: 'wheat' })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  await click('Wheat')
+  await step(en.chooseCrop)
+  await click('Soybean')
+  await until(() => expect(loadSettings()).toMatchObject(selection))
+  await navigate('#/reported/mp/tur')
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  await navigate('#/health')
+  await until(() => expect(host.querySelector('.health')?.textContent).toContain(en.healthMarketCount.replace('{count}', '4')))
+  await navigate('#/')
+  await click('Soybean')
+  await click(en.back)
+  await locate(75.78, 23.18, 100)
+  await step(en.locationConfirm)
+  await click(en.backToSaved)
+
+  await act(async () => root.unmount())
+  root = createRoot(host)
+  online = false
+  await open()
+  await until(() => expect(host.textContent).toContain(en.savedQuotes))
+  showCapture(predecessorCapture)
+  await navigate('#/reported')
+  await until(() => expect(button('Madhya Pradesh')).toBeTruthy())
+  await click('Madhya Pradesh')
+  await until(() => expect(button('Tur')).toBeTruthy())
+  await click('Tur')
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  expect(host.textContent).toContain('Cached as of')
+  showCapture(predecessorCapture)
+  await navigate('#/')
+  await click('Soybean')
+  await click(en.back)
+  await step(en.chooseDistrict)
+  await locate(75.78, 23.18, 100)
+  await step(en.locationConfirm)
+  expect(host.textContent).toContain('Cached as of')
+  await click('Ujjain')
+  await step(en.chooseCrop)
+  expect(host.querySelector('main [role=alert]')).toBeNull()
+  expect(button('Wheat')).toBeTruthy()
+  showCapture(predecessorCapture)
+  if (rule === 'committing') {
+    await click('Wheat')
+    await until(() => expect(host.querySelector('.today .context-chips')?.textContent).toContain('Wheat'))
+    expect(host.textContent).toContain(en.savedQuotes)
+    expect(loadSettings()).toMatchObject(selection)
+  } else {
+    await navigate('#/health')
+    await until(() => expect(host.querySelector('.health')?.textContent).toContain(en.cachedReport))
+    expect(host.querySelector('.health [role=alert]')).toBeNull()
+    showCapture(predecessorCapture)
+  }
+})
+
+function giveWheatQuotes() {
   const districtPath = base + 'districts/mp-ujjain.json'
   const district = fixture<V2District>(districtPath)
   const soybean = district.availability.find(({ cropId }) => cropId === 'soybean')!
@@ -772,6 +974,10 @@ it('reopens the current and another downloaded crop from the offline crop picker
   const state = fixture<V2State>(statePath)
   put(statePath, { ...state, crops: state.crops.map((crop) => crop.id === 'wheat' ? { ...crop, hasQuotes: true, hasHistoryDirectory: false } : crop) })
   put(base + 'quotes/mp/wheat.json', { ...fixture<V2Quotes>(quotePath), cropId: 'wheat' })
+}
+
+it('reopens the current and another downloaded crop from the offline crop picker', async () => {
+  giveWheatQuotes()
   saveSettings({ ...loadSettings(), ...selection, cropId: 'wheat' })
   await open()
   await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
@@ -801,7 +1007,7 @@ it('reopens the current and another downloaded crop from the offline crop picker
   expect(host.querySelector('.today .hero')).toBeTruthy()
   expect(host.textContent).toContain(en.savedQuotes)
   expect(host.textContent).not.toContain(en.noSavedPrices)
-  expect(loadSettings().cropId).toBe('wheat')
+  expect(loadSettings().cropId).toBe('soybean')
 })
 
 it.each(['nominatim', undefined] as const)('shows the national compact map only with OSM anchor attribution (%s)', async (anchorSource) => {

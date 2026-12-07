@@ -185,7 +185,7 @@ async function readCatalogue(pointer: V2Manifest, read: Transport) {
 
 export const pointerScope = ({ releaseId }: V2Manifest): DocumentScope => ({ releaseId })
 
-async function readPointerAndHealth() {
+async function fetchPointerAndHealth() {
   const [verified, health] = await Promise.all([
     request(latestPath, v2RawLimits.pointer, true).then((value) => ({
       pointer: check.checked(latestPath, () => check.manifest(value)), checkedAt: Date.now(),
@@ -193,6 +193,11 @@ async function readPointerAndHealth() {
     request(healthPath, v2RawLimits.health, true).catch(() => null),
   ])
   return { ...verified, health }
+}
+
+let pendingPointer: ReturnType<typeof fetchPointerAndHealth> | undefined
+function readPointerAndHealth() {
+  return pendingPointer ??= fetchPointerAndHealth().finally(() => { pendingPointer = undefined })
 }
 
 export async function loadEntry(): Promise<V2Entry> {
@@ -296,13 +301,13 @@ async function readSavedSelection(key: string, selection: V2Selection) {
   }
 }
 
-async function attempt(selection: V2Selection, key: string, cache: Promise<CachedSelection | null>): Promise<V2SelectionSnapshot> {
+async function attempt(selection: V2Selection, key: string, cache: Promise<CachedSelection | null>, read: Transport): Promise<V2SelectionSnapshot> {
   const { pointer, health, checkedAt } = await readPointerAndHealth()
   const cached = await cache
   const warm = cached && sameRelease(pointer, cached.pointer) ? cached.documents : null
   const documents: Documents = { [latestPath]: pointer, [healthPath]: health }
   const comparison = await assemble(pointer, health, checkedAt, selection, async (path, limit) => {
-    const value = warm && Object.hasOwn(warm, path) ? warm[path] : await request(path, limit)
+    const value = warm && Object.hasOwn(warm, path) ? warm[path] : await read(path, limit)
     documents[path] = value
     return value
   })
@@ -313,7 +318,7 @@ async function attempt(selection: V2Selection, key: string, cache: Promise<Cache
 export async function loadSelection(selection: V2Selection, options: {
   reconnect?: boolean
   showSaved?: (snapshot: V2SelectionSnapshot) => void
-} = {}): Promise<V2SelectionSnapshot> {
+} = {}, read: Transport = request): Promise<V2SelectionSnapshot> {
   const key = selectionId(selection)
   const cache = readSavedSelection(key, selection)
   let pending = true
@@ -323,10 +328,10 @@ export async function loadSelection(selection: V2Selection, options: {
   }).catch(() => {})
   try {
     try {
-      return await attempt(selection, key, cache)
+      return await attempt(selection, key, cache, read)
     } catch (error) {
       if (!options.reconnect && error instanceof check.V2LoadError && error.code === 'retired') {
-        return await attempt(selection, key, cache)
+        return await attempt(selection, key, cache, read)
       }
       throw error
     }
@@ -374,12 +379,16 @@ export async function openPicker(from?: V2Entry) {
   return {
     get entry() { return entry! },
     loadState: (stateId: string) => run(({ entry, read }) => readState(entry, stateId, read)),
-    loadArea: (stateId: string, districtId?: string | null) => run(async ({ entry, read }) => {
+    loadArea: (stateId: string, districtId?: string | null, known?: { state?: V2State; district?: V2District }) => run(async ({ entry, read }) => {
       const info = knownState(entry, stateId)
-      const state = await readState(entry, stateId, read)
+      const releaseId = entry.pointer.releaseId
+      const state = known?.state?.releaseId === releaseId && known.state.stateId === stateId
+        ? known.state : await readState(entry, stateId, read)
       const hasReports = info.hasComparison || info.hasGross
       const district = hasReports && districtId && state.districts.some(({ id }) => id === districtId)
-        ? await readDistrict(entry, state, districtId, read) : undefined
+        ? known?.district?.releaseId === releaseId && known.district.stateId === stateId && known.district.districtId === districtId
+          ? known.district : await readDistrict(entry, state, districtId, read)
+        : undefined
       return { entry, state, district, hasReports }
     }),
     loadDistrict: (state: V2State, districtId: string) => run(async ({ entry, read }) => {
@@ -387,6 +396,11 @@ export async function openPicker(from?: V2Entry) {
       const selected = state.releaseId === retiredRelease ? await readState(entry, state.stateId, read) : state
       return readDistrict(entry, selected, districtId, read)
     }),
+    async confirm(selection: V2Selection) {
+      // The check can join a reconnect. The staged transport only reuses immutable paths.
+      const { read } = await current
+      return loadSelection(selection, {}, read)
+    },
     async select(selection: V2Selection): Promise<V2SelectionSnapshot> {
       const key = selectionId(selection)
       try {
