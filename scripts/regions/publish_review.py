@@ -22,7 +22,9 @@ The Commons photographs retain their listed licence. Mandi Pulse resized each
 photograph to 1,280 px wide, recompressed it as JPEG and removed embedded
 metadata.
 
-The manifest uses paths relative to the app base. Every entry has an `art` path.
+The manifest uses paths relative to the app base. Each published `art` and
+`photo` filename includes the first 10 hexadecimal digits of its SHA-256,
+so a change to the bytes gives the asset a new URL. Every entry has an `art` path.
 Entries with photography also supply `photo`, `width` and `height` in pixels,
 `title`, `credit`, `licence` (an object with `name` and `url`) and `source` (the
 Commons file page). If `attribution` is present, display it alongside the
@@ -53,13 +55,18 @@ Collection stops on the first unsuccessful HTTP status or network error.
 Use an explicit `--state` for each remaining region when resuming.
 
 Publish only after visual and metadata review. Repeat `--state` for multiple
-approved files. The publisher checks the staged SHA-256 and updates the
-manifest, inventory and credits.
+approved files. The publisher checks the staged SHA-256, writes the versioned
+assets, updates the manifest, inventory and credits, and removes superseded
+files from the public tree.
 
 ```sh
 python3 -m scripts.regions.publish_review --review-dir "$review_dir" --state mp
 python3 -m unittest scripts.regions.test_regions
 ```
+
+To replace a drawing, put the reviewed SVG at `web/public/regions/art/mp.svg`
+and run `python3 -m scripts.regions.publish_review` without photo approvals.
+The publisher turns the draft into the versioned public file.
 
 ## Remove a photograph
 
@@ -87,9 +94,15 @@ def table_text(value: str) -> str:
     return value.replace("|", "&#124;").replace("[", "&#91;").replace("]", "&#93;")
 
 
+def asset_path(kind: str, state: str, sha256: str) -> str:
+    extension = "svg" if kind == "art" else "jpg"
+    return f"regions/{kind}/{state}-{sha256[:10]}.{extension}"
+
+
 def asset_metadata(candidate: dict, data: bytes, state: str) -> dict:
     entry = dict(candidate["entry"])
-    if candidate["sha256"] != hashlib.sha256(data).hexdigest() or candidate["bytes"] != len(data):
+    sha256 = hashlib.sha256(data).hexdigest()
+    if candidate["sha256"] != sha256 or candidate["bytes"] != len(data):
         raise ValueError(f"{state}: staged JPEG differs from its review record")
     format_name, width, height = image_size(data)
     if (
@@ -106,6 +119,7 @@ def asset_metadata(candidate: dict, data: bytes, state: str) -> dict:
     attribution = candidate["metadata"]["Attribution"]
     if attribution and attribution != entry["credit"]:
         entry["attribution"] = attribution
+    entry["photo"] = asset_path("photo", state, sha256)
     return entry
 
 
@@ -117,7 +131,7 @@ def inventory(manifest: dict, review: dict) -> str:
     scenes = subjects()
     output = [CREDITS_HEADER]
     for state, entry in manifest.items():
-        svg = (PUBLIC / "art" / f"{state}.svg").read_bytes()
+        svg = (PUBLIC / "art" / Path(entry["art"]).name).read_bytes()
         art_size = f"{len(svg):,} / {len(gzip.compress(svg, compresslevel=6, mtime=0)):,}"
         parts = [names[state], scenes[state][0], art_size]
         if "photo" in entry:
@@ -149,33 +163,48 @@ def publish(review_dir: Path | None, approvals: list[str], removals: list[str]) 
     for state in removals:
         approved.pop(state, None)
 
+    manifest_path = PUBLIC / "manifest.json"
+    previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+    assets: dict[Path, bytes] = {}
+    superseded: set[Path] = set()
     manifest = {}
+    art_dir = PUBLIC / "art"
     photo_dir = PUBLIC / "photo"
     for state in sorted(state_ids()):
-        if not (PUBLIC / "art" / f"{state}.svg").is_file():
-            raise ValueError(f"{state}: missing illustration")
-        entry = {"art": f"regions/art/{state}.svg"}
+        prior = previous.get(state, {})
+        draft = art_dir / f"{state}.svg"
+        previous_art = art_dir / Path(prior.get("art", draft.name)).name
+        previous_photo = photo_dir / Path(prior.get("photo", f"{state}.jpg")).name
+        superseded.update((draft, previous_art, previous_photo))
+        svg = (draft if draft.is_file() else previous_art).read_bytes()
+        art = asset_path("art", state, hashlib.sha256(svg).hexdigest())
+        assets[art_dir / Path(art).name] = svg
+        entry = {"art": art}
         if state in approved:
-            photo = replacements[state] if state in replacements else (photo_dir / f"{state}.jpg").read_bytes()
+            photo = replacements[state] if state in replacements else previous_photo.read_bytes()
             entry.update(asset_metadata(approved[state]["candidate"], photo, state))
+            assets[photo_dir / Path(entry["photo"]).name] = photo
         manifest[state] = entry
 
-    total_bytes = (
-        len(canonical_json(manifest).encode("utf-8"))
-        + sum(path.stat().st_size for path in (PUBLIC / "art").glob("*.svg"))
-        + sum(record["candidate"]["bytes"] for record in approved.values())
-    )
+    total_bytes = len(canonical_json(manifest).encode("utf-8")) + sum(map(len, assets.values()))
     if total_bytes > SITE_LIMIT:
         raise ValueError("Regional assets exceed their aggregate byte limit")
-    credits = inventory(manifest, approved)
+
+    pending = {}
+    for path, data in assets.items():
+        if not path.exists():
+            pending[path] = data
+        elif path.read_bytes() != data:
+            raise ValueError(f"{path.name}: versioned filename already has different bytes")
     photo_dir.mkdir(exist_ok=True)
-    for state, data in replacements.items():
-        atomic_write(photo_dir / f"{state}.jpg", data)
-    write_json(PUBLIC / "manifest.json", manifest)
-    for state in removals:
-        (photo_dir / f"{state}.jpg").unlink(missing_ok=True)
+    for path, data in pending.items():
+        atomic_write(path, data)
+    credits = inventory(manifest, approved)
+    write_json(manifest_path, manifest)
     write_json(REVIEW, approved)
     atomic_write(CREDITS, credits.encode("utf-8"))
+    for path in superseded - assets.keys():
+        path.unlink(missing_ok=True)
 
 
 def main() -> None:

@@ -33,12 +33,18 @@ it('opens regional art after paint and requests welcome photography only at the 
   }))
   vi.stubGlobal('matchMedia', matchMedia)
   const manifest = readFileSync(new FileURL('../../public/regions/manifest.json', import.meta.url), 'utf8')
+  const entries = JSON.parse(manifest)
   const fetchManifest = vi.fn(async (url: string) => {
     expect(url).toBe(import.meta.env.BASE_URL + 'regions/manifest.json')
     return new Response(manifest)
   })
   vi.stubGlobal('fetch', fetchManifest)
   const host = document.createElement('div')
+  const sheet = document.createElement('style')
+  sheet.textContent = readFileSync(new FileURL('./Welcome.css', import.meta.url), 'utf8')
+    + readFileSync(new FileURL('../vivid.css', import.meta.url), 'utf8')
+  document.head.append(sheet)
+  document.body.append(host)
   const root = createRoot(host)
   try {
     await act(async () => root.render(<Welcome language="hi" stateId="mp" now={Date.now()}
@@ -61,17 +67,32 @@ it('opens regional art after paint and requests welcome photography only at the 
     })
     expect(fetchManifest).toHaveBeenCalledOnce()
     const photo = host.querySelector<HTMLImageElement>('.regional-photo img')!
-    expect(photo.getAttribute('src')).toBe(import.meta.env.BASE_URL + 'regions/photo/mp.jpg')
+    expect(photo.getAttribute('src')).toBe(import.meta.env.BASE_URL + entries.mp.photo)
     expect(photo.width).toBe(1280)
     expect(photo.height).toBe(857)
     expect(photo.getAttribute('loading')).toBe('lazy')
     expect(photo.getAttribute('decoding')).toBe('async')
+    expect(host.querySelector('.regional-photo figcaption')).toBeNull()
+    await act(async () => photo.dispatchEvent(new Event('load')))
     const caption = host.querySelector('.regional-photo figcaption')!
+    const frame = photo.parentElement!
+    expect(getComputedStyle(frame).overflow).toBe('hidden')
+    expect(getComputedStyle(photo).objectFit).toBe('cover')
+    expect(frame.nextElementSibling).toBe(caption)
+    for (let ancestor = frame.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      expect(getComputedStyle(ancestor).overflow).not.toMatch(/hidden|clip/)
+    }
     expect(caption.textContent).toContain('फ़ोटो: Bernard Gagnon · CC BY-SA 3.0 · आकार बदला गया')
     expect(caption.querySelectorAll('a')[0]?.href).toContain('commons.wikimedia.org/wiki/File:')
     expect(caption.querySelectorAll('a')[1]?.href).toBe('https://creativecommons.org/licenses/by-sa/3.0/')
+    for (const link of caption.querySelectorAll('a')) {
+      expect(link.tabIndex).toBe(0)
+      link.focus()
+      expect(document.activeElement).toBe(link)
+    }
     await act(async () => photo.dispatchEvent(new Event('error')))
-    expect(host.querySelector('.welcome-scene img')?.getAttribute('src')).toBe(import.meta.env.BASE_URL + 'regions/art/mp.svg')
+    expect(host.querySelector('.regional-photo')).toBeNull()
+    expect(host.querySelector('.welcome-scene img')?.getAttribute('src')).toBe(import.meta.env.BASE_URL + entries.mp.art)
 
     await act(async () => root.render(<AfterPaint className="regional-slot"><RegionArt stateId="ka" language="en" /></AfterPaint>))
     const slot = host.querySelector('.regional-slot')!
@@ -84,7 +105,7 @@ it('opens regional art after paint and requests welcome photography only at the 
     act(() => frames.shift()!(4))
     await act(async () => vi.runOnlyPendingTimers())
     const line = host.querySelector('.regional-slot img')!
-    expect(line.getAttribute('src')).toBe(import.meta.env.BASE_URL + 'regions/art/ka.svg')
+    expect(line.getAttribute('src')).toBe(import.meta.env.BASE_URL + entries.ka.art)
     expect(line.getAttribute('alt')).toBe('')
     expect(line.getAttribute('aria-hidden')).toBe('true')
     expect(line.getAttribute('data-loaded')).toBe('false')
@@ -104,5 +125,7 @@ it('opens regional art after paint and requests welcome photography only at the 
     expect(credits.querySelector('img')).toBeNull()
   } finally {
     await act(async () => root.unmount())
+    sheet.remove()
+    host.remove()
   }
 })

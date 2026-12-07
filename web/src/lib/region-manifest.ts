@@ -38,18 +38,24 @@ function https(value: unknown): value is string {
   } catch { return false }
 }
 
+function assetPath(value: unknown, prefix: string, extension: string): value is string {
+  return typeof value === 'string' && value.length === prefix.length + 10 + extension.length
+    && value.startsWith(prefix) && value.endsWith(extension)
+    && /^[a-f0-9]{10}$/.test(value.slice(prefix.length, -extension.length))
+}
+
 export function validateRegionManifest(value: unknown): RegionManifest | null {
   if (!record(value)) return null
   const result: Record<string, RegionAsset> = Object.create(null)
   for (const [id, entry] of Object.entries(value)) {
     if (!stateKey.test(id) || !record(entry)) return null
     const { art, photo, width, height, title, credit, attribution, licence, source } = entry
-    if (typeof art !== 'string' || art !== `regions/art/${id}.svg`) return null
+    if (!assetPath(art, `regions/art/${id}-`, '.svg')) return null
     if (photo === undefined && Object.keys(entry).length === 1) {
       result[id] = { art }
       continue
     }
-    if (typeof photo !== 'string' || photo !== `regions/photo/${id}.jpg` || !dimension(width) || !dimension(height)
+    if (!assetPath(photo, `regions/photo/${id}-`, '.jpg') || !dimension(width) || !dimension(height)
       || !label(title) || !label(credit) || (attribution !== undefined && !label(attribution)) || !https(source)
       || !record(licence) || !label(licence.name) || !licenceName.test(licence.name) || !https(licence.url)) return null
     result[id] = { art, photo, width, height, title, credit, attribution, licence: { name: licence.name, url: licence.url }, source }

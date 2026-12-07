@@ -6,14 +6,19 @@
 .welcome-scene { display: none; }
 .welcome-data { justify-self: start; }
 .regional-photo { margin-block-start: 8px; }
-.regional-photo img { width: 100%; height: auto; border-radius: 16px; }
-.photo-title { display: block; overflow-wrap: anywhere; }
+.regional-photo-frame { aspect-ratio: 17 / 9; overflow: hidden; border-radius: var(--radius-panel); background: var(--sunk); }
+.regional-photo-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.regional-photo-frame img[data-loaded="false"] { visibility: hidden; }
+.welcome-scene > .regional-line[data-loaded="false"] { visibility: hidden; }
+.regional-photo figcaption { overflow-wrap: anywhere; }
+.photo-title { display: block; }
 .regional-photo a { display: inline-flex; align-items: center; min-height: 48px; text-decoration: underline; }
 @media (min-width: 1024px) {
   .welcome { grid-template-columns: minmax(0, 1fr) minmax(0, .94fr); gap: 20px 24px; }
   .welcome-intro { grid-column: 1; grid-row: 1; }
   .welcome-sample { grid-column: 1; grid-row: 2; }
-  .welcome-scene { display: block; aspect-ratio: 17 / 9; grid-column: 2; grid-row: 1 / 3; }
+  .welcome-scene { display: block; grid-column: 2; grid-row: 1 / 3; }
+  .welcome-scene:empty { aspect-ratio: 17 / 9; }
   .welcome-setup { grid-column: 1 / -1; }
   .welcome-setup .language-grid { max-width: 28rem; }
   .welcome-setup .button { width: fit-content; }

@@ -336,6 +336,28 @@ describe('review regressions', () => {
     expect(hero.textContent).not.toContain(en.aboveMinimum)
   })
 
+  it('lets the farmer recover a saved Grade A lot from the empty state when only Grade B reports', async () => {
+    const radish = release.quotes[0]!
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false,
+      release: { ...release, quotes: [{ ...radish, quotes: radish.quotes.map((quote) => ({ ...quote, grade: 'Grade B' })) }] },
+    })
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    expect(find('.today .state-panel h2').textContent).toBe(en.noQuotes)
+    const picker = find<HTMLSelectElement>('.today .state-panel .lot-picker select')
+    expect(picker.selectedOptions[0]?.textContent).toContain('Grade A')
+    expect(picker.selectedOptions[0]?.disabled).toBe(true)
+    expect(picker.options[1]?.textContent).toContain('Grade B')
+    expect(loadSettings().lot).toEqual(freshLot)
+
+    act(() => {
+      picker.selectedIndex = 1
+      picker.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(loadSettings().lot).toEqual({ ...freshLot, grade: 'Grade B', confirmed: false })
+    expect(find('.hero-lot b').textContent).toContain('Grade B')
+  })
+
   it('preserves the saved Hoshiarpur comparison when an offline Gurdaspur switch fails', async () => {
     await openApp({ ...hoshiarpur, lot: freshLot })
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
@@ -892,6 +914,34 @@ describe('dated quote comparisons', () => {
 
   beforeEach(() => vi.setSystemTime(new Date('2026-12-02T04:00:00Z')))
 
+  it.each([['en', en], ['hi', hi]] as const)('keeps the exact lot, load and stale quote dates on All mandis (%s)', async (language, t) => {
+    const priorDay = '2026-11-28'
+    const releaseDay = release.manifest.arrivalDate
+    const original = release.quotes[0]!
+    vi.setSystemTime(new Date('2026-11-30T01:00:00+05:30'))
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: { ...release, quotes: [{
+      ...original,
+      quotes: original.quotes.map((quote) => quote.marketId === 'pb-tanda-urmur' ? { ...quote, arrivalDate: priorDay } : quote),
+    }] } })
+    await openApp({ ...hoshiarpur, language, lot: freshLot, trip: { ...loadSettings().trip, loadQuintals: 12 } })
+    const all = find<HTMLAnchorElement>('a[href="#/ranked"]')
+    await act(async () => {
+      history.replaceState(null, '', all.hash)
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    expect(find('.context-chips').textContent).toContain(language === 'en' ? 'Radish' : 'मूली')
+    expect(find('.context-chips').textContent).toContain(t.gradeA)
+    expect(find('.context-chips').textContent).toContain(`12 ${t.quintals}`)
+    const freshness = find('.context-chips a[href="#/health"]')
+    expect(freshness.textContent).toContain(t.stale)
+    expect(freshness.querySelector('time')?.dateTime).toBe(releaseDay)
+    for (const [market, date] of [['pb-tanda-urmur', priorDay], ['pb-kalanaur', releaseDay]]) {
+      const row = find(`.rank-list a[href="#/mandi/${market}?from=ranked"]`)
+      expect(row.textContent).toContain(t.stale)
+      expect(row.querySelector('time')?.dateTime).toBe(date)
+    }
+  })
+
   it.each([['en', en], ['hi', hi]] as const)('uses the actual date in the %s hero, ranking, and detail', async (language, t) => {
     await import('./components/MandiDetail')
     vi.mocked(loadBundle).mockResolvedValue({
@@ -1111,6 +1161,25 @@ describe('review fix pass', () => {
     expect(find('.map-screen .notice').textContent).toBe(en.mapNoAnchor)
     expect(host.querySelector('.schematic-map')).toBeNull()
     expect(find('.rank-list a').getAttribute('href')).toMatch(/\?from=map$/)
+  })
+
+  it('links the published OpenStreetMap credit next to the desktop compact map', async () => {
+    const geographyAttribution = { text: '© OpenStreetMap contributors', licence: 'ODbL 1.0', url: 'https://www.openstreetmap.org/copyright' }
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(min-width: 880px)', addEventListener() {}, removeEventListener() {},
+    }))
+    vi.stubGlobal('IntersectionObserver', undefined)
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })))
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{ width: 500, height: 320 }] as unknown as DOMRectList)
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: {
+      ...release, catalogue: { ...release.catalogue, geographyAttribution },
+    } })
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    await vi.waitFor(() => expect(host.querySelector('.compact-map-link')).toBeTruthy())
+    const credit = find<HTMLAnchorElement>('.compact-map-link + a.map-attribution')
+    expect(credit.href).toBe(geographyAttribution.url)
+    expect(credit.textContent).toContain(geographyAttribution.text)
+    expect(credit.textContent).toContain(geographyAttribution.licence)
   })
 
   it.each([['en', en], ['hi', hi]] as const)('explains the alert gate and leads to lot confirmation (%s)', async (language, t) => {

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -62,8 +63,8 @@ class PublishedImageryTests(unittest.TestCase):
         sizes = set()
         for state, entry in self.manifest.items():
             with self.subTest(state=state):
-                self.assertEqual(entry["art"], f"regions/art/{state}.svg")
                 raw = (PUBLIC.parent / entry["art"]).read_bytes()
+                self.assertEqual(entry["art"], f"regions/art/{state}-{hashlib.sha256(raw).hexdigest()[:10]}.svg")
                 self.assertNotIn(raw, sizes)
                 sizes.add(raw)
                 self.assertLessEqual(len(gzip.compress(raw, compresslevel=6, mtime=0)), SVG_LIMIT)
@@ -88,9 +89,9 @@ class PublishedImageryTests(unittest.TestCase):
                     continue
                 self.assertTrue(PHOTO_KEYS <= set(entry))
                 self.assertTrue(set(entry) <= PHOTO_KEYS | {"art", "attribution"})
-                self.assertEqual(entry["photo"], f"regions/photo/{state}.jpg")
                 candidate = self.review[state]["candidate"]
                 raw = (PUBLIC.parent / entry["photo"]).read_bytes()
+                self.assertEqual(entry["photo"], f"regions/photo/{state}-{hashlib.sha256(raw).hexdigest()[:10]}.jpg")
                 self.assertLessEqual(len(raw), PHOTO_LIMIT)
                 self.assertEqual(asset_metadata(candidate, raw, state), {
                     key: value for key, value in entry.items() if key != "art"
@@ -116,16 +117,48 @@ class PublishedImageryTests(unittest.TestCase):
             review = root / "commons-review.json"
             shutil.copyfile(REVIEW, review)
             shutil.copyfile(REVIEW, staged / "review.json")
-            shutil.copyfile(public / "photo" / f"{state}.jpg", staged / f"{state}.jpg")
+            photo = public.parent / self.manifest[state]["photo"]
+            art = self.manifest[state]["art"]
+            shutil.copyfile(photo, staged / f"{state}.jpg")
             with patch.multiple(publish_review, PUBLIC=public, REVIEW=review, CREDITS=root / "credits.md"):
                 publish_review.publish(None, [], [state])
                 edited = json.loads((public / "manifest.json").read_bytes())
-                self.assertEqual(edited[state], {"art": f"regions/art/{state}.svg"})
-                self.assertFalse((public / "photo" / f"{state}.jpg").exists())
-                self.assertTrue((public / "art" / f"{state}.svg").exists())
+                self.assertEqual(edited[state], {"art": art})
+                self.assertFalse(photo.exists())
+                self.assertTrue((public.parent / art).exists())
                 publish_review.publish(staged, [state], [])
             self.assertEqual((public / "manifest.json").read_bytes(), manifest_bytes)
             self.assertEqual(review.read_bytes(), REVIEW.read_bytes())
+
+    def test_publisher_replaces_both_urls_when_the_bytes_change(self):
+        if len(self.review) < 2:
+            self.skipTest("Two reviewed photos are needed for the offline replacement")
+        state, replacement = list(self.review)[:2]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            public = root / "regions"
+            staged = root / "staged"
+            staged.mkdir()
+            shutil.copytree(PUBLIC, public)
+            review = root / "commons-review.json"
+            shutil.copyfile(REVIEW, review)
+            record = self.review[replacement]
+            record["candidate"]["entry"]["photo"] = f"regions/photo/{state}.jpg"
+            (staged / "review.json").write_text(canonical_json({state: record}))
+            photo = (PUBLIC.parent / self.manifest[replacement]["photo"]).read_bytes()
+            (staged / f"{state}.jpg").write_bytes(photo)
+            old = self.manifest[state]
+            art = (root / old["art"]).read_bytes() + b"\n"
+            draft = public / "art" / f"{state}.svg"
+            draft.write_bytes(art)
+            with patch.multiple(publish_review, PUBLIC=public, REVIEW=review, CREDITS=root / "credits.md"):
+                publish_review.publish(staged, [state], [])
+            updated = json.loads((public / "manifest.json").read_bytes())[state]
+            self.assertFalse(draft.exists())
+            for kind, extension, data in (("art", "svg", art), ("photo", "jpg", photo)):
+                self.assertFalse((root / old[kind]).exists())
+                self.assertEqual(updated[kind], f"regions/{kind}/{state}-{hashlib.sha256(data).hexdigest()[:10]}.{extension}")
+                self.assertEqual((root / updated[kind]).read_bytes(), data)
 
     def test_tree_contains_only_referenced_assets_and_fits_aggregate_budget(self):
         paths = [path for path in PUBLIC.rglob("*") if path.is_file()]

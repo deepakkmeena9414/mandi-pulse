@@ -12,6 +12,11 @@ import { bearingDistance, projectMarket, referenceRings } from '../lib/schematic
 
 export interface MapMarket { market: Market; price: number; winner: boolean; net: boolean; oneWayKm?: number; carryDate?: string }
 
+function MapCredit({ attribution }: { attribution: GeographyAttribution }) {
+  return <a className="map-attribution" href={attribution.url} target="_blank" rel="noreferrer" lang="en">
+    {attribution.text}<Sep />{attribution.licence}</a>
+}
+
 const width = 360
 const height = 450
 const centre = width / 2
@@ -130,8 +135,7 @@ export function MarketMap({ district, districts, markets, language, format, t, c
         </li>)}
       </ol>}
       <figcaption className="map-caption meta"><MapPin size={16} aria-hidden="true" />{district.names[language]}<Sep /><SeparatedText text={t.mapSchematic} />
-        {attribution && <a className="map-attribution" href={attribution.url} target="_blank" rel="noreferrer" lang="en">
-          {attribution.text}<Sep />{attribution.licence}</a>}
+        {attribution && <MapCredit attribution={attribution} />}
         <p>{t.mapDistanceNote}</p><p>{t.mapAnchorNote}</p>{pins.length < markets.length && <p>{t.mapMissingPins}</p>}
       </figcaption>
     </figure> : <p className="notice">{t.mapNoAnchor}</p>}
@@ -139,11 +143,12 @@ export function MarketMap({ district, districts, markets, language, format, t, c
 }
 
 /** The same geographic anchors as the full map, in a quiet desktop preview. */
-export function CompactMap({ district, districts, markets, t }: {
+export function CompactMap({ district, districts, markets, t, attribution }: {
   district: District; districts: readonly District[]; markets: MapMarket[]; t: Pick<Messages, 'mapTab'>
+  attribution?: GeographyAttribution | null
 }) {
   const { pins } = mapPins(markets, districts, district.anchor, false)
-  return pins.length ? <a className="compact-map-link" href="#/map">
+  return pins.length ? <><a className="compact-map-link" href="#/map">
     <svg viewBox="30 58 300 334" aria-hidden="true">
       <path className="map-river" d="M-10 198C70 158 140 284 232 224S362 178 372 188" />
       <g className="map-roads"><path d="M34 450L110 302 180 225 263 104 331 16M-10 260L180 225 370 270M110 302L320 360" /></g>
@@ -152,5 +157,5 @@ export function CompactMap({ district, districts, markets, t }: {
       {pins.map(({ market, x, y, winner }) => <circle key={market.id} className={winner ? 'map-origin' : 'pin-anchor'} cx={x} cy={y} r="7" />)}
     </svg>
     <span>{t.mapTab}</span>
-  </a> : null
+  </a>{attribution && <MapCredit attribution={attribution} />}</> : null
 }

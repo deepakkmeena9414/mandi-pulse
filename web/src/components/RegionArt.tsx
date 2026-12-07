@@ -12,6 +12,7 @@ export default function RegionArt({ stateId, language, kind = 'line' }: {
 }) {
   const data = useRegionManifest()
   const [failedPhoto, setFailedPhoto] = useState('')
+  const [loadedPhoto, setLoadedPhoto] = useState('')
   const [failedArt, setFailedArt] = useState('')
   const [loadedArt, setLoadedArt] = useState('')
   const asset = data?.[stateId]
@@ -20,16 +21,19 @@ export default function RegionArt({ stateId, language, kind = 'line' }: {
   if (kind === 'photo' && asset.photo && failedPhoto !== asset.photo) {
     const { photo, width, height, title, credit, attribution, licence, source } = asset
     const hi = language === 'hi'
+    const loaded = loadedPhoto === photo
     return <figure className="regional-photo">
-      <img src={base + photo} alt="" width={width} height={height} loading="lazy" decoding="async"
-        onError={() => setFailedPhoto(photo)} />
-      <figcaption className="meta">
+      <div className="regional-photo-frame">
+        <img key={photo} src={base + photo} alt="" width={width} height={height} loading="lazy" decoding="async"
+          data-loaded={loaded} onLoad={() => setLoadedPhoto(photo)} onError={() => setFailedPhoto(photo)} />
+      </div>
+      {loaded && <figcaption className="meta">
         <span className="photo-title">{title}</span>
         {hi ? 'फ़ोटो: ' : 'Photo: '}
         <a href={source} target="_blank" rel="noreferrer">{credit}{attribution && attribution !== credit ? ` (${attribution})` : ''}</a>
         {' · '}<a href={licence.url} target="_blank" rel="noreferrer">{licence.name}</a>
         {' · '}{hi ? 'आकार बदला गया' : 'resized'}
-      </figcaption>
+      </figcaption>}
     </figure>
   }
   return failedArt === asset.art ? null : <img className="regional-line" src={base + asset.art}

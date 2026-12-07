@@ -248,8 +248,8 @@ it('does not store an HTML response served at an optional scene URL', async () =
 
 it.each([
   ['regions/manifest.json', 'application/json'],
-  ['regions/art/mp.svg', 'image/svg+xml'],
-  ['regions/photo/mp.jpg', 'image/jpeg'],
+  ['regions/art/mp-0123456789.svg', 'image/svg+xml'],
+  ['regions/photo/mp-abcdef0123.jpg', 'image/jpeg'],
   ['assets/RegionArt-fixture.js', 'text/javascript'],
   ['assets/region-manifest-fixture.js', 'application/javascript'],
 ])('caches %s only when requested and serves it offline', async (path, type) => {

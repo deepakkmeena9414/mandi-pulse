@@ -5,7 +5,9 @@ The Commons photographs retain their listed licence. Mandi Pulse resized each
 photograph to 1,280 px wide, recompressed it as JPEG and removed embedded
 metadata.
 
-The manifest uses paths relative to the app base. Every entry has an `art` path.
+The manifest uses paths relative to the app base. Each published `art` and
+`photo` filename includes the first 10 hexadecimal digits of its SHA-256,
+so a change to the bytes gives the asset a new URL. Every entry has an `art` path.
 Entries with photography also supply `photo`, `width` and `height` in pixels,
 `title`, `credit`, `licence` (an object with `name` and `url`) and `source` (the
 Commons file page). If `attribution` is present, display it alongside the
@@ -36,13 +38,18 @@ Collection stops on the first unsuccessful HTTP status or network error.
 Use an explicit `--state` for each remaining region when resuming.
 
 Publish only after visual and metadata review. Repeat `--state` for multiple
-approved files. The publisher checks the staged SHA-256 and updates the
-manifest, inventory and credits.
+approved files. The publisher checks the staged SHA-256, writes the versioned
+assets, updates the manifest, inventory and credits, and removes superseded
+files from the public tree.
 
 ```sh
 python3 -m scripts.regions.publish_review --review-dir "$review_dir" --state mp
 python3 -m unittest scripts.regions.test_regions
 ```
+
+To replace a drawing, put the reviewed SVG at `web/public/regions/art/mp.svg`
+and run `python3 -m scripts.regions.publish_review` without photo approvals.
+The publisher turns the draft into the versioned public file.
 
 ## Remove a photograph
 

@@ -304,6 +304,17 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     return <>{nationalBuild ? <time dateTime={quote.arrivalDate}>{fill(t.lastQuoteOn, { date: format.shortDate(quote.arrivalDate) })}</time> : <>{t.stale}<Separator /><time dateTime={quote.arrivalDate}>{format.shortDate(quote.arrivalDate)}</time></>}</>
   }
 
+  function rowQuoteDate(quote: Quote) {
+    const date = dateOf(quote)
+    const stale = quote.carriedForward || date < currentDate
+    if (nationalBuild) return <>{view === 'ranked' && stale && <p className="meta">{t.stale}</p>}{rowProvenance(quote)}</>
+    if (quote.carriedForward) return <p className="meta row-quote-date">{carriedLabel(quote)}</p>
+    if (view === 'ranked' && (stale || date !== arrivalDate)) return <p className="meta row-quote-date">
+      {stale && <>{t.stale}<Separator /></>}<time dateTime={date}>{format.shortDate(date)}</time>
+    </p>
+    return null
+  }
+
   function row(market: Market, quote: Quote, estimate: TripEstimate, rank?: number) {
     const route = routes.find(({ marketId }) => marketId === market.id)
     const manual = overrides[market.id]?.oneWayKm
@@ -318,7 +329,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           <div className="market-name">
             <h3>{name}</h3>
             <p className="meta">{distance == null ? method : <>{format.number(distance)} {t.km}<Separator /><SeparatedText text={method} /></>}</p>
-            {nationalBuild ? rowProvenance(quote) : quote.carriedForward && <p className="meta row-quote-date">{carriedLabel(quote)}</p>}
+            {rowQuoteDate(quote)}
           </div>
           {!nationalBuild && view !== 'today' && sparksNear && <PanelBoundary fallback={null}><Suspense fallback={null}><Sparkline
             key={`${release.manifest.releaseId}/${market.id}/${selectedKey}`} manifest={release.manifest}
@@ -351,10 +362,11 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     setChangingLot(false)
   }
 
-  const lotEditor = lot && changingLot && (
+  const canRecoverLot = options.length > 0 && !matching.length
+  const lotEditor = lot && (changingLot || canRecoverLot) && (
       <div id={lotOptionsId} className="lot-edit stack compact">
         <p className="meta">{t.lotNote}</p>
-        {(options.length > 1 || (options.length > 0 && !matching.length)) && <label className="lot-picker">
+        {(options.length > 1 || canRecoverLot) && <label className="lot-picker">
           <span className="meta">{t.lotVariety} / {t.lotGrade}</span>
           <select value={selectedKey} onChange={({ target }) => {
             const selection = options.find((option) => lotKey(option) === target.value)
@@ -422,7 +434,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
                 : nationalBuild && candidateById.get(market.id)?.feePct === null ? t.nationalFeeUnknown : t.unrankedCosts
             const content = <>
               <div className="market-name"><strong>{market.names[language]}</strong><p className="meta"><SeparatedText text={note} /></p>
-                {nationalBuild ? rowProvenance(quote) : quote.carriedForward && <p className="meta row-quote-date">{carriedLabel(quote)}</p>}</div>
+                {rowQuoteDate(quote)}</div>
               <div className="market-amount">
                 <strong className="amount">{format.rupees(quote.modal)}<small className="row-unit">{t.unitQ}</small></strong>
                 <span className="meta">{t.modal}</span>
@@ -517,6 +529,12 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   if (view === 'ranked') return <article className="stack">
     <a className="button back-link" href="#/">{hi ? 'तुलना पर लौटें' : 'Back to comparison'}</a>
     <h1 ref={title} tabIndex={-1}>{rankedTitle}</h1>
+    <div className="context-chips">
+      <span className="chip">{lotLabel()}</span>
+      <span className="chip">{load}</span>
+      <a className="chip" href="#/health">{freshness}{latestQuoteDate && <><Separator />
+        <time dateTime={latestQuoteDate}>{format.shortDate(latestQuoteDate)}</time></>}</a>
+    </div>
     {ranking || <p className="state-panel">{t.noQuotes}</p>}
     {detailSheet()}
   </article>
@@ -546,6 +564,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       {matching.length === 0 ? <>
         <section className="state-panel" ref={setComparisonCard}>
           <Store size={28} aria-hidden="true" /><h2>{t.noQuotes}</h2>
+          {canRecoverLot && lotEditor}
           {nationalBuild && !shard?.lastQuoteDate && <p>{t.lastQuoteUnknown}</p>}
           {shard?.lastQuoteDate && <p>{fill(t.lastCropQuote, { crop: cropName })}<Separator />
             <time dateTime={shard.lastQuoteDate}>{format.shortDate(shard.lastQuoteDate)}</time></p>}
@@ -681,7 +700,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
         </div>}
         {district.anchor && hasRanks && <AfterPaint enabled={comparisonPainted} idle minWidth={880} className="compact-map">
           <PanelBoundary fallback={null}><Suspense fallback={null}>
-            <CompactMap district={district} districts={release.catalogue.districts}
+            <CompactMap district={district} districts={release.catalogue.districts} attribution={release.catalogue.geographyAttribution}
               markets={result.ranked.slice(0, 5).flatMap((estimate) => {
                 const market = localMarketById.get(estimate.mandiId)
                 return market ? [{ market, price: estimate.netPerTrip, winner: signature && market.id === leading?.mandiId,
