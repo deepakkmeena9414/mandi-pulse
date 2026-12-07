@@ -110,12 +110,18 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Build the pilot shell
+      - name: Build the selected Pages shell
         if: steps.control.outputs.pin == ''
         working-directory: web
+        env:
+          PROMOTE: ${{ vars.PAGES_PROMOTE_V2 }}
         run: |
           npm ci
-          npm run build
+          if [[ "$PROMOTE" == true ]]; then
+            npm run build -- --mode national
+          else
+            npm run build
+          fi
           test ! -e dist/data
       - name: Assemble and gate the complete Pages site
         id: prepare

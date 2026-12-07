@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from hashlib import sha256
-from io import SEEK_CUR, SEEK_END, SEEK_SET
+from io import BytesIO, SEEK_CUR, SEEK_END, SEEK_SET
 from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -58,6 +58,8 @@ DATA_FILES = {
 SHELL_FILE = re.compile(r"(?:index\.html|sw\.js|manifest\.webmanifest|favicon\.svg|icon-(?:192|512|maskable-512)\.png|"
                        r"font-licenses/(?:anek|noto-sans)-devanagari\.txt|assets/[a-zA-Z0-9_-]+\.(?:js|css|woff2|svg|png))")
 PAIR_ASSET = re.compile(rf"pages-(\d{{4}}-\d{{2}})-({HASH})\.zip")
+# Read the earlier attempt-suffixed names as decisions of the original run.
+PROMOTION_EVENT = re.compile(r"promotion-(\d+)(?:-\d+)?\.json")
 INVENTORY = "bundle-inventory.json"
 DEPLOYMENT_FILES = VERSION / "deployment-files.json"
 RETENTION = VERSION / "retention.json"
@@ -193,6 +195,14 @@ class Releases:
         if (len(content) != asset["size"] or
                 asset.get("digest") not in (None, "sha256:" + sha256(content).hexdigest())):
             raise ValueError(f"Release asset failed verification: {asset['name']}")
+        if asset.get("digest") is None and BUNDLE_ASSET.fullmatch(asset["name"]):
+            # A pre-carry capture has neither a content-addressed ZIP name nor the
+            # receipts needed to verify its historical revision ID from public files.
+            with ZipFile(BytesIO(content)) as archive:
+                names = archive.NameToInfo
+                if any(name.removesuffix("manifest.json") + "quote-observations.json" not in names
+                       for name in names if name.startswith("data/v1/r/") and name.endswith("/manifest.json")):
+                    raise ValueError("Missing Release checksum for pre-carry pilot archive")
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(content)
 
@@ -222,34 +232,36 @@ class Releases:
 
     def promotion_pin(self, requested="", clear=False):
         """Serialized workflow commands append durable operator decisions before building."""
+        if requested and (clear or not PAIR_ASSET.fullmatch(requested)):
+            raise ValueError("Choose one known-good Pages pair or clear the rollback pin")
+        events = [(int(match[1]), asset["id"], asset) for tag in self.releases
+                  for name, asset in self.assets(tag).items()
+                  if (match := PROMOTION_EVENT.fullmatch(name)) and asset["state"] == "uploaded"]
+        latest = max(events, key=lambda event: event[:2], default=None)
         if requested or clear:
-            if requested and (clear or not PAIR_ASSET.fullmatch(requested)):
-                raise ValueError("Choose one known-good Pages pair or clear the rollback pin")
-            month = utc_now().astimezone(IST).strftime("%Y-%m")
-            if requested:
-                tag = f"data-archive-{PAIR_ASSET.fullmatch(requested)[1]}"
-                if self.assets(tag).get(requested, {}).get("state") != "uploaded":
-                    raise ValueError("Requested Pages pair is unavailable")
             run = os.environ["GITHUB_RUN_ID"]
-            attempt = os.environ["GITHUB_RUN_ATTEMPT"]
-            if not run.isdigit() or not attempt.isdigit():
+            if not run.isdigit():
                 raise ValueError("Invalid deployment run identifier")
-            with TemporaryDirectory() as directory:
-                event = Path(directory) / f"promotion-{run}-{attempt}.json"
-                write_json(event, {"pin": requested})
-                self.upload(f"data-archive-{month}", [event])
-        for tag in sorted(self.releases, reverse=True):
-            events = [asset for name, asset in self.assets(tag).items()
-                      if re.fullmatch(r"promotion-\d+-\d+\.json", name) and asset["state"] == "uploaded"]
-            if events:
+            if latest is None or int(run) > latest[0]:
+                if requested:
+                    tag = f"data-archive-{PAIR_ASSET.fullmatch(requested)[1]}"
+                    if self.assets(tag).get(requested, {}).get("state") != "uploaded":
+                        raise ValueError("Requested Pages pair is unavailable")
+                month = utc_now().astimezone(IST).strftime("%Y-%m")
                 with TemporaryDirectory() as directory:
-                    event = Path(directory) / "promotion.json"
-                    self.download(max(events, key=lambda a: (a["created_at"], a["id"])), event)
-                    pin = read_json(event)["pin"]
-                    if pin != "" and not PAIR_ASSET.fullmatch(pin):
-                        raise ValueError("Invalid persisted promotion decision")
-                    return pin
-        return ""
+                    event = Path(directory) / f"promotion-{run}.json"
+                    write_json(event, {"pin": requested})
+                    self.upload(f"data-archive-{month}", [event])
+                return requested
+        if latest is None:
+            return ""
+        with TemporaryDirectory() as directory:
+            event = Path(directory) / "promotion.json"
+            self.download(latest[2], event)
+            pin = read_json(event)["pin"]
+            if pin != "" and not PAIR_ASSET.fullmatch(pin):
+                raise ValueError("Invalid persisted promotion decision")
+            return pin
 
     def get_bundle(self, site: Path, name: str) -> None:
         selected = next(self.bundles(name), None)
@@ -307,7 +319,8 @@ class Releases:
                               headers={"Cache-Control": "no-cache"})
             try:
                 with urlopen(request, timeout=20) as response:
-                    return decode(response.read())
+                    raw = response.read()
+                    return decode(raw) if path.parts[0] == "data" else raw
             except HTTPError as error:
                 error.close()
                 if error.code != 404:
@@ -395,6 +408,12 @@ def release_ids(site: Path) -> dict[str, str]:
             entries.update((DEPLOYMENT_FILES.name, RETENTION.name))
         if base.is_symlink() or any(p.name not in entries or p.is_symlink() for p in base.iterdir()):
             raise ValueError("Unexpected file in public bundle")
+        if schema == "v2" and not (base / "latest.json").exists() and (site / RETENTION).is_file():
+            record = read_json(site / RETENTION)
+            withdrawn = {ref["id"] for ref in record.get("withdrawnV2", [])}
+            if (withdrawn and schema not in record["chains"] and not (base / "health.json").exists()
+                    and {p.name for p in (base / "r").iterdir()} == withdrawn):
+                continue
         result[schema] = read_json(base / "latest.json")["releaseId"]
     return result
 
@@ -447,6 +466,18 @@ def check_pilot(site: Path, root: Path, release: str) -> None:
         required.discard(relative)
     if required:
         raise ValueError(f"Missing pilot object {min(required)}")
+    # Pre-carry IDs also hashed receipt metadata stored outside the public ZIP.
+    # That format relies on archive integrity, shard scopes and immutable provenance
+    # links. A carry-forward health or shard field requires the modern content hash.
+    if ("quote-observations.json" not in shards and "carriedForwardQuotes" not in health
+            and "rankableMandis" not in catalogue.get("defaults", {})
+            and not any("availableCropIds" in body or "carriedQuotes" in body for body in shards.values())
+            and health.get("qualityReleaseId") == health.get("coverageReleaseId") == release
+            and re.fullmatch(HASH, pointer.get("captureSha256", ""))
+            and catalogue.get("configRevision") == pointer["configRevision"]
+            and all(health["lastComplete"].get(k) == pointer.get(k)
+                    for k in ("arrivalDate", "fetchedAt", "captureKind"))):
+        return
     # Rebuild the pilot writer's content identity. This also detects omitted sparse histories
     # and recovery objects before a new inventory could bless a partial tree.
     provenance = {k: v for k, v in pointer.items() if k not in ("schemaVersion", "releaseId", "basePath", "cataloguePath")}
@@ -677,21 +708,23 @@ def deployment_base(served):
 
 def check_served_pointers(served, origin):
     path, record = origin
-    if path != RETENTION and served(V2 / "latest.json") is not None:
-        raise ValueError("Missing deployment inventory for served v2 pointer")
-    if record is None or path == VERSION / "latest.json":
-        return
-    if path == RETENTION:
+    heads = {}
+    if record is not None and path == RETENTION:
         chains = record["chains"]
         if ("v1" not in chains or chains.keys() - DATA_FILES.keys() or
                 any(not 1 <= len(chain) <= 2 or len({ref["id"] for ref in chain}) != len(chain)
                     for chain in chains.values())):
             raise ValueError("Invalid per-schema deployment inventory")
         heads = {schema: chain[0]["id"] for schema, chain in chains.items()}
-    else:
+    elif record is not None:
         heads = {"v1": record["releaseId"]}
-    for schema, head in heads.items():
+    for schema in DATA_FILES:
         pointer = served(Path("data") / schema / "latest.json")
+        if schema not in heads:
+            if pointer is not None:
+                raise ValueError("Unexpected served pointer outside deployment inventory")
+            continue
+        head = heads[schema]
         if (not pointer or pointer["releaseId"] != head or pointer["schemaVersion"] != int(schema[1])
                 or pointer["basePath"] != f"data/{schema}/r/{head}/"):
             raise ValueError("Served pointer and deployment inventory disagree")
@@ -744,10 +777,11 @@ def retention_plan(old, chains, pair, ids, pilot_key, now, pin, retire, freeze):
     if pilot != old_pilot:
         history = [old_pilot, *old.get("chains", {}).get("v1", [])[1:]]
         recent.extend({**ref, "until": timestamp(rollout_by)} for ref in history)
-    chains = {schema: next_chain(chains.get(schema, []), {"id": rid, "asset": pair})
+    previous = {"v2": old.get("withdrawnV2", []), **chains}
+    chains = {schema: next_chain(previous.get(schema, []), {"id": rid, "asset": pair})
               for schema, rid in ids.items()}
     bridge = old.get("bridge")
-    if "v2" in ids:
+    if bridge or "v2" in ids:
         restart = pilot_changed or (pin and pin != old.get("pin")) or freeze != old.get("frozen", False)
         first = bridge is None or (bridge["retired"] and restart)
         if first or restart:
@@ -768,8 +802,22 @@ def retention_plan(old, chains, pair, ids, pilot_key, now, pin, retire, freeze):
             if retire and freeze and now.astimezone(IST).date() >= parse_iso_date(bridge["sunset"]):
                 bridge.update(retired=True, pins={})
     return {"format": 1, "pair": pair, "pin": pin, "chains": chains, "pilot": pilot,
+            **({"withdrawnV2": previous["v2"]} if previous["v2"] and "v2" not in ids else {}),
             "pilotKey": pilot_key, "recent": recent, "bridge": bridge, "frozen": freeze,
             "trackedSince": old.get("trackedSince", timestamp(now))}
+
+
+def precache_inventory(worker: bytes) -> dict[str, str]:
+    lists = re.findall(rb"^const (?:shell|digests) = (\[.*\])$", worker, re.M)
+    if len(lists) != 2:
+        raise ValueError("Missing shell inventory in service worker")
+    shell, digests = map(decode, lists)
+    if (len(shell) != len(digests) or "index.html" not in shell or "sw.js" in shell
+            or any(not isinstance(name, str) or not SHELL_FILE.fullmatch(name) for name in shell)
+            or len(set(shell)) != len(shell)
+            or any(not isinstance(checksum, str) or not re.fullmatch(HASH, checksum) for checksum in digests)):
+        raise ValueError("Invalid service worker shell inventory")
+    return dict(zip(shell, digests))
 
 
 def shell_inventory(site: Path, required: bool) -> dict[str, str]:
@@ -779,19 +827,46 @@ def shell_inventory(site: Path, required: bool) -> dict[str, str]:
         return hashes
     if any(not SHELL_FILE.fullmatch(key) for key in hashes):
         raise ValueError("Unexpected shell object")
-    worker = (site / "sw.js").read_text(encoding="utf-8")
-    lists = re.findall(r"^const (?:shell|digests) = (\[.*\])$", worker, re.M)
-    if len(lists) != 2:
-        raise ValueError("Missing shell inventory in service worker")
-    shell, digests = map(decode, lists)
-    advertised = dict(zip(shell, digests))
-    if (len(shell) != len(digests) or len(advertised) != len(shell) or "index.html" not in advertised
-            or any(hashes.get(name) != checksum for name, checksum in advertised.items())):
+    advertised = precache_inventory((site / "sw.js").read_bytes())
+    if any(hashes.get(name) != checksum for name, checksum in advertised.items()):
         raise ValueError("Missing or incorrect shell object")
     extra = hashes.keys() - advertised.keys() - {"sw.js"}
     if extra and (not (site / RETENTION).is_file() or any(not name.startswith("assets/") for name in extra)):
         raise ValueError("Unexpected object outside shell inventory")
     return {**advertised, "sw.js": hashes["sw.js"]}
+
+
+def recover_legacy_pair(cache, served, data_source, head, now):
+    """Pair the worker's verified shell with the pilot revision restored in bulk."""
+    site = cache.root / "legacy-site"
+    site.mkdir()
+    worker = served(Path("sw.js"))
+    if worker is None:
+        raise ValueError("Missing legacy shell service worker")
+    for name, checksum in precache_inventory(worker).items():
+        raw = served(Path(name))
+        if raw is None or sha256(raw).hexdigest() != checksum:
+            raise ValueError(f"Missing or incorrect legacy shell object: {name}")
+        path = site / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+    (site / "sw.js").write_bytes(worker)
+    source = cache.restore(head["asset"]) if head["asset"] else data_source
+    rid = head["id"]
+    shutil.copytree(revision_root(source, "v1", rid), revision_root(site, "v1", rid))
+    for name in ("latest.json", "health.json"):
+        path = VERSION / name
+        value = served(path)
+        if value is None:
+            raise ValueError(f"Missing served pilot {name}")
+        write_json(site / path, value)
+    if validate(site) != rid:
+        raise ValueError("Legacy pilot changed during shell recovery")
+    hashes = inventory(site, regular_files(site))
+    pair = f"pages-{now.astimezone(IST):%Y-%m}-{digest(hashes)}.zip"
+    cache.roots[pair] = site
+    cache.inventories[pair] = hashes
+    return pair
 
 
 def copy_object(src: Path, dest: Path) -> None:
@@ -938,18 +1013,26 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
             copy_object(candidate / name, output / name)
         ids = release_ids(data_source)
         chains = old.get("chains")
+        legacy_pair = None
         if chains is None:
             chains = initial_chains(cache, data_source, origin, ids["v1"])
+            if origin[1] is not None:
+                head = chains["v1"][0]
+                legacy_pair = recover_legacy_pair(cache, served, data_source, head, now)
+                head["asset"] = legacy_pair
         sources = {"v1": data_source}
-        if freeze and not pin:
-            if not old:
+        frozen_pair = None
+        if freeze:
+            frozen_pair = old.get("frozenPilotPair") or old.get("pin") or old.get("pair") or pin
+            if not frozen_pair:
                 raise ValueError("Cannot freeze an unrecorded pilot")
-            sources["v1"] = cache.restore(old["pair"])
+            if not pin:
+                sources["v1"] = cache.restore(frozen_pair)
         if (promote or pin) and "v2" in ids:
             sources["v2"] = data_source
         elif promote and not pin:
             raise ValueError("Missing staged v2 release")
-        elif chains.get("v2"):
+        elif not pin and chains.get("v2"):
             sources["v2"] = cache.restore(chains["v2"][0]["asset"])
         for schema, source in sources.items():
             prefix = Path("data") / schema
@@ -960,9 +1043,13 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
             if not root.is_dir():
                 raise ValueError(f"Missing retained release {rid}")
             shutil.copytree(root, revision_root(output, schema, rid))
+        health_path = output / VERSION / "health.json"
+        health = read_json(health_path)
         if pin:
-            health = output / VERSION / "health.json"
-            write_json(health, {**read_json(health), "deploymentNote": "operator_rollback"})
+            write_json(health_path, {**health, "deploymentNote": "operator_rollback"})
+        elif health.get("deploymentNote") == "operator_rollback":
+            del health["deploymentNote"]
+            write_json(health_path, health)
         ids = release_ids(output)
         validate(output)
         hashes = inventory(output, regular_files(output))
@@ -978,14 +1065,18 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
         expiry_due = (bridge and freeze and retire and not bridge["retired"]
                       and now.astimezone(IST).date() >= parse_iso_date(bridge["sunset"]))
         changed = (old.get("pair") != pair or pin != old.get("pin") or bool(expiry_due)
-                   or freeze != old.get("frozen", False))
+                   or freeze != old.get("frozen", False) or frozen_pair != old.get("frozenPilotPair"))
         record = retention_plan(old, chains, pair, ids, pilot_key, now, pin, retire, freeze) if changed else dict(old)
+        if freeze:
+            record["frozenPilotPair"] = frozen_pair
         record["shellDigest"] = digest(shell)
         if old and old.get("shellDigest") != record["shellDigest"]:
             # Data-only and repeated deployments cannot evict the previous distinct shell.
             record["previousShell"] = old["pair"]
         elif old.get("previousShell"):
             record["previousShell"] = old["previousShell"]
+        elif legacy_pair and legacy_pair != pair:
+            record["previousShell"] = legacy_pair
         if record["bridge"] and not old.get("bridge") and old.get("legacyAt"):
             if now < parse_timestamp(old["legacyAt"]) + timedelta(hours=48):
                 raise ValueError("First dual release needs 48 hours of pilot deployment inventories")
@@ -999,6 +1090,7 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
             raise ValueError("A required legacy pilot has no inventoried shell pair. Keep the pilot served until "
                              "all preceding 48-hour advertisements and the served predecessor have shell inventories.")
         refs = [(schema, ref) for schema, chain in record["chains"].items() for ref in chain]
+        refs.extend(("v2", ref) for ref in record.get("withdrawnV2", []))
         refs.extend(("v1", {"asset": name, "id": rid})
                     for name, rid in (record.get("bridge") or {}).get("pins", {}).items())
         prefixes = defaultdict(set)
@@ -1034,11 +1126,18 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
             cold_gate(output)
         if deployment_base(served) != origin:
             raise ValueError("Deployment race: served inventory changed during assembly")
+        check_served_pointers(served, origin)
+        if legacy_pair and served(Path("sw.js")) != (cache.roots[legacy_pair] / "sw.js").read_bytes():
+            raise ValueError("Deployment race: served legacy shell changed during assembly")
         if changed:
             archive = work / pair
             write_bundle(output, archive, hashes)
             deployment = work / f"deployment-{digest(record)}.json"
             write_json(deployment, record)
+            if legacy_pair and legacy_pair != pair:
+                legacy_zip = work / legacy_pair
+                write_bundle(cache.roots[legacy_pair], legacy_zip, cache.inventories[legacy_pair])
+                storage.upload(f"data-archive-{PAIR_ASSET.fullmatch(legacy_pair)[1]}", [legacy_zip])
             storage.upload(f"data-archive-{PAIR_ASSET.fullmatch(pair)[1]}", [archive, deployment])
         print(f"Deployment inventory deployment-{digest(record)}.json")
         print(f"Pages pair {pair}. Bridge sunset {(record['bridge'] or {}).get('sunset', 'pending')}")
