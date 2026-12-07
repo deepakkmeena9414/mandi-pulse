@@ -32,6 +32,13 @@ export function NationalChoices({ choices, language, searchLabel, t, format, cho
   const [visible, setVisible] = useState(limit)
   const categoryId = useId()
   const list = useRef<HTMLUListElement>(null)
+  const search = useRef<HTMLInputElement>(null)
+  const focusedOption = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (!focusedOption.current || focusedOption.current.isConnected) return
+    focusedOption.current = null
+    if (document.activeElement === document.body) search.current?.focus()
+  }, [choices])
   const nextFocus = useRef<number | undefined>(undefined)
   useLayoutEffect(() => {
     if (nextFocus.current === undefined) return
@@ -50,7 +57,7 @@ export function NationalChoices({ choices, language, searchLabel, t, format, cho
       <label className="search-box">
         <Search size={18} aria-hidden="true" />
         <span className="sr-only">{searchLabel}</span>
-        <input type="search" value={query} placeholder={searchLabel} onChange={({ target }) => {
+        <input ref={search} type="search" value={query} placeholder={searchLabel} onChange={({ target }) => {
           setQuery(target.value)
           setVisible(limit)
         }} />
@@ -70,7 +77,7 @@ export function NationalChoices({ choices, language, searchLabel, t, format, cho
     <p className="meta" role="status">{fill(t.pickerCount, {
       shown: format.number(Math.min(visible, results.length)), total: format.number(results.length),
     })}</p>
-    {results.length ? <ul ref={list} className="national-options" role="list">
+    {results.length ? <ul ref={list} className="national-options" role="list" onFocus={({ target }) => { focusedOption.current = target }}>
       {results.slice(0, visible).map(({ id, names, note }) => <li key={id}>
         <button className="button" onClick={() => choose(id)}>
           <span>{names[language]}</span>

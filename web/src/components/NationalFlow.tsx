@@ -100,8 +100,9 @@ export default function NationalFlow(props: NationalProps) {
 
   const read = () => readerRequest.current ??= loadV2Comparison()
 
-  async function open(token: number) {
-    const pending = starting.current ??= read().then(async (reader) => ({ picker: await reader.openPicker() }))
+  async function open(token: number, from?: V2Entry) {
+    if (from && session?.picker.entry.pointer.releaseId !== from.pointer.releaseId) starting.current = undefined
+    const pending = starting.current ??= read().then(async (reader) => ({ picker: await reader.openPicker(from) }))
     try {
       const value = await pending
       if (token === active.current) {
@@ -135,8 +136,13 @@ export default function NationalFlow(props: NationalProps) {
     setEntry(entry)
     onManifest(asManifest(entry))
     setSnapshot(result)
+    setDraft({ state, district, cropId })
+    if (!showComparison && session?.picker.entry.pointer.releaseId !== entry.pointer.releaseId) {
+      starting.current = undefined
+      setSession(undefined)
+      setExclusions(undefined)
+    }
     if (showComparison) {
-      setDraft({ state, district, cropId })
       setLocation(undefined)
       setMissing(false)
       setStep('today')
@@ -161,7 +167,7 @@ export default function NationalFlow(props: NationalProps) {
         }
         return
       }
-      const { picker } = await open(token)
+      const { picker } = await open(token, entry)
       if (token !== active.current) return
       ready(await picker.select(value), token, true)
     })
@@ -429,7 +435,7 @@ export default function NationalFlow(props: NationalProps) {
         <NationalChoices key={district.districtId} choices={cropChoices} {...{ language, format, t }} categories
           searchLabel={t.searchCrop} choose={(cropId) => select({ stateId: state.stateId, districtId: district.districtId, cropId })} />
         {!exclusions && <button className="button" onClick={() => run(async (token) => {
-          const [{ picker }, reader] = await Promise.all([open(token), loadV2Details()])
+          const [{ picker }, reader] = await Promise.all([open(token, entry), loadV2Details()])
           if (token !== active.current) return
           const index = await picker.loadState(state.stateId)
           if (token !== active.current) return
