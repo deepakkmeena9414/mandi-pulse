@@ -1,6 +1,6 @@
 import { Component, Suspense } from 'react'
 import type { ReactNode } from 'react'
-import type { Messages } from '../i18n/en'
+import type { WelcomeMessages as Messages } from '../i18n/welcome'
 import { DetailSheet } from './DetailSheet'
 
 export class PanelBoundary extends Component<{

@@ -1,5 +1,5 @@
 import { Activity, Bell, House, Map, Mic } from 'lucide-react'
-import type { Messages } from '../i18n/en'
+import type { WelcomeMessages as Messages } from '../i18n/welcome'
 
 export function BottomNav({ route, speak, speechDisabled, t }: { route: string; speak: () => void; speechDisabled: boolean; t: Messages }) {
   const current = route.endsWith('?from=map') ? '#/map'

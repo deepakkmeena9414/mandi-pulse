@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { Messages } from '../i18n/en'
+import type { WelcomeMessages as Messages } from '../i18n/welcome'
 import { shellUpdates } from '../lib/shell-update'
 
 export function UpdateNotice({ t }: { t: Messages }) {

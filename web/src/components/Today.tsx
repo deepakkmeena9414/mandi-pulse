@@ -12,11 +12,12 @@ import type { Settings, TripSettings } from '../lib/settings'
 import { shellUpdates } from '../lib/shell-update'
 import { compareTrips, tripEstimator } from '../lib/trip'
 import type { TripEstimate } from '../lib/trip'
-import type { Messages } from '../i18n/en'
+import type { ComparisonMessages as Messages } from '../i18n/en-comparison'
 
 import { shiftDate } from '../lib/calendar'
 import { exampleFeePct, exampleFreightRate, pilotExample } from '../lib/example-costs'
 import { fill } from '../i18n/fill'
+import { ScreenCopy } from '../i18n/ScreenCopy'
 import { CountUp } from './CountUp'
 import { Sep, SeparatedText, TextSep } from './Sep'
 import { DetailSheet } from './DetailSheet'
@@ -422,16 +423,16 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       ? { market: leadingMarket.names[language], crop: lotName, gain: quotedGain, baseline: baseline.names[language], load, date: arrivalDate,
         exceedsMinimumGain: result.leadingExceedsMinimumGain }
       : undefined
-    return <LazyPanel t={t} back={backToComparison}><Alerts settings={settings} format={format} t={t}
+    return <LazyPanel t={t} back={backToComparison}><ScreenCopy t={t} language={language}>{(t) => <Alerts settings={settings} format={format} t={t}
       preview={alertPreview} nearestSummary={nearestSummary} confirmed={lotConfirmed} canConfirm={matching.length > 0} selected
-      exampleCosts={Boolean(answerUsesExampleCosts)} change={changeAlert} /></LazyPanel>
+      exampleCosts={Boolean(answerUsesExampleCosts)} change={changeAlert} />}</ScreenCopy></LazyPanel>
   }
 
   if (view === 'map') return <article className="map-page stack">
-    <LazyPanel t={t} back={backToComparison}><MarketMap district={district} districts={release.catalogue.districts}
+    <LazyPanel t={t} back={backToComparison}><ScreenCopy t={t} language={language}>{(t) => <MarketMap district={district} districts={release.catalogue.districts}
       attribution={release.catalogue.geographyAttribution}
       ranked={result.ranked} localMarkets={localMarketById} winner={best?.mandiId} {...{ lookup, unranked }}
-      cropName={lotName} arrivalDate={latestQuoteDate} {...{ language, format, t, freshness }} /></LazyPanel>
+      cropName={lotName} arrivalDate={latestQuoteDate} {...{ language, format, t, freshness }} />}</ScreenCopy></LazyPanel>
     {ranking}
     {detailSheet()}
   </article>
@@ -448,22 +449,22 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     const distanceMethod = distanceLabel(detailRoute, manual, example, t)
     const row = observation(detailQuote)
     if (nationalBuild && national && row) return <LazyPanel key={detailId} sheet t={t} back={backToComparison}>
-      <NationalMandi comparison={national} row={row} market={detailMarket} {...{ format, t, origin }}
+      <ScreenCopy t={t} language={language}>{(t) => <NationalMandi comparison={national} row={row} market={detailMarket} {...{ format, t, origin }}
         distance={distance === null ? distanceMethod : `${format.number(distance)} ${t.km} · ${distanceMethod}`}
         name={detailMarket.names[language]} estimate={detailEstimate} {...{ load }}
         feeUnknown={detailMarket.feePct === null && detailOverride?.feePct === undefined}
         exampleRate={exampleRate ? fill(t.exampleAsOf, { date: format.shortDate(vehicle?.asOf ?? arrivalDate) }) : undefined}
-        nearest={baseline?.names[language]} close={() => window.location.replace(returnRoute)} />
+        nearest={baseline?.names[language]} close={() => window.location.replace(returnRoute)} />}</ScreenCopy>
     </LazyPanel>
     if (nationalBuild) return null
-    return <LazyPanel key={detailId} sheet t={t} back={backToComparison}><MandiDetail
+    return <LazyPanel key={detailId} sheet t={t} back={backToComparison}><ScreenCopy t={t} language={language}>{(t) => <MandiDetail
       key={`${release.manifest.releaseId}/${detailId}/${selectedKey}`} {...{
         release, district, cropId: crop.id, market: detailMarket, quote: detailQuote, estimate: detailEstimate,
         origin, distance, distanceMethod, exampleCosts: usesExampleCosts(detailMarket),
         currentDate, language, format, t, returnRoute, lotName,
         feeSource: detailOverride?.feePct !== undefined ? t.overrideFee
           : detailMarket.feePct === null ? t.exampleFee : detailMarket.feeSource ?? t.unknown,
-      }} /></LazyPanel>
+      }} />}</ScreenCopy></LazyPanel>
   }
 
   const answerName = answerMarket?.names[language]
@@ -585,11 +586,11 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           </dl>
           <p>{t.rateNote}</p>
         </details>}
-        {!nationalBuild && leading && leadingMarket && leadingQuote && <Suspense fallback={null}><Receipt estimate={leading} market={leadingMarket.names[language]} modal={leadingQuote.modal}
+        {!nationalBuild && leading && leadingMarket && leadingQuote && <Suspense fallback={null}><ScreenCopy t={t} language={language}>{(t) => <Receipt estimate={leading} market={leadingMarket.names[language]} modal={leadingQuote.modal}
           baseline={baseline?.names[language]} baselineEstimate={baselineEstimate} winner={Boolean(best)} vehicle={vehicle?.names[language]}
           exampleFee={leadingMarket.feePct === null && overrides[leadingMarket.id]?.feePct === undefined}
           priceDate={carriedLabel(leadingQuote)} baselineDate={carriedLabel(baselineQuote)}
-          threshold={threshold} {...{ load, format, t }} /></Suspense>}
+          threshold={threshold} {...{ load, format, t }} />}</ScreenCopy></Suspense>}
         {markets.length > 0 && <section className="trip-row">
           <span className="trip-icon"><Truck size={24} aria-hidden="true" /></span>
           <div><h2>{vehicle && <>{vehicle.names[language]}<Separator /></>}{load}</h2>
@@ -622,11 +623,11 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       </DetailSheet>}
       <p className="sr-only" aria-live="polite">{announcement}</p>
       {draft && nationalBuild && <LazyPanel t={t} back={() => closeEditor(false)} sheet reopen loading={t.loadingTrip}>
-        <NationalTrip {...{ trip: draft, districtId: district.id, vehicles, markets, routes, language, t, format, preview }}
-          change={setDraft} save={(updated) => closeEditor(true, updated)} close={() => closeEditor(false)} />
+        <ScreenCopy t={t} language={language}>{(t) => <NationalTrip {...{ trip: draft, districtId: district.id, vehicles, markets, routes, language, t, format, preview }}
+          change={setDraft} save={(updated) => closeEditor(true, updated)} close={() => closeEditor(false)} />}</ScreenCopy>
       </LazyPanel>}
-      {draft && !nationalBuild && <LazyPanel t={t} back={() => closeEditor(false)} sheet reopen loading={t.loadingTrip}><TripEditor trip={draft} districtId={district.id} vehicles={vehicles} markets={markets} routes={routes} exampleDistanceIds={exampleDistanceIds}
-        language={language} t={t} format={format} preview={preview} change={setDraft} close={closeEditor} /></LazyPanel>}
+      {draft && !nationalBuild && <LazyPanel t={t} back={() => closeEditor(false)} sheet reopen loading={t.loadingTrip}><ScreenCopy t={t} language={language}>{(t) => <TripEditor trip={draft} districtId={district.id} vehicles={vehicles} markets={markets} routes={routes} exampleDistanceIds={exampleDistanceIds}
+        language={language} t={t} format={format} preview={preview} change={setDraft} close={closeEditor} />}</ScreenCopy></LazyPanel>}
       {detailSheet()}
     </article>
   )

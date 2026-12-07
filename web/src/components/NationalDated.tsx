@@ -1,7 +1,7 @@
 import type { V2Observation } from '../lib/contracts'
 import type { V2Entry } from '../lib/published-v2'
 import type { Formatters } from '../lib/format'
-import type { Messages } from '../i18n/en'
+import type { ComparisonMessages as Messages } from '../i18n/en-comparison'
 import { fill } from '../i18n/fill'
 import { SeparatedText, TextSep } from './Sep'
 

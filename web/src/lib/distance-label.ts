@@ -1,4 +1,4 @@
-import type { Messages } from '../i18n/en'
+import type { ComparisonMessages as Messages } from '../i18n/en-comparison'
 import type { Route } from './contracts'
 
 export function distanceLabel(route: Route | undefined, manualKm: number | undefined, example: boolean, t: Messages) {

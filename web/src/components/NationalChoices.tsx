@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { fill } from '../i18n/fill'
-import type { Messages } from '../i18n/en'
+import type { ComparisonMessages as Messages } from '../i18n/en-comparison'
 import type { Formatters } from '../lib/format'
 import type { Language, Names } from '../lib/contracts'
 

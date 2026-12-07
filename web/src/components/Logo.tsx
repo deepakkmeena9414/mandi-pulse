@@ -1,4 +1,4 @@
-import type { Messages } from '../i18n/en'
+import type { WelcomeMessages as Messages } from '../i18n/welcome'
 
 export function Logo({ t }: { t: Messages }) {
   return (

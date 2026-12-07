@@ -6,9 +6,11 @@ import HistoryChart from './HistoryChart'
 import { DetailSheet } from './DetailSheet'
 import { ObservationDate } from './NationalDated'
 import type { DatedProps } from './NationalDated'
+import type { Messages } from '../i18n/en'
 import type { TripEstimate } from '../lib/trip'
 
 export default function NationalMandi({ comparison, row, market, format, t, close, name, distance, origin, estimate, nearest, load, feeUnknown, exampleRate }: DatedProps & {
+  t: Messages
   comparison: V2Comparison
   row: V2Observation
   market: Market
