@@ -190,6 +190,82 @@ class BridgeTests(unittest.TestCase):
         self.assertIn(old_art, bridge.shell_inventory(rollback, True))
         self.assertNotIn(new_art, bridge.shell_inventory(rollback, True))
 
+    def photo_pair(self):
+        site = self.candidate("pilot")
+        art = self.region_art(site, b"<svg/>")
+        raw = b"synthetic reviewed image"
+        checksum = bridge.sha256(raw).hexdigest()
+        photo = f"regions/photo/mp-{checksum[:10]}.jpg"
+        (site / photo).parent.mkdir()
+        (site / photo).write_bytes(raw)
+        place = {"en": "Vedh Shala, Ujjain", "hi": "वेधशाला, उज्जैन"}
+        write_json(site / bridge.REGIONAL_MANIFEST, {"mp": {
+            "art": art, "place": place, "photo": photo, "title": "Original.jpg", "credit": "Example author",
+            "licence": {"name": "CC BY 4.0", "url": "https://creativecommons.org/licenses/by/4.0/"},
+            "source": "https://example.test/original", "width": 1280, "height": 850,
+        }})
+        with (site / "sw.js").open("ab") as worker:
+            worker.write(b'const version = "0123456789abcdef"\n')
+        self.advertise_optional(site, [art, photo, bridge.REGIONAL_MANIFEST])
+        self.assertTrue(self.prepare(site))
+        self.live = site
+        return checksum, art, photo, place
+
+    def test_withdrawn_photo_is_not_retained_when_redeploying(self):
+        checksum, art, photo, place = self.photo_pair()
+        original = self.served(bridge.RETENTION)["pair"]
+        next_site = self.candidate("pilot", shell="after-withdrawal")
+        self.assertEqual(self.region_art(next_site, b"<svg/>"), art)
+        write_json(next_site / bridge.REGIONAL_MANIFEST, {"mp": {"art": art, "place": place}})
+        self.advertise_optional(next_site, [art, bridge.REGIONAL_MANIFEST])
+        policy = self.root / "withdrawn.json"
+        write_json(policy, [checksum])
+        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+            self.assertTrue(self.prepare(next_site))
+        self.live = next_site
+        record = self.served(bridge.RETENTION)
+        self.assertEqual(record["previousShell"], original)
+        self.assertEqual(record["withdrawnPhotoHashes"], [checksum])
+        self.assertFalse((next_site / photo).exists())
+        self.assertNotIn(photo, record.get("retainedRegionAssets", {}))
+        self.assertEqual(self.served(Path(bridge.REGIONAL_MANIFEST)), encode({"mp": {"art": art, "place": place}}))
+        self.assertIn(art, bridge.shell_inventory(next_site, True))
+
+        # A subsequent rollback can have no fresh build or local list; Pages has recorded the withdrawal.
+        write_json(policy, [])
+        rollback = self.root / "rollback"
+        rollback.mkdir()
+        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+            self.assertTrue(self.prepare(rollback, pin=original))
+        self.assert_photo_removed_on_rollback(rollback, original, checksum, art, photo, place)
+
+    def test_committed_withdrawal_also_applies_when_pin_skips_the_build(self):
+        checksum, art, photo, place = self.photo_pair()
+        original = self.served(bridge.RETENTION)["pair"]
+        policy = self.root / "withdrawn.json"
+        write_json(policy, [checksum])
+        rollback = self.root / "rollback"
+        rollback.mkdir()
+        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+            self.assertTrue(self.prepare(rollback, pin=original))
+        self.assert_photo_removed_on_rollback(rollback, original, checksum, art, photo, place)
+
+    def assert_photo_removed_on_rollback(self, rollback, original, checksum, art, photo, place):
+        self.live = rollback
+        record = self.served(bridge.RETENTION)
+        self.assertEqual(record["pin"], original)
+        self.assertEqual(record["withdrawnPhotoHashes"], [checksum])
+        self.assertFalse((rollback / photo).exists())
+        self.assertEqual(decode(self.served(Path(bridge.REGIONAL_MANIFEST))), {"mp": {"art": art, "place": place}})
+        self.assertNotIn(photo, read_json(rollback / bridge.OPTIONAL_INVENTORY)["files"])
+        self.assertNotIn(b'const version = "0123456789abcdef"', (rollback / "sw.js").read_bytes())
+        self.assertEqual(digest(bridge.shell_inventory(rollback, True)), record["shellDigest"])
+        with TemporaryDirectory(dir=self.root) as directory:
+            cache = bridge.BundleCache(self.storage, Path(directory), require_shell=True)
+            restored = cache.restore(record["pair"])
+            self.assertFalse((restored / photo).exists())
+            self.assertEqual(bridge.shell_inventory(restored, True), bridge.shell_inventory(rollback, True))
+
     def test_shell_gate_rejects_unlisted_and_hash_mismatched_regional_files(self):
         site = self.candidate("pilot")
         art = self.region_art(site, b"listed")

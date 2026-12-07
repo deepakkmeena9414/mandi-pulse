@@ -877,6 +877,22 @@ describe('Today trust states', () => {
     expect(host.querySelector('.market-row[data-winner="true"]')).toBeNull()
   })
 
+  it('keeps the missing nearest-mandi reason alongside a lone quote', async () => {
+    const radish = release.quotes[0]!
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: {
+      ...release, quotes: [{
+        ...radish, quotes: radish.quotes.filter(({ marketId }) => marketId === 'pb-kalanaur'),
+      }],
+    } })
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    const hero = find('.hero')
+    expect(hero.getAttribute('data-answer')).toBe('false')
+    expect(find('.hero h2').textContent).toBe('Kalanaur')
+    expect(hero.textContent).toContain('Tanda Urmur')
+    expect(hero.textContent).toContain(en.singleQuote)
+    expect(hero.textContent).toContain(en.missingBaselineQuote)
+  })
+
   it('uses published rates and fees ahead of examples, and uses farmer costs ahead of both', async () => {
     const pb = verifiedCosts.markets.pb
     vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: {
@@ -1162,6 +1178,23 @@ describe('review fix pass', () => {
     expect(document.activeElement).toBe(button)
   })
 
+  it('dismisses the centered assumptions sheet from its lower backdrop', async () => {
+    await openApp(hoshiarpur)
+    const trigger = find<HTMLButtonElement>('.data-note button')
+    trigger.focus()
+    click(trigger)
+    const sheet = find<HTMLDialogElement>('dialog.detail-sheet[open]')
+    vi.spyOn(sheet, 'getBoundingClientRect').mockReturnValue({ left: 300, right: 900, top: 200, bottom: 500 } as DOMRect)
+    const clickAt = (clientY: number) => act(() => {
+      sheet.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 600, clientY }))
+    })
+    clickAt(350)
+    expect(sheet.open).toBe(true)
+    clickAt(510)
+    expect(host.querySelector('dialog.detail-sheet')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+
   it('shows the friendly Map fallback and keeps the ranked links when the anchor is missing', async () => {
     history.replaceState(null, '', '#/map')
     vi.mocked(loadBundle).mockResolvedValue({
@@ -1178,7 +1211,7 @@ describe('review fix pass', () => {
     expect(find('.rank-list a').getAttribute('href')).toMatch(/\?from=map$/)
   })
 
-  it('links the published OpenStreetMap credit next to the desktop compact map', async () => {
+  it('shows reference rings and credited pins without invented geography on the compact map', async () => {
     const geographyAttribution = { text: '© OpenStreetMap contributors', licence: 'ODbL 1.0', url: 'https://www.openstreetmap.org/copyright' }
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(min-width: 880px)', addEventListener() {}, removeEventListener() {},
@@ -1191,6 +1224,10 @@ describe('review fix pass', () => {
     } })
     await openApp({ ...hoshiarpur, lot: freshLot })
     await vi.waitFor(() => expect(host.querySelector('.compact-map-link')).toBeTruthy())
+    const preview = find('.compact-map-link')
+    expect(preview.querySelector('.map-ring')).toBeTruthy()
+    expect(preview.querySelector('.pin-anchor')).toBeTruthy()
+    expect(preview.querySelector('.map-river, .map-roads')).toBeNull()
     const credit = find<HTMLAnchorElement>('.compact-map-link + a.map-attribution')
     expect(credit.href).toBe(geographyAttribution.url)
     expect(credit.textContent).toContain(geographyAttribution.text)

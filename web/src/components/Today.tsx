@@ -257,11 +257,9 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const baselineDistance = baselineOverride ?? baselineRoute?.oneWayKm
   const baselineMethod = distanceLabel(baselineRoute, baselineOverride, Boolean(baseline && exampleDistanceIds.has(baseline.id)), t)
   const freshness = fresh ? t.freshQuotes : !latestQuoteDate ? t.noQuotes : latestQuoteDate < currentDate ? t.stale : t.future
-  const status = result.baselineStatus === 'missing-quote' ? t.missingBaselineQuote
+  const baselineFailure = result.baselineStatus === 'missing-quote' ? t.missingBaselineQuote
     : result.baselineStatus === 'missing-costs' ? t.missingBaselineCosts
-    : result.baselineStatus === 'unknown-distance' ? t.unknownBaseline
-    : matching.length === 1 ? t.singleQuote
-    : t.comparisonUnavailable
+    : result.baselineStatus === 'unknown-distance' ? t.unknownBaseline : null
   const load = `${format.number(trip.loadQuintals)} ${t.quintals}`
   const previewEstimate = leading
   const previewName = leadingMarket?.names[language]
@@ -649,7 +647,10 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             </p>}
           </> : <>
             {highestQuote && <p className="hero-single amount">{format.rupees(highestQuote.modal)}{t.unitQ}<Separator />{loneQuote ? t.modal : t.topQuote}</p>}
-            <p>{loneQuote ? t.singleQuote : markets.length ? status : t.noCoveredMandis}</p>
+            {loneQuote && <p>{t.singleQuote}</p>}
+            {(!loneQuote || baselineFailure || !markets.length) && <p>
+              {markets.length ? baselineFailure ?? t.comparisonUnavailable : t.noCoveredMandis}
+            </p>}
             {arrivalDate > currentDate && <p>{t.futureNote}</p>}
           </>}
           {stale && <p className="hero-estimate" id={staleAdviceId}>{t.checkPrices}</p>}

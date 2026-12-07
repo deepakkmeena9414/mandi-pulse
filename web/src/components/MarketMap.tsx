@@ -150,8 +150,6 @@ export function CompactMap({ district, districts, markets, t, attribution }: {
   const { pins } = mapPins(markets, districts, district.anchor, false)
   return pins.length ? <><a className="compact-map-link" href="#/map">
     <svg viewBox="30 58 300 334" aria-hidden="true">
-      <path className="map-river" d="M-10 198C70 158 140 284 232 224S362 178 372 188" />
-      <g className="map-roads"><path d="M34 450L110 302 180 225 263 104 331 16M-10 260L180 225 370 270M110 302L320 360" /></g>
       <circle className="map-ring" cx={centre} cy={height / 2} r="134" />
       <circle className="map-origin" cx={centre} cy={height / 2} r="8" />
       {pins.map(({ market, x, y, winner }) => <circle key={market.id} className={winner ? 'map-origin' : 'pin-anchor'} cx={x} cy={y} r="7" />)}

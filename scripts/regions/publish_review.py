@@ -13,6 +13,8 @@ from scripts.regions.fetch_commons import (
     atomic_write, canonical_json, image_size, state_ids, subjects, write_json,
 )
 
+from scripts.regions.withdrawals import WITHDRAWAL_LIST, photo_hashes, read_withdrawals
+
 REVIEW = Path(__file__).with_name("commons-review.json")
 CREDITS = ROOT / "docs/regional-imagery.md"
 CREDITS_HEADER = """# Regional imagery
@@ -75,10 +77,17 @@ The publisher turns the draft into the versioned public file.
 ## Remove a photograph
 
 Identify the registry ID from the Commons source URL, save the rights holder’s
-request privately and run the removal command. It drops the public JPEG and
-credit entry and keeps the local illustration. Validate and redeploy the updated
-site. If an earlier Pages artifact or browser cache still serves the JPEG,
-coordinate removal or invalidation there too.
+request privately and run the removal command. It records the JPEG’s full
+SHA-256 in `scripts/regions/withdrawn.json`, removes the JPEG and its credit,
+and keeps the local illustration. Commit the updated withdrawal list with the
+manifest and reviewed credits. Validate and redeploy the updated site. Pages
+excludes that hash from current and retained files, including on rollback.
+Ordinary photo replacements leave this list unchanged.
+
+If the affected photo was already replaced, add its full SHA-256 from the
+archived pair’s verified inventory to the same list. Keep prior entries.
+For copies in historical Release ZIPs, CDN caches or offline browser storage,
+coordinate removal or invalidation separately.
 
 ```sh
 python3 -m scripts.regions.publish_review --remove mp
@@ -163,6 +172,8 @@ def inventory(manifest: dict, review: dict) -> str:
 
 def publish(review_dir: Path | None, approvals: list[str], removals: list[str]) -> None:
     approved = json.loads(REVIEW.read_text()) if REVIEW.exists() else {}
+    withdrawal_path = REVIEW.with_name(WITHDRAWAL_LIST.name)
+    withdrawn = read_withdrawals(withdrawal_path)
     staged = json.loads((review_dir / "review.json").read_text()) if review_dir else {}
     replacements = {}
     for state in approvals:
@@ -172,7 +183,11 @@ def publish(review_dir: Path | None, approvals: list[str], removals: list[str]) 
         replacements[state] = (review_dir / f"{state}.jpg").read_bytes()
         approved[state] = record
     for state in removals:
-        approved.pop(state, None)
+        previous_review = approved.pop(state, None)
+        if previous_review:
+            withdrawn.add(previous_review["candidate"]["sha256"])
+    withdrawal_record = sorted(withdrawn)
+    photo_hashes(withdrawal_record)
 
     manifest_path = PUBLIC / "manifest.json"
     previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
@@ -194,7 +209,10 @@ def publish(review_dir: Path | None, approvals: list[str], removals: list[str]) 
         entry = {"art": art, "place": names[state]}
         if state in approved:
             photo = replacements[state] if state in replacements else previous_photo.read_bytes()
-            entry.update(asset_metadata(approved[state]["candidate"], photo, state))
+            candidate = approved[state]["candidate"]
+            entry.update(asset_metadata(candidate, photo, state))
+            if candidate["sha256"] in withdrawn:
+                raise ValueError(f"{state}: cannot publish withdrawn photo bytes")
             assets[photo_dir / Path(entry["photo"]).name] = photo
         manifest[state] = entry
 
@@ -212,6 +230,7 @@ def publish(review_dir: Path | None, approvals: list[str], removals: list[str]) 
     for path, data in pending.items():
         atomic_write(path, data)
     credits = inventory(manifest, approved)
+    write_json(withdrawal_path, withdrawal_record)
     write_json(manifest_path, manifest)
     write_json(REVIEW, approved)
     atomic_write(CREDITS, credits.encode("utf-8"))

@@ -214,6 +214,17 @@ follow the same retained pair windows as other hashed assets. Only the active
 pair supplies the mutable regional manifest. Older pairs created before the
 optional inventory remain valid.
 
+For a rights-holder withdrawal, `publish_review --remove <state>` records
+the JPEG’s full SHA-256 in `scripts/regions/withdrawn.json`. Assembly reads the
+committed list even when a rollback skips the build. It also carries forward
+hashes from the served retention record. Neither the active pair nor retained
+pairs can contribute a withdrawn JPEG to the live artifact. On rollback,
+assembly strips the affected photo and credit from the selected manifest,
+rebinds the optional inventory and worker, and archives the resulting pair.
+The fallback illustration stays available. Ordinary replacement continues to
+retain superseded images within the normal window. Coordinate take-downs of
+historical Release ZIPs and cached copies separately. [Regional imagery](regional-imagery.md)
+
 For open tabs, `data/v1/retention.json` lists displaced shell pairs in `recentShells`. Each entry names the Release ZIP in `asset`. Its UTC `until` is 48 hours after the latest allowed rollout time. Assembly retains every listed shell’s hashed assets up to that deadline and keeps the actually served predecessor (`previousShell`) until a different shell replaces it. Data-only deployments and retries preserve the deadlines. An assembly that only changes retention still publishes the updated artifact.
 
 When upgrading a record without `recentShells`, assembly gives any `previousShell` a full window from migration. Independently, `legacyAt` starts a 48-hour window for recovering the legacy shell. Assembly identifies the first bridge record in the monthly Release by matching its pair to the initial pilot in the served deployment history and checking that the record has no displaced pilot. If that record is missing, recovery stays pending. When available, assembly follows its verified predecessor link. Without a link, assembly excludes the bridge ZIP and first looks for a single Pages ZIP uploaded between `trackedSince` and the first record. If that search yields zero or multiple ZIPs, assembly includes earlier uploads and requires exactly one candidate overall. Recovery verifies the record’s content address, both pair inventories, the pilot identity and the legacy worker’s file digests.

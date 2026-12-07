@@ -190,6 +190,31 @@ it.each([false, true])('finishes a theme-only cold visit in English (remount dur
   expect(loadSettings()).toMatchObject({ ...selection, nationalLanguageChosen: true, language: 'en' })
 })
 
+it('saves a pending national selection without taking the farmer away from Data Health', async () => {
+  const read = fetchFile.getMockImplementation()!
+  let unblock!: () => void
+  const holdQuotes = new Promise<void>((resolve) => { unblock = resolve })
+  fetchFile.mockImplementation(async (url, init) => {
+    if (String(url).endsWith(quotePath)) await holdQuotes
+    return read(url, init)
+  })
+  await pick()
+  await click('Soybean')
+  await until(() => expect(requests().some((url) => url.endsWith(quotePath))).toBe(true))
+  expect(loadSettings().cropId).toBeNull()
+
+  const data = host.querySelector<HTMLAnchorElement>('.bottom-nav a[href="#/health"]')!
+  await act(async () => data.click())
+  await step(en.health)
+  await act(async () => unblock())
+  await until(() => expect(loadSettings()).toMatchObject({ ...selection, nationalLanguageChosen: true }))
+  expect(window.location.hash).toBe('#/health')
+  expect(host.querySelector('main h1')?.textContent).toBe(en.health)
+
+  await navigate('#/')
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+})
+
 it('continues from first-entry Settings straight to the Hindi state picker', async () => {
   history.replaceState(null, '', '#/settings')
   await open()

@@ -18,6 +18,7 @@ from scripts.regions.fetch_commons import (
 )
 from scripts.regions import publish_review
 from scripts.regions.publish_review import CREDITS, REVIEW, asset_metadata, inventory
+from scripts.regions.withdrawals import WITHDRAWAL_LIST, read_withdrawals
 
 SVG_LIMIT = 3 * 1024
 SVG_NS = "{http://www.w3.org/2000/svg}"
@@ -113,11 +114,10 @@ class PublishedImageryTests(unittest.TestCase):
             with self.subTest(place=place), self.assertRaisesRegex(ValueError, "reviewed place names"):
                 asset_metadata({**approved["candidate"], "place": place}, photo, state)
 
-    def test_operator_can_remove_and_republish_a_reviewed_photo_offline(self):
+    def test_rights_holder_removal_records_the_hash_and_blocks_republishing(self):
         state = next(iter(self.review), None)
         if state is None:
             self.skipTest("No published photo is available for the offline round trip")
-        manifest_bytes = self.manifest_path.read_bytes()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             public = root / "public" / "regions"
@@ -129,16 +129,24 @@ class PublishedImageryTests(unittest.TestCase):
             shutil.copyfile(REVIEW, staged / "review.json")
             photo = public.parent / self.manifest[state]["photo"]
             art = self.manifest[state]["art"]
+            photo_hash = hashlib.sha256(photo.read_bytes()).hexdigest()
             shutil.copyfile(photo, staged / f"{state}.jpg")
+            withdrawal_file = root / WITHDRAWAL_LIST.name
+            prior_hash = "f" * 64
+            withdrawal_file.write_text(canonical_json([prior_hash]))
             with patch.multiple(publish_review, PUBLIC=public, REVIEW=review, CREDITS=root / "credits.md"):
                 publish_review.publish(None, [], [state])
                 edited = json.loads((public / "manifest.json").read_bytes())
                 self.assertEqual(edited[state], {"art": art, "place": publish_review.state_names()[state]})
                 self.assertFalse(photo.exists())
                 self.assertTrue((public.parent / art).exists())
-                publish_review.publish(staged, [state], [])
-            self.assertEqual((public / "manifest.json").read_bytes(), manifest_bytes)
-            self.assertEqual(review.read_bytes(), REVIEW.read_bytes())
+                self.assertEqual(read_withdrawals(withdrawal_file), {prior_hash, photo_hash})
+                with self.assertRaisesRegex(ValueError, "cannot publish withdrawn photo"):
+                    publish_review.publish(staged, [state], [])
+                publish_review.publish(None, [], [state])
+            self.assertEqual(read_withdrawals(withdrawal_file), {prior_hash, photo_hash})
+            self.assertEqual(json.loads((public / "manifest.json").read_bytes()), edited)
+            self.assertNotIn(state, json.loads(review.read_text()))
 
     def test_publisher_replaces_both_urls_when_the_bytes_change(self):
         if len(self.review) < 2:
@@ -164,6 +172,7 @@ class PublishedImageryTests(unittest.TestCase):
             with patch.multiple(publish_review, PUBLIC=public, REVIEW=review, CREDITS=root / "credits.md"):
                 publish_review.publish(staged, [state], [])
             updated = json.loads((public / "manifest.json").read_bytes())[state]
+            self.assertEqual(read_withdrawals(root / WITHDRAWAL_LIST.name), set())
             self.assertFalse(draft.exists())
             self.assertEqual(updated["place"], record["candidate"]["place"])
             for kind, extension, data in (("art", "svg", art), ("photo", "jpg", photo)):
@@ -172,6 +181,8 @@ class PublishedImageryTests(unittest.TestCase):
                 self.assertEqual((root / updated[kind]).read_bytes(), data)
 
     def test_tree_contains_only_referenced_assets_and_fits_aggregate_budget(self):
+        withdrawn = read_withdrawals(WITHDRAWAL_LIST)
+        self.assertTrue(withdrawn.isdisjoint(item["candidate"]["sha256"] for item in self.review.values()))
         paths = [path for path in PUBLIC.rglob("*") if path.is_file()]
         expected = {
             entry[key].removeprefix("regions/")

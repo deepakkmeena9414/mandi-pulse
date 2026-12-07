@@ -58,10 +58,17 @@ The publisher turns the draft into the versioned public file.
 ## Remove a photograph
 
 Identify the registry ID from the Commons source URL, save the rights holder’s
-request privately and run the removal command. It drops the public JPEG and
-credit entry and keeps the local illustration. Validate and redeploy the updated
-site. If an earlier Pages artifact or browser cache still serves the JPEG,
-coordinate removal or invalidation there too.
+request privately and run the removal command. It records the JPEG’s full
+SHA-256 in `scripts/regions/withdrawn.json`, removes the JPEG and its credit,
+and keeps the local illustration. Commit the updated withdrawal list with the
+manifest and reviewed credits. Validate and redeploy the updated site. Pages
+excludes that hash from current and retained files, including on rollback.
+Ordinary photo replacements leave this list unchanged.
+
+If the affected photo was already replaced, add its full SHA-256 from the
+archived pair’s verified inventory to the same list. Keep prior entries.
+For copies in historical Release ZIPs, CDN caches or offline browser storage,
+coordinate removal or invalidation separately.
 
 ```sh
 python3 -m scripts.regions.publish_review --remove mp

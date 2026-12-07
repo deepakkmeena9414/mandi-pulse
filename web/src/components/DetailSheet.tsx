@@ -29,7 +29,7 @@ export function DetailSheet({ title, subtitle, onClose, t, children, catalogueTi
     onClick={(event) => {
       if (event.target !== event.currentTarget) return
       const rect = event.currentTarget.getBoundingClientRect()
-      if (event.clientY < rect.top || event.clientX < rect.left || event.clientX > rect.right) onClose()
+      if (event.clientY < rect.top || event.clientY > rect.bottom || event.clientX < rect.left || event.clientX > rect.right) onClose()
     }}>
     <article className="detail-content">
       <div className="sheet-grab" aria-hidden="true" />

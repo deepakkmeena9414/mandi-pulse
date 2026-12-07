@@ -13,7 +13,8 @@ it.each(['production', 'national'])('passes the Pages release inventory gate wit
     execFileSync('python3', ['-B', '-c', `
 from pathlib import Path
 import sys
-from scripts.ci.releases import precache_inventory, shell_inventory
+from tempfile import TemporaryDirectory
+from scripts.ci.releases import REGIONAL_MANIFEST, copy_shell, precache_inventory, read_json, shell_inventory
 
 site = Path(sys.argv[1])
 shipped = shell_inventory(site, True)
@@ -23,6 +24,16 @@ assert "regions/manifest.json" in shipped
 artwork = {name for name in shipped if name.startswith(("regions/art/", "regions/photo/"))}
 assert len(artwork) >= 36
 assert not (artwork | {"regions/manifest.json", "optional-assets.json"}) & precache.keys()
+
+manifest = read_json(site / REGIONAL_MANIFEST)
+photo = next((entry["photo"] for entry in manifest.values() if "photo" in entry), None)
+if photo:
+    with TemporaryDirectory() as directory:
+        output = Path(directory)
+        filtered = copy_shell(site, output, shipped, {shipped[photo]})
+        assert photo not in filtered and not (output / photo).exists()
+        assert filtered["sw.js"] != shipped["sw.js"]
+        assert precache_inventory((output / "sw.js").read_bytes()) == precache
 `, outDir], { cwd: fileURLToPath(new URL('../../', import.meta.url)), stdio: 'pipe' })
   } finally {
     await rm(outDir, { recursive: true, force: true })

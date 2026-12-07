@@ -141,7 +141,7 @@ export default function NationalFlow(props: NationalProps) {
     setStep('today')
     if (save) {
       update({ stateId: state.stateId, districtId: district.districtId, cropId, nationalLanguageChosen: true })
-      if (route === '#/onboarding') window.location.hash = '#/'
+      if (window.location.hash === '#/onboarding') window.location.hash = '#/'
     }
   }
 
