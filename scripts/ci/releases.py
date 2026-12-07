@@ -873,7 +873,8 @@ def recover_legacy_pair(cache, served, data_source, head, now):
 
 def archived_legacy_shell(cache: BundleCache, old: dict) -> str:
     """Identify the first bridge record and verify the legacy pair it displaced."""
-    start = parse_timestamp(old["trackedSince"])
+    # Release asset creation times have second precision.
+    start = parse_timestamp(old["trackedSince"]).replace(microsecond=0)
     end = parse_timestamp(old["legacyAt"])
     assets = cache.storage.assets(f"data-archive-{start.astimezone(IST):%Y-%m}")
     # ZIPs can be reused from a failed attempt. Only the successful attempt's
@@ -890,16 +891,21 @@ def archived_legacy_shell(cache: BundleCache, old: dict) -> str:
         order = (created, asset["id"])
         if is_pair:
             pairs[name] = order
-        elif created >= start.replace(microsecond=0):
+        elif created >= start:
             records.append((order, name))
 
+    # The first displaced pilot stays at the front of recent throughout the
+    # legacy window. Until that first displacement, pilot is the initial pair.
+    initial_pilot = old["recent"][0] if old["recent"] else old["pilot"]
     for record_order, record_name in sorted(records):
         path = cache.root / record_name
         cache.storage.download(assets[record_name], path)
         first = read_json(path)
         if record_name != f"deployment-{digest(first)}.json":
             raise ValueError("Invalid deployment record digest")
-        if first["trackedSince"] == old["trackedSince"] and first.get("legacyAt") == old["legacyAt"]:
+        if (first["trackedSince"] == old["trackedSince"] and first.get("legacyAt") == old["legacyAt"]
+                and first["pair"] == initial_pilot["asset"] and first["recent"] == []
+                and "recentShells" not in first):
             break
     else:
         raise ValueError("Missing first bridge record")
@@ -913,7 +919,12 @@ def archived_legacy_shell(cache: BundleCache, old: dict) -> str:
     links = {ref["asset"] for ref in predecessors if PAIR_ASSET.fullmatch(ref["asset"])}
     if first.get("previousShell"):
         links.add(first["previousShell"])
-    candidates = links or {name for name, order in pairs.items() if name != pair and order < record_order}
+    candidates = links
+    if not candidates:
+        preceding = {name: order for name, order in pairs.items() if name != pair and order < record_order}
+        candidates = {name for name, (created, _) in preceding.items() if created >= start}
+        if len(candidates) != 1:
+            candidates = set(preceding)
     if len(candidates) != 1 or pair in candidates:
         raise ValueError("Missing or ambiguous legacy upload")
     legacy, = candidates

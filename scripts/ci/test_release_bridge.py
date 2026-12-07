@@ -445,6 +445,42 @@ class BridgeTests(unittest.TestCase):
         self.assertNotIn("legacyRecoveryUntil", read_json(expired / bridge.RETENTION))
         self.assertTrue(all(not (expired / name).exists() for name in self.legacy_assets))
 
+    def test_missing_first_record_retries_after_restoration(self):
+        legacy_pair, first, _ = self.old_format_incident()
+        monthly = self.assets["data-archive-2026-12"]
+        name = f"deployment-{digest(first)}.json"
+        saved = monthly.pop(name)
+        self.storage.asset_lists.clear()
+        deadline = bridge.parse_timestamp(first["legacyAt"]) + timedelta(hours=48)
+        pending = self.deploy("pilot", shell="second")
+        self.assertEqual(pending.get("legacyRecoveryUntil"), bridge.timestamp(deadline))
+        self.assertIsNone(self.served(Path("assets/About-CIJIJVyd.js")))
+
+        monthly[name] = saved
+        self.storage.asset_lists.clear()
+        self.now = deadline - timedelta(seconds=1)
+        recovered = self.deploy("pilot", shell="second")
+        self.assert_legacy_assets()
+        self.assertIn({"asset": legacy_pair, "until": bridge.timestamp(deadline)}, recovered["recentShells"])
+        self.assertNotIn("legacyRecoveryUntil", recovered)
+
+    def test_migration_prefers_successful_attempt_zip_over_abandoned_upload(self):
+        legacy_pair, first, _ = self.old_format_incident()
+        abandoned = self.candidate("pilot", shell="abandoned")
+        hashes = bridge.inventory(abandoned, bridge.regular_files(abandoned))
+        archive = self.root / f"pages-2026-12-{digest(hashes)}.zip"
+        bridge.write_bundle(abandoned, archive, hashes)
+        deployment_time = self.now
+        self.now = bridge.parse_timestamp(first["trackedSince"]) - timedelta(hours=1)
+        self.storage.upload("data-archive-2026-12", [archive])
+        self.storage.asset_lists.clear()
+        self.now = deployment_time
+        recovered = self.deploy("pilot", shell="second")
+        self.assert_legacy_assets()
+        self.assertIn(legacy_pair, [row["asset"] for row in recovered["recentShells"]])
+        self.assertIsNone(self.served(Path("assets/app-abandoned.js")))
+        self.assertNotIn("legacyRecoveryUntil", recovered)
+
     def test_migration_recovers_reused_first_bridge_zips(self):
         legacy_pair, first, _ = self.old_format_incident()
         monthly = self.assets["data-archive-2026-12"]
