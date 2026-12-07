@@ -6,7 +6,7 @@ import { AfterPaint } from './AfterPaint'
 import { Dawn } from './Dawn'
 import { LanguageGrid } from './LanguageGrid'
 import { PanelBoundary } from './LazyPanel'
-import Scene from './Scene'
+import { LazyScene } from './LazyScene'
 import './Welcome.css'
 
 const RegionArt = lazy(() => import('./RegionArt'))
@@ -39,8 +39,8 @@ export default function Welcome({ language, stateId, now, t, choose, start }: {
       <p className="meta">{t.languageTrust}</p>
     </div>
     <AfterPaint className="welcome-scene scene-road" minWidth={1024} idle>
-      {__REGION_ART__ ? <PanelBoundary fallback={<Scene name="road" />}><Suspense fallback={null}><RegionArt stateId={stateId} language={language} kind="photo" /></Suspense></PanelBoundary>
-        : <Scene name="road" />}
+      {__REGION_ART__ ? <PanelBoundary fallback={<LazyScene name="road" />}><Suspense fallback={null}><RegionArt stateId={stateId} language={language} kind="photo" /></Suspense></PanelBoundary>
+        : <LazyScene name="road" />}
     </AfterPaint>
     <a className="button welcome-data" href="#/health">{t.dataNav}</a>
   </section>

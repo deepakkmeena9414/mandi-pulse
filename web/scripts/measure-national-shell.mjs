@@ -193,6 +193,7 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     const optionalRequests = []
     const regional = (url) => url.startsWith(origin + base) && regionalPath(url.slice((origin + base).length))
     const optional = (url) => regional(url) || /\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(url)
+      || /\/assets\/Scene-[^/]+\.js$/.test(url)
     const errors = []
     const navigations = []
     page.on('framenavigated', (frame) => {

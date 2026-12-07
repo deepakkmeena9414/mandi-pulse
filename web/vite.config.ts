@@ -35,7 +35,7 @@ function offlineShell(mode: string): Plugin {
       handler(_options, bundle) {
         const art = Object.keys(bundle).filter((path) =>
           /^assets\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(path) ||
-          /^assets\/(?:RegionArt|region-manifest)-[^/]+\.js$/.test(path))
+          /^assets\/(?:RegionArt|region-manifest|Scene)-[^/]+\.js$/.test(path))
         const assets = Object.keys(bundle).filter((path) => path === 'index.html' || (path.startsWith('assets/') && !path.endsWith('.map') && !art.includes(path))).sort()
         // Public files are opt-in here. Keep regions/** on the worker's demand path.
         const publicAssets = [

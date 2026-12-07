@@ -87,6 +87,7 @@ it('protects the real production HTML and precaches the lazy About route', async
   expect(precache).toContain('apple-touch-icon.png')
   const scenes = JSON.parse(/^const art = (\[.*\])$/m.exec(serviceWorker)![1]!) as string[]
   expect(scenes.filter((file) => file.endsWith('.svg'))).toHaveLength(4)
+  expect(scenes).toContainEqual(expect.stringMatching(/^assets\/Scene-.+\.js$/))
   const regionalChunks = result.output.filter(({ fileName }) => /^assets\/(?:RegionArt|region-manifest)-.+\.js$/.test(fileName))
   expect(regionalChunks.map(({ fileName }) => fileName)).toEqual(expect.arrayContaining([expect.stringMatching(/^assets\/RegionArt-.+\.js$/)]))
   for (const { fileName } of regionalChunks) expect(scenes).toContain(fileName)

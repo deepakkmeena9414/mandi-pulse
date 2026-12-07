@@ -20,7 +20,8 @@ import { fill } from '../i18n/fill'
 import { ScreenCopy } from '../i18n/ScreenCopy'
 import { AfterPaint } from './AfterPaint'
 import { Dawn } from './Dawn'
-import Scene from './Scene'
+import { LazyScene } from './LazyScene'
+import { afterComparisonPaint } from '../lib/after-paint'
 import { greeting } from '../lib/greeting'
 import { Sep, SeparatedText, TextSep } from './Sep'
 import { DetailSheet } from './DetailSheet'
@@ -86,6 +87,13 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   const [announcement, setAnnouncement] = useState('')
   const [sparksNear, setSparksNear] = useState(false)
   const rankingRef = useRef<HTMLElement>(null)
+  const [comparisonCard, setComparisonCard] = useState<HTMLElement | null>(null)
+  const [paintedCard, setPaintedCard] = useState<HTMLElement | null>(null)
+  const comparisonPainted = comparisonCard !== null && comparisonCard === paintedCard
+  useEffect(() => {
+    if (!comparisonCard) return
+    return afterComparisonPaint(comparisonCard, () => setPaintedCard(comparisonCard))
+  }, [comparisonCard])
   const edit = useRef<HTMLButtonElement | null>(null)
   const releaseEditor = useRef<(() => void) | null>(null)
   useLayoutEffect(() => () => releaseEditor.current?.(), [])
@@ -188,7 +196,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   }))
   const result = compareTrips(candidates, tripInputs, { fresh, lotConfirmed: lotConfirmed && !illustrative })
   useEffect(() => {
-    if (!rankingRef.current || sparksNear || nationalBuild) return
+    if (!rankingRef.current || sparksNear || nationalBuild || (view === 'today' && !comparisonPainted)) return
     if (typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting) {
@@ -198,7 +206,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     }, { rootMargin: '0px 0px 100px' })
     observer.observe(rankingRef.current)
     return () => observer.disconnect()
-  }, [view, sparksNear, release.manifest.releaseId, result.ranked.length])
+  }, [view, sparksNear, release.manifest.releaseId, result.ranked.length, comparisonPainted])
   const assumed = !lotConfirmed
   const leading = result.ranked[0]
   const leadingQuote = leading ? lookup.get(leading.mandiId) : undefined
@@ -313,7 +321,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             <p className="meta">{distance == null ? method : <>{format.number(distance)} {t.km}<Separator /><SeparatedText text={method} /></>}</p>
             {nationalBuild ? rowProvenance(quote) : quote.carriedForward && <p className="meta row-quote-date">{carriedLabel(quote)}</p>}
           </div>
-          {!nationalBuild && sparksNear && <PanelBoundary fallback={null}><Suspense fallback={null}><Sparkline
+          {!nationalBuild && sparksNear && (view !== 'today' || comparisonPainted) && <PanelBoundary fallback={null}><Suspense fallback={null}><Sparkline
             key={`${release.manifest.releaseId}/${market.id}/${selectedKey}`} manifest={release.manifest}
             stateId={district.stateId} cropId={crop.id} quote={quote} /></Suspense></PanelBoundary>}
           <div className="market-amount">
@@ -543,7 +551,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       <div className="today-grid">
       <div className="today-main stack">
       {matching.length === 0 ? <>
-        <section className="state-panel">
+        <section className="state-panel" ref={setComparisonCard}>
           <Store size={28} aria-hidden="true" /><h2>{t.noQuotes}</h2>
           {nationalBuild && !shard?.lastQuoteDate && <p>{t.lastQuoteUnknown}</p>}
           {shard?.lastQuoteDate && <p>{fill(t.lastCropQuote, { crop: cropName })}<Separator />
@@ -562,9 +570,9 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           </>}
           {gross && <button className="button" onClick={gross}>{t.reportedPrices}</button>}
         </section>
-        <AfterPaint className="scene-empty"><Scene name="crop" /></AfterPaint>
+        <AfterPaint enabled={comparisonPainted} idle className="scene-empty"><LazyScene name="crop" /></AfterPaint>
       </> : <>
-        <section className="hero" data-answer={Boolean(answer)} data-winner={Boolean(best && signature)} data-sunrise={signature} data-stale={stale}>
+        <section className="hero" ref={setComparisonCard} data-answer={Boolean(answer)} data-winner={Boolean(best && signature)} data-sunrise={signature} data-stale={stale}>
           <div className="hero-tag" aria-describedby={stale ? staleAdviceId : undefined}>
             <Clock3 size={17} aria-hidden="true" />
             <span>{stale ? staleTag : heroDate === currentDate ? t.freshQuotes : t.future}<Separator />
@@ -598,7 +606,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
                   {harvest ? (hi ? ' आपकी फसल पर ज़्यादा' : ' more for your harvest') : (hi ? ' ज़्यादा का अनुमान' : ' more, estimated')}
                   {harvest && <p>{hi ? 'इस खेप का अनुमान' : 'Estimated for this load'}</p>}
                 </div>
-                {harvest && <AfterPaint className="harvest-art"><Scene name="grain" /></AfterPaint>}
+                {harvest && <AfterPaint enabled={comparisonPainted} idle className="harvest-art"><LazyScene name="grain" /></AfterPaint>}
               </div>}
               <p className="baseline">{t.baseline}<Separator />{baseline?.names[language]}</p>
               {comparisonRows.map(([name, estimate]) => {
@@ -669,16 +677,16 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       </>}
       </div>
       <aside className="today-rail">
-        {__REGION_ART__ && <AfterPaint className="regional-slot" idle>
+        {__REGION_ART__ && <AfterPaint enabled={comparisonPainted} idle className="regional-slot">
           <PanelBoundary fallback={null}><Suspense fallback={null}><RegionArt stateId={district.stateId} language={language} /></Suspense></PanelBoundary>
         </AfterPaint>}
         {ranking}
-        {saved && <AfterPaint className="scene-yard"><Scene name="yard" /></AfterPaint>}
+        {saved && <AfterPaint enabled={comparisonPainted} idle className="scene-yard"><LazyScene name="yard" /></AfterPaint>}
         {quotes.length > 0 && <div className="actions rail-actions">
           <a href="#/ranked" className="button">{hi ? 'सभी मंडियाँ' : 'All mandis'}</a>
           <a href="#/map" className="button"><MapIcon size={18} aria-hidden="true" />{t.mapTab}</a>
         </div>}
-        {!firstVisit && district.anchor && hasRanks && <AfterPaint minWidth={880} className="compact-map">
+        {!firstVisit && district.anchor && hasRanks && <AfterPaint enabled={comparisonPainted} idle minWidth={880} className="compact-map">
           <PanelBoundary fallback={null}><Suspense fallback={null}>
             <CompactMap district={district} districts={release.catalogue.districts}
               markets={result.ranked.slice(0, 5).flatMap((estimate) => {
@@ -688,7 +696,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
               })} t={t} />
           </Suspense></PanelBoundary>
         </AfterPaint>}
-        {!saved && <AfterPaint minWidth={880} className="scene-road"><Scene name="road" /></AfterPaint>}
+        {!saved && <AfterPaint enabled={comparisonPainted} idle minWidth={880} className="scene-road"><LazyScene name="road" /></AfterPaint>}
       </aside>
       </div>
       <footer className="data-note">
