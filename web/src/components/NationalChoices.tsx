@@ -17,7 +17,7 @@ export function popularCrops<T extends { id: string; reportingMarkets: number }>
 
 export type Choice = { id: string; names: Names; aliases?: readonly string[]; category?: string; note?: string }
 
-export function NationalChoices({ choices, language, searchLabel, t, format, choose, categories = false, limit = 20 }: {
+export function NationalChoices({ choices, language, searchLabel, t, format, choose, categories = false, limit = 20, releaseId }: {
   choices: readonly Choice[]
   language: Language
   searchLabel: string
@@ -26,26 +26,31 @@ export function NationalChoices({ choices, language, searchLabel, t, format, cho
   choose: (id: string) => void
   categories?: boolean
   limit?: number
+  releaseId?: string
 }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('')
-  const [visible, setVisible] = useState(limit)
+  const [page, setPage] = useState({ releaseId, visible: limit })
+  const visible = page.releaseId === releaseId ? page.visible : limit
+  const setVisible = (visible: number) => setPage({ releaseId, visible })
+  if (page.releaseId !== releaseId) setVisible(limit)
   const categoryId = useId()
   const list = useRef<HTMLUListElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const focusedOption = useRef<HTMLElement>(null)
+  const nextFocus = useRef<number | undefined>(undefined)
   useLayoutEffect(() => {
     if (!focusedOption.current || focusedOption.current.isConnected) return
     focusedOption.current = null
-    if (document.activeElement === document.body) search.current?.focus()
-  }, [choices])
-  const nextFocus = useRef<number | undefined>(undefined)
+    if (nextFocus.current === undefined && document.activeElement === document.body) search.current?.focus()
+  })
   useLayoutEffect(() => {
     if (nextFocus.current === undefined) return
     list.current?.querySelectorAll('button')[nextFocus.current]?.focus()
     nextFocus.current = undefined
   }, [visible])
   const allCategories = [...new Set(choices.flatMap(({ category }) => category ? [category] : []))].sort()
+  if (category && !allCategories.includes(category)) setCategory('')
   const labels: Record<string, string> = {
     cereal: t.categoryCereal, grain: t.categoryCereal, pulse: t.categoryPulse, oilseed: t.categoryOilseed,
     vegetable: t.categoryVegetable, fruit: t.categoryFruit, spice: t.categorySpice,
@@ -66,10 +71,11 @@ export function NationalChoices({ choices, language, searchLabel, t, format, cho
     </div>
     {categories && allCategories.length > 0 && <label className="national-field" htmlFor={categoryId}>
       <span>{t.cropCategory}</span>
-      <select id={categoryId} value={category} onChange={({ target }) => {
-        setCategory(target.value)
-        setVisible(limit)
-      }}>
+      <select id={categoryId} value={category} onFocus={({ currentTarget }) => { focusedOption.current = currentTarget }}
+        onChange={({ target }) => {
+          setCategory(target.value)
+          setVisible(limit)
+        }}>
         <option value="">{t.allCategories}</option>
         {allCategories.map((value) => <option key={value} value={value}>{labels[value] ?? t.categoryOther}</option>)}
       </select>
@@ -85,9 +91,10 @@ export function NationalChoices({ choices, language, searchLabel, t, format, cho
         </button>
       </li>)}
     </ul> : <p>{t.noMatches}</p>}
-    {results.length > visible && <button className="button" onClick={(event) => {
-      if (event.detail === 0) nextFocus.current = visible
-      setVisible(visible + limit)
-    }}>{t.showMore}</button>}
+    {results.length > visible && <button className="button" onFocus={({ currentTarget }) => { focusedOption.current = currentTarget }}
+      onClick={(event) => {
+        if (event.detail === 0) nextFocus.current = visible
+        setVisible(visible + limit)
+      }}>{t.showMore}</button>}
   </div>
 }

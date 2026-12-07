@@ -11,17 +11,18 @@ import './Health.css'
 
 type Result = { dated?: V2Entry; coverage?: V2ReleaseHealth; report: V2Entry['health'] }
 
-export default function NationalHealth({ entry, offline, currentDate, format, t, onManifest }: DatedProps & {
+export default function NationalHealth({ entry, saved, offline, currentDate, format, t, onManifest }: DatedProps & {
   t: Messages
   entry?: V2Entry
+  saved?: boolean
   offline: boolean
   currentDate: string
   onManifest: (value: Manifest) => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const [attempt, setAttempt] = useState(0)
-  const [load, setLoad] = useState<{ attempt: number; value: Result }>()
-  const value = load?.attempt === attempt ? load.value : undefined
+  const [load, setLoad] = useState<{ attempt: number; entry?: V2Entry; value: Result }>()
+  const value = load?.attempt === attempt && load.entry === entry ? load.value : undefined
   useEffect(() => { heading.current?.focus() }, [])
   useEffect(() => {
     let active = true
@@ -34,8 +35,8 @@ export default function NationalHealth({ entry, offline, currentDate, format, t,
       if (dated) onManifest(asManifest(dated))
       const details = dated ? await detailsReader.loadHealth(dated).catch(() => undefined) : undefined
       const report = offline ? dated?.health : refreshed?.health
-      if (active) setLoad({ attempt, value: { dated, coverage: details?.release, report: report ?? null } })
-    }).catch(() => { if (active) setLoad({ attempt, value: { report: null } }) })
+      if (active) setLoad({ attempt, entry, value: { dated, coverage: details?.release, report: report ?? null } })
+    }).catch(() => { if (active) setLoad({ attempt, entry, value: { report: null } }) })
     return () => { active = false }
   }, [entry, attempt, offline, onManifest])
   const dated = value?.dated ?? entry
@@ -47,7 +48,7 @@ export default function NationalHealth({ entry, offline, currentDate, format, t,
     <header><h1 tabIndex={-1} ref={heading}>{t.health}</h1><a className="button" href="#/about">{t.about}</a></header>
     {dated && <section className="state-panel stack compact">
       <h2>{t.releaseCoverage}</h2>
-      <CoverageDate entry={dated} {...{ currentDate, format, t }} saved={offline} />
+      <CoverageDate entry={dated} {...{ currentDate, format, t }} saved={offline || saved} />
       {value?.coverage && <p>{fill(t.healthMarketCount, { count: format.number(value.coverage.reportingMarkets) })}</p>}
     </section>}
     {!value && <div className="skeleton" role="status" aria-busy="true"><span className="sr-only">{t.loading}</span></div>}

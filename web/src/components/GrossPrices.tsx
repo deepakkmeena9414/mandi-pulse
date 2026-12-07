@@ -33,7 +33,7 @@ export default function GrossPrices({ route, entry, language, offline, currentDa
   const value = load?.key === key ? load.value : undefined
   const directory = Array.isArray(value) ? value : undefined
   const result = value === 'error' || Array.isArray(value) ? undefined : value
-  const latest = useRef<V2Entry>(undefined)
+  const latest = useRef<{ from?: V2Entry; entry: V2Entry }>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     if (document.scrollingElement) document.scrollingElement.scrollTop = 0
@@ -66,11 +66,12 @@ export default function GrossPrices({ route, entry, language, offline, currentDa
       }
       try {
         try {
-          await select(attempt ? await comparison.loadEntry() : latest.current ?? entry ?? await comparison.loadEntry())
+          const successor = latest.current?.from === entry ? latest.current?.entry : undefined
+          await select(attempt ? await comparison.loadEntry() : successor ?? entry ?? await comparison.loadEntry())
         } catch (error) {
           if (!active || !(error instanceof comparison.V2LoadError) || error.code !== 'retired') throw error
           const successor = await comparison.loadEntry()
-          if (active) latest.current = successor
+          if (active) latest.current = { from: entry, entry: successor }
           await select(successor)
         }
       } catch {
@@ -108,7 +109,8 @@ export default function GrossPrices({ route, entry, language, offline, currentDa
     </section> : directory && !directory.length ? <p className="state-panel" role="status">{t.noSavedPrices}</p>
       : !value ? <div className="skeleton" role="status" aria-busy="true"><span className="sr-only">{t.loading}</span></div>
       : !stateId ? <NationalChoices key="states" choices={states.map(({ id, names, sourceLabels }) => ({ id, names, aliases: sourceLabels }))}
-        {...{ t, format, language }} limit={36} searchLabel={t.searchStates} choose={(id) => { window.location.hash = grossRoute(id) }} />
+        {...{ t, format, language }} limit={36} releaseId={result?.entry.pointer.releaseId}
+        searchLabel={t.searchStates} choose={(id) => { window.location.hash = grossRoute(id) }} />
       : directory ? <NationalChoices key={stateId} choices={directory.filter(({ state }) => state.id === stateId)
         .map(({ crop }) => ({ ...crop, aliases: [crop.sourceLabel] }))}
         {...{ t, format, language }} categories searchLabel={t.searchCrop} choose={(id) => {
@@ -118,7 +120,8 @@ export default function GrossPrices({ route, entry, language, offline, currentDa
       : !result?.index && !part ? <p className="state-panel">{t.noStateReports}</p>
       : !cropId && result?.index ? <NationalChoices key={stateId} choices={result.index.crops.map((item) => ({
         ...item, aliases: [item.sourceLabel],
-      }))} {...{ t, format, language }} categories searchLabel={t.searchCrop} choose={(id) => { window.location.hash = grossRoute(stateId, id) }} />
+      }))} {...{ t, format, language }} categories releaseId={result.entry.pointer.releaseId}
+        searchLabel={t.searchCrop} choose={(id) => { window.location.hash = grossRoute(stateId, id) }} />
       : part ? <>
         {part.observations.map((row) => {
           const market = part.document.markets.find(({ id }) => id === row.marketId)!
