@@ -339,6 +339,38 @@ it('limits 250 crops to 20 and searches exact, English and Hindi labels', async 
   await until(() => expect(host.textContent).toContain(en.excludedUnit))
 })
 
+it('uses exactly six data requests for a cold manual Ujjain Soybean comparison', async () => {
+  await pick()
+  await click('Soybean')
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  expect(requests().map((url) => url.split('/data/v2/').at(-1))).toEqual([
+    'latest.json', 'health.json', ...['catalogue.json', 'states/mp.json', 'districts/mp-ujjain.json', 'quotes/mp/soybean.json']
+      .map((path) => base.slice('data/v2/'.length) + path),
+  ])
+})
+
+it.each(['connection transition', 'failed check'] as const)('revalidates a cold picker selection after a %s', async (reason) => {
+  await pick()
+  if (reason === 'connection transition') {
+    online = false
+    await act(async () => window.dispatchEvent(new Event('offline')))
+    online = true
+    await act(async () => window.dispatchEvent(new Event('online')))
+  } else {
+    files.set(latestPath, null)
+    await navigate('#/health')
+    await until(() => expect(button(en.retry)).toBeTruthy())
+    await navigate('#/')
+    await step(en.chooseCrop)
+  }
+  publishSuccessor()
+  fetchFile.mockClear()
+  await click('Soybean')
+  await until(() => showCapture(successorCapture))
+  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(1)
+  expect(requests()).toContainEqual(expect.stringContaining(successorBase + 'quotes/mp/soybean.json'))
+})
+
 it('searches districts by either script and shows dated zero quotes with alternatives', async () => {
   await enter()
   await click('Madhya Pradesh')
@@ -355,7 +387,7 @@ it('searches districts by either script and shows dated zero quotes with alterna
   expect(host.textContent).toContain('22 Nov')
   expect(host.textContent).toContain(en.nearbyDistricts)
   expect(requests().map((url) => url.split('/').at(-1)))
-    .toEqual(['latest.json', 'health.json', 'catalogue.json', 'mp.json', 'mp-ujjain.json', 'latest.json', 'health.json'])
+    .toEqual(['latest.json', 'health.json', 'catalogue.json', 'mp.json', 'mp-ujjain.json'])
 })
 
 it('offers a polygon match and requires confirmation', async () => {
@@ -638,10 +670,11 @@ it.each([
   expect(host.textContent).not.toContain(en.showMore)
   expect(button('Buckwheat').textContent).toContain(en.localCrop)
   fetchFile.mockClear()
+  files.set(latestPath, null)
   await click('Buckwheat')
   await until(() => expect(host.querySelector('.today .context-chips')?.textContent).toContain('Buckwheat'))
   expect(requests()).toContainEqual(expect.stringContaining(successorBase + 'quotes/mp/buckwheat.json'))
-  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(1)
+  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(0)
 })
 
 it('refreshes the open exclusions panel with the crop picker', async () => {
@@ -765,7 +798,7 @@ it('revalidates a saved fallback before treating a crop selection as live', asyn
   expect(loadSettings().cropId).toBe('wheat')
 })
 
-it('waits for reconnect validation before committing a crop removed by the successor', async () => {
+it('offers the successor choices when reconnect rejects a removed crop', async () => {
   const latest = await refreshRace({ reconnect: true })
   fetchFile.mockClear()
   await click('Soybean')
@@ -774,12 +807,19 @@ it('waits for reconnect validation before committing a crop removed by the succe
   expect(host.querySelector('.today')).toBeNull()
   expect(loadSettings()).toMatchObject(selection)
   await latest.finish()
-  await until(() => expect(host.querySelector('main [role=alert]')?.textContent).toContain(en.error))
+  await until(() => showCapture(successorCapture))
+  await step(en.chooseCrop)
+  expect(button('Buckwheat')).toBeTruthy()
+  expect(host.querySelector('.national-options')?.textContent).not.toContain('Wheat')
+  expect(host.textContent).not.toContain(en.retry)
+  expect(button(en.backToSaved)).toBeTruthy()
   expect(host.querySelector('.today')).toBeNull()
   expect(loadSettings()).toMatchObject(selection)
   expect([...cache.keys()].some((key) => key.includes('/selection/mp/mp-ujjain/wheat'))).toBe(false)
   expect(requests()).toContainEqual(expect.stringContaining(successorBase + 'states/mp.json'))
   expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(0)
+  await click('Buckwheat')
+  await until(() => expect(loadSettings().cropId).toBe('buckwheat'))
 })
 
 it('checks the catalogue on Change area without a reconnect', async () => {
@@ -871,6 +911,22 @@ it('focuses the location retry when the focused shortlist is invalidated', async
   expect(window.location.hash).toBe(route)
 })
 
+it('focuses the shortlist heading after a successful keyboard location retry', async () => {
+  const latest = await refreshRace({ reconnect: true })
+  await click('Soybean')
+  await click(en.back)
+  await step(en.chooseDistrict)
+  await locate(75.78, 23.18, 100)
+  await step(en.locationConfirm)
+  button('Ujjain').focus()
+  await latest.finish()
+  await until(() => showCapture(successorCapture))
+  expect(document.activeElement).toBe(button(en.location))
+  await locate(75.78, 23.18, 100)
+  await step(en.locationConfirm)
+  expect(button('Ujjain district')).toBeTruthy()
+})
+
 it('keeps keyboard focus on the Excluded crops disclosure', async () => {
   await pick()
   const trigger = button(en.excludedCrops)
@@ -879,6 +935,61 @@ it('keeps keyboard focus on the Excluded crops disclosure', async () => {
   await until(() => expect(host.querySelector('.state-panel strong')?.textContent).toBe('Egg'))
   expect(trigger.getAttribute('aria-expanded')).toBe('true')
   expect(document.activeElement).toBe(trigger)
+})
+
+it('restores focus to the disclosure after a successful exclusions retry', async () => {
+  const path = base + 'health/mp.json'
+  files.set(path, null)
+  await pick()
+  await click(en.excludedCrops)
+  await until(() => expect(button(en.retry)).toBeTruthy())
+  button(en.retry).focus()
+  files.delete(path)
+  await click(en.retry)
+  await until(() => expect(host.querySelector('.state-panel strong')?.textContent).toBe('Egg'))
+  expect(document.activeElement).toBe(button(en.excludedCrops))
+})
+
+it('marks the stable status as saved and offers Retry when only stable health fails', async () => {
+  saveSettings({ ...loadSettings(), ...selection })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  files.set(stableHealth, null)
+  await navigate('#/health')
+  await until(() => expect(button(en.retry)).toBeTruthy())
+  const health = host.querySelector('.health')!
+  expect(health.textContent).toContain(en.cachedReport)
+  expect(health.textContent).not.toContain(en.healthLast)
+  expect(health.querySelector('time[datetime="2026-12-06T09:30:00Z"]')).toBeTruthy()
+  expect(health.textContent).toContain(en.healthMarketCount.replace('{count}', '4'))
+  files.delete(stableHealth)
+  await click(en.retry)
+  await until(() => expect(health.textContent).toContain(en.healthLast))
+  expect(health.textContent).not.toContain(en.cachedReport)
+  expect(health.querySelector('[role=alert]')).toBeNull()
+})
+
+it.each([false, true])('rechecks direct Reported prices on reconnect (pointer fails: %s)', async (failed) => {
+  history.replaceState(null, '', '/#/reported')
+  await open()
+  await until(() => expect(button('Madhya Pradesh')).toBeTruthy())
+  online = false
+  await act(async () => window.dispatchEvent(new Event('offline')))
+  await until(() => expect(host.textContent).toContain('Cached as of'))
+  publishSuccessor()
+  if (failed) files.set(latestPath, null)
+  const latest = delayNext(latestPath)
+  fetchFile.mockClear()
+  online = true
+  await act(async () => window.dispatchEvent(new Event('online')))
+  await latest.started()
+  await latest.finish()
+  await until(() => {
+    showCapture(failed ? predecessorCapture : successorCapture)
+    expect(host.textContent?.includes('Cached as of')).toBe(failed)
+    expect(button(failed ? 'Madhya Pradesh' : 'Madhya Pradesh (MP)')).toBeTruthy()
+  })
+  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(1)
 })
 
 it('keeps Data Health Retry focused while the successor health shard fails', async () => {

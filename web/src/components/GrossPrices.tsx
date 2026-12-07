@@ -35,6 +35,7 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
   const directory = Array.isArray(value) ? value : undefined
   const result = value === 'error' || Array.isArray(value) ? undefined : value
   const latest = useRef<{ from?: V2Entry; entry: V2Entry; saved?: boolean }>(undefined)
+  const needsCheck = useRef(offline)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     if (document.scrollingElement) document.scrollingElement.scrollTop = 0
@@ -42,6 +43,7 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
   }, [route])
   useEffect(() => {
     let active = true
+    if (offline) needsCheck.current = true
     const save = (value: Result | Directory | 'error') => { if (active) setLoad({ key, value }) }
     void Promise.all([loadV2Comparison(), loadV2Details()]).then(async ([comparison, reader]) => {
       if (!active) return
@@ -52,10 +54,12 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
         save({ entry: cached.entry, part: cached, saved: true, index: cached.index })
         return true
       }
+      const previous = latest.current?.from === entry ? latest.current : undefined
+      let current = previous?.entry ?? entry
       if (offline && cropId && await fromCache()) return
       if (offline && !cropId) {
         const directory = await reader.listSavedGross()
-        if (directory.some(({ state }) => !stateId || state.id === stateId) || !entry) {
+        if (directory.some(({ state }) => !stateId || state.id === stateId) || !current) {
           save(directory)
           return
         }
@@ -68,15 +72,16 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
         const part = cropId && index ? await reader.loadGross(current, stateId, cropId, partId) : undefined
         save({ entry: current, index, part, saved })
       }
-      const previous = latest.current?.from === entry ? latest.current : undefined
-      let current = previous?.entry ?? entry
       let cached = offline || (previous?.saved ?? saved)
       try {
-        if (!offline && (!current || !previous && saved || attempt)) {
+        if (!offline && (!current || needsCheck.current || !previous && saved || attempt)) {
           const refreshed = await comparison.loadEntry().catch(() => undefined)
           cached = !refreshed
           current = refreshed ?? current
-          if (active && current) latest.current = { from: entry, entry: current, saved: cached }
+          if (active) {
+            needsCheck.current = false
+            if (current) latest.current = { from: entry, entry: current, saved: cached }
+          }
         }
         if (!current) { if (!(await fromCache())) save('error'); return }
         try {

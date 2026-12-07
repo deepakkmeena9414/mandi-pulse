@@ -9,8 +9,7 @@ import type { DatedProps } from './NationalDated'
 import type { Messages } from '../i18n/en'
 import './Health.css'
 
-type Result = { dated?: V2Entry; coverage?: V2ReleaseHealth; report: V2Entry['health']; saved?: boolean }
-const incomplete = (value: Result) => !value.report || !value.coverage
+type Result = { dated?: V2Entry; coverage?: V2ReleaseHealth; report: V2Entry['health']; saved?: boolean; liveStatus?: boolean }
 
 export default function NationalHealth({ entry, saved, offline, currentDate, format, t, onManifest }: DatedProps & {
   t: Messages
@@ -25,7 +24,8 @@ export default function NationalHealth({ entry, saved, offline, currentDate, for
   const [attempt, setAttempt] = useState(0)
   const [load, setLoad] = useState<{ attempt: number; entry?: V2Entry; value: Result }>()
   const value = load?.attempt === attempt && load.entry === entry ? load.value : undefined
-  const showRetry = value ? incomplete(value) : load && incomplete(load.value)
+  const latest = value ?? load?.value
+  const showRetry = latest && (!latest.coverage || !latest.report || (!offline && latest.liveStatus === false))
   useEffect(() => { heading.current?.focus() }, [])
   useLayoutEffect(() => {
     if (!showRetry && retryFocused.current && document.activeElement === document.body) heading.current?.focus()
@@ -40,13 +40,16 @@ export default function NationalHealth({ entry, saved, offline, currentDate, for
       if (dated) onManifest(asManifest(dated))
       const details = dated ? await detailsReader.loadHealth(dated).catch(() => undefined) : undefined
       const cachedReport = dated?.health ?? details?.status ?? null
-      const show = (report: Result['report'], saved?: boolean) => {
-        if (active) setLoad({ attempt, entry, value: { dated, coverage: details?.release, report, saved } })
+      const show = (report: Result['report'], saved?: boolean, liveStatus?: boolean) => {
+        if (active) setLoad((current) => ({
+          attempt, entry, value: { dated, coverage: details?.release, report, saved,
+            liveStatus: liveStatus ?? (current?.value.liveStatus === false ? false : undefined) },
+        }))
       }
       if (entry && cachedReport) show(cachedReport, saved)
       // Current slot status is independent of the immutable coverage shown above it.
       const refreshed = await checked
-      show(refreshed?.health ?? cachedReport, !refreshed)
+      show(refreshed?.health ?? cachedReport, saved || !refreshed, Boolean(refreshed?.health))
     }).catch(() => { if (active) setLoad({ attempt, entry, value: { report: null } }) })
     return () => { active = false }
   }, [entry, attempt, offline, saved, onManifest])
@@ -71,7 +74,7 @@ export default function NationalHealth({ entry, saved, offline, currentDate, for
         onClick={() => setAttempt(attempt + 1)}>{t.retry}</button>
     </section>}
     {report && <section className="state-panel stack compact">
-      <h2>{cached ? t.cachedReport : t.healthLast}</h2>
+      <h2>{value?.liveStatus ? t.healthLast : t.cachedReport}</h2>
       <p>{slotLabels[report.dueSlot.status]} · <time dateTime={report.dueSlot.scheduledAt}>{format.timestamp(report.dueSlot.scheduledAt)} IST</time></p>
       {!!report.incidents.length && <p>{t.updateFailed}</p>}
       <ul className="stack compact" role="list">{report.feeds.map(({ source, targetDate, checkedAt, status }) =>
