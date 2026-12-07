@@ -4,8 +4,8 @@ import type { Settings } from '../lib/settings'
 import type { Messages } from '../i18n/en'
 import { LanguageGrid } from './LanguageGrid'
 
-export function SettingsScreen({ settings, update, t }: {
-  settings: Settings; update: (settings: Partial<Settings>) => void; t: Messages
+export function SettingsScreen({ settings, update, t, onContinue }: {
+  settings: Settings; update: (settings: Partial<Settings>) => void; t: Messages; onContinue?: () => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
@@ -15,7 +15,7 @@ export function SettingsScreen({ settings, update, t }: {
       <h1 tabIndex={-1} ref={heading}>{t.chooseLanguage}</h1>
     </header>
     <LanguageGrid language={settings.language} choose={(language) => update({ language })} t={t} />
-    <a className="button primary full language-next" href="#/">{t.next}</a>
+    <a className="button primary full language-next" href="#/" onClick={onContinue}>{t.next}</a>
     <div className="settings-links">
       <a className="button" href="#/onboarding">{t.onboarding}</a>
       <a className="button" href="#/health">{t.health}</a>

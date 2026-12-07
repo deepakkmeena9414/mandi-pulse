@@ -57,12 +57,19 @@ interface InstallPrompt extends Event {
   prompt: () => Promise<unknown>
 }
 
+function AppLoading() {
+  const loading = nationalEnabled
+    ? document.documentElement.lang === 'hi-IN' ? hiWelcome.loading : enWelcome.loading
+    : 'लोड हो रहा है…'
+  return <p className="page" role="status">{loading}</p>
+}
+
 export function App() {
   return <PanelBoundary fallback={<main className="page"><section className="state-panel" role="alert">
     <h1>{enWelcome.screenError}</h1>
     <button className="button primary" onClick={() => window.location.reload()}>{enWelcome.reloadToRetry}</button>
   </section></main>}>
-    <Suspense fallback={<p className="page" role="status">लोड हो रहा है…</p>}><LocalizedApp /></Suspense>
+    <Suspense fallback={<AppLoading />}><LocalizedApp /></Suspense>
   </PanelBoundary>
 }
 
@@ -390,6 +397,11 @@ function LocalizedApp() {
     if (welcome) welcomeHeading.current?.focus({ preventScroll: true })
   }, [welcome])
 
+  function completeWelcome() {
+    update({ nationalLanguageChosen: true })
+    setChoosingLanguage(false)
+  }
+
   function renderScreen(t: ComparisonMessages) {
     const offlineLoadError = useCatalogueDefault ? t.noSavedPrices : t.errorOfflineBody
     const loadError = selectedData?.status === 'error'
@@ -402,7 +414,8 @@ function LocalizedApp() {
         selection={savedNationalSelection} {...{ offline, format, t }} language={settings.language} />}</ScreenCopy>
     </LazyPanel>
     if (isSettings) return <LazyPanel key="settings" t={t} back={backToComparison}>
-      <ScreenCopy t={t} language={settings.language}>{(t) => <SettingsScreen {...{ settings, update, t }} />}</ScreenCopy>
+      <ScreenCopy t={t} language={settings.language}>{(t) => <SettingsScreen {...{ settings, update, t }}
+        onContinue={nationalEnabled && choosingLanguage ? completeWelcome : undefined} />}</ScreenCopy>
     </LazyPanel>
     if (nationalEnabled) return <LazyPanel key="national" t={t} back={backToComparison}>
       <NationalFlow {...{ settings, update, route, offline, now, currentDate, format, t }} onManifest={setNationalManifest} />
@@ -485,10 +498,7 @@ function LocalizedApp() {
         {comparisonCopy ? renderScreen(comparisonCopy) : <section className="national national-area stack">
           <header className="national-heading"><h1 ref={welcomeHeading} tabIndex={-1}>{t.chooseLanguage}</h1></header>
           <LanguageGrid language={settings.language} choose={(language) => update({ language })} t={t} availableOnly />
-          <button className="button primary full" onClick={() => {
-            update({ nationalLanguageChosen: true })
-            setChoosingLanguage(false)
-          }}>{t.next}</button>
+          <button className="button primary full" onClick={completeWelcome}>{t.next}</button>
           <p className="meta">{t.languageTrust}</p>
         </section>}
       </main>

@@ -86,12 +86,13 @@ const contentTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': '
   '.json': 'application/json', '.webmanifest': 'application/manifest+json',
   '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png' }
 
-function startServer(dist, data) {
+function startServer(dist, data, workerScripts) {
   const compressed = new Map()
   const server = createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost')
     if (url.pathname.startsWith(base)) {
       const name = url.pathname.slice(base.length) || 'index.html'
+      if (name === 'sw.js') workerScripts.push(performance.timeOrigin + performance.now())
       const root = name.startsWith('data/v2/') ? data : dist
       const path = resolve(root, root === data ? name.slice('data/v2/'.length) : name)
       if (relative(root, path).startsWith('..')) return response.writeHead(404).end()
@@ -120,7 +121,7 @@ async function pickComparison(page, origin, journey, language, verifyFocus = fal
   const hindi = language === 'hi'
   const [state, district, crop] = journey.labels.map((names) => names[language])
   const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' })
-  await page.goto(origin + base)
+  await page.goto(origin + base, { waitUntil: 'commit' })
   if (hindi) await button('हिन्दी Hindi').click()
   await button(hindi ? 'आगे बढ़ें' : 'Continue').click()
   const stateHeading = page.getByRole('heading', { name: hindi ? 'अपना राज्य या केंद्र शासित प्रदेश चुनें' : 'Choose your state or UT' })
@@ -134,19 +135,46 @@ async function pickComparison(page, origin, journey, language, verifyFocus = fal
   await page.getByRole('searchbox', { name: hindi ? 'ज़िला खोजें' : 'Search districts' }).fill(district)
   await button(district).click()
   await page.getByRole('searchbox', { name: hindi ? 'फसल खोजें' : 'Search crops' }).fill(crop)
-  const selected = performance.now()
-  await button(new RegExp(`^${crop.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s`)).click()
-  return selected
+  const choice = button(new RegExp(`^${crop.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s`))
+  await choice.evaluate((element) => {
+    element.addEventListener('click', () => globalThis.performance.mark('audit-selection'), { once: true })
+  })
+  await choice.click()
 }
 
-async function measure(browser, origin, journey, language, theme, width) {
+async function measure(browser, origin, workerScripts, precache, journey, language, theme, width, entry, worker) {
   const context = await browser.newContext({ viewport: { width, height: 810 }, isMobile: true,
-    hasTouch: true, colorScheme: theme, reducedMotion: 'reduce', serviceWorkers: 'block', timezoneId: 'Asia/Kolkata' })
+    hasTouch: true, colorScheme: theme, reducedMotion: 'reduce', serviceWorkers: worker ? 'allow' : 'block',
+    timezoneId: 'Asia/Kolkata' })
   try {
     await context.route('**/*', (route) => route.request().url().startsWith(origin + base) ? route.continue() : route.abort())
+    const { stateId, districtId, cropId } = journey
+    const saved = entry === 'saved' ? {
+      language, theme: 'system', textScale: 100, alertWhenPays: true, nationalLanguageChosen: true,
+      stateId, districtId, cropId, lot: null,
+      trip: { vehicleId: 'tractor', loadQuintals: 20, minimumGainPerTrip: 1000, rates: {}, overridesByDistrict: {} },
+    } : null
+    const fixedTime = Date.parse(`${journey.arrivalDate}T15:30:00+05:30`)
+    await context.addInitScript(({ settings, fixedTime, origin }) => {
+      if (globalThis.location.origin !== origin) return
+      const { Date, document, MutationObserver, performance } = globalThis
+      // Freeze quote freshness without replacing the browser's paint and navigation clock.
+      globalThis.Date = new Proxy(Date, {
+        apply: () => new Date(fixedTime).toString(),
+        construct: (target, args, newTarget) => Reflect.construct(target, args.length ? args : [fixedTime], newTarget),
+        get: (target, key, receiver) => key === 'now' ? () => fixedTime : Reflect.get(target, key, receiver),
+      })
+      if (settings) globalThis.localStorage.setItem('mandi-pulse.settings.v1', JSON.stringify(settings))
+      const observer = new MutationObserver(() => {
+        const comparison = document.querySelector('.today .hero, .today .state-panel')
+        if (!comparison || !comparison.getClientRects().length) return
+        observer.disconnect()
+        globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(() => performance.mark('audit-comparison-paint')))
+      })
+      observer.observe(document, { attributes: true, childList: true, subtree: true })
+    }, { settings: saved, fixedTime, origin })
     const page = await context.newPage()
     page.setDefaultTimeout(20_000)
-    await page.clock.setFixedTime(new Date(`${journey.arrivalDate}T15:30:00+05:30`))
     if (values.throttle) {
       const cdp = await context.newCDPSession(page)
       await cdp.send('Network.enable')
@@ -155,19 +183,51 @@ async function measure(browser, origin, journey, language, theme, width) {
         downloadThroughput: 50_000, uploadThroughput: 50_000, connectionType: 'cellular3g' })
     }
     const requests = []
+    const installationRequests = []
     const errors = []
+    const scriptCount = workerScripts.length
     page.on('pageerror', (error) => errors.push(error.message))
-    page.on('response', (response) => requests.push(response))
-    let selected
+    page.on('response', (response) => {
+      if (response.url() !== origin + base + 'sw.js') requests.push(response)
+    })
+    context.on('response', (response) => {
+      if (response.request().serviceWorker() && response.url() !== origin + base + 'sw.js') {
+        installationRequests.push(response)
+      }
+    })
+    let paint
     try {
-      selected = await pickComparison(page, origin, journey, language)
-      await page.locator('.today .hero, .today .state-panel').first().waitFor({ state: 'visible' })
+      if (saved) await page.goto(origin + base, { waitUntil: 'commit' })
+      else await pickComparison(page, origin, journey, language)
+      await page.waitForFunction(() => globalThis.performance.getEntriesByName('audit-comparison-paint').length)
+      paint = await page.evaluate((entry) => {
+        const { performance } = globalThis
+        return {
+          origin: performance.timeOrigin,
+          painted: performance.getEntriesByName('audit-comparison-paint')[0].startTime,
+          started: entry === 'saved' ? 0 : performance.getEntriesByName('audit-selection')[0].startTime,
+        }
+      }, entry)
     } catch (error) {
       const screen = await page.locator('main').innerText({ timeout: 500 }).catch(() => '')
-      throw new Error(`${journey.districtId}/${journey.cropId} ${language} ${theme} ${width}: ${screen.slice(0, 400)}`, { cause: error })
+      throw new Error(`${entry} ${districtId}/${cropId} ${language} ${theme} ${width} worker=${worker}: ${errors.join(', ') || screen.slice(0, 400)}`, { cause: error })
     }
-    const selectionMs = Math.round(performance.now() - selected)
     await page.evaluate('document.fonts.ready.then(() => undefined)')
+    let workerDelay
+    if (worker) {
+      await page.waitForFunction(() => globalThis.navigator.serviceWorker.controller)
+      assert.equal(workerScripts.length - scriptCount, 1, 'Expected one cold worker script request')
+      // The worker script must reach the server before its install handler can request any precache assets.
+      workerDelay = workerScripts[scriptCount] - (paint.origin + paint.painted)
+      if (!values.record) assert(workerDelay >= 0,
+        `${entry} ${districtId}/${cropId} ${language} ${theme} ${width}: worker script reached server ${(-workerDelay).toFixed(1)} ms before useful paint marker`)
+      assert.deepEqual(installationRequests.map((response) => {
+        assert(response.ok(), `Precache failed: ${new URL(response.url()).pathname}`)
+        return new URL(response.url()).pathname.slice(base.length)
+      }).sort(), [...precache].sort(), 'Cold worker must fetch the full precache')
+    } else {
+      assert.equal(workerScripts.length, scriptCount, 'Worker traffic in the blocked context')
+    }
     await page.waitForLoadState('networkidle')
     assert.deepEqual(errors, [], 'Page errors during comparison')
     const entries = await Promise.all(requests.map(async (response) => {
@@ -182,8 +242,9 @@ async function measure(browser, origin, journey, language, theme, width) {
     assert.equal(sum('data'), journey.bytes, 'Browser requests must match the six expected data files')
     const shell = sum('shell')
     const fonts = sum('fonts')
-    return { journey, language, theme, width, entries, shell, fonts, data: sum('data'),
-      bytes: shell + fonts + sum('data'), selectionMs }
+    return { journey, language, theme, width, entry, worker, entries, shell, fonts, data: sum('data'),
+      bytes: shell + fonts + sum('data'), paintMs: Math.round(paint.painted - paint.started),
+      workerDelay: workerDelay?.toFixed(1) ?? '—' }
   } finally {
     await context.close()
   }
@@ -287,10 +348,11 @@ function moduleBytes(dist, name) {
   return [...counts].sort((a, b) => b[1] - a[1])
 }
 
-function report(dist, results) {
-  console.log(table(['Journey', 'Language', 'Theme', 'Width', 'Requests', 'Shell', 'Fonts', 'Data', 'Total', 'Selection ms'],
-    results.map((r) => [`${r.journey.districtId}/${r.journey.cropId}`, r.language, r.theme, r.width,
-      r.entries.length, r.shell, r.fonts, r.data, r.bytes, r.selectionMs])))
+function report(dist, results, worker, precache) {
+  console.log(table(['Journey', 'Entry', 'Language', 'Theme', 'Width', 'Worker', 'Requests', 'Shell', 'Fonts',
+    'Data', 'Total', 'To paint (ms)', 'Worker script after paint (ms)'],
+    results.map((r) => [`${r.journey.districtId}/${r.journey.cropId}`, r.entry, r.language, r.theme, r.width,
+      r.worker ? 'on' : 'off', r.entries.length, r.shell, r.fonts, r.data, r.bytes, r.paintMs, r.workerDelay])))
   const shell = new Map()
   for (const { entries, language } of results) {
     for (const { name, bytes, family } of entries) {
@@ -311,8 +373,6 @@ function report(dist, results) {
   if (modules.length) {
     console.log('\n' + table(['Chunk', 'Module', 'Minified raw bytes', 'English gzip share (est.)', 'Hindi gzip share (est.)'], modules))
   }
-  const worker = readFileSync(join(dist, 'sw.js'))
-  const precache = JSON.parse(/^const shell = (\[.*\])$/m.exec(worker.toString('utf8'))[1])
   const precacheBytes = precache.reduce((total, name) => {
     const raw = readFileSync(join(dist, name))
     return total + (/\.(woff2|png)$/.test(name) ? raw.length : gzipBytes(raw))
@@ -339,25 +399,35 @@ async function run() {
     process.chdir(web)
     await build({ mode: 'national', logLevel: 'error', build: { outDir: dist, sourcemap: 'hidden' } })
   }
-  const server = await startServer(dist, data)
+  const typical = journeys.find(({ stateId, districtId, cropId }) =>
+    stateId === 'mp' && districtId === 'mp-ujjain' && cropId === 'soybean')
+  assert(typical || !values.throttle, 'Throttled audit requires the Ujjain soybean saved-selection fixture')
+  const worker = readFileSync(join(dist, 'sw.js'))
+  const precache = JSON.parse(/^const shell = (\[.*\])$/m.exec(worker.toString('utf8'))[1])
+  const workerScripts = []
+  const server = await startServer(dist, data, workerScripts)
   const origin = `http://127.0.0.1:${server.address().port}`
   try {
     const results = []
     const viewports = values.matrix ? [['light', 320], ['dark', 320], ['light', 430], ['dark', 430]] : [['light', 320]]
-    for (const journey of journeys) {
+    const cases = journeys.map((journey) => ({ entry: 'manual', journey }))
+    if (values.throttle) cases.push({ entry: 'saved', journey: typical })
+    for (const { entry, journey } of cases) {
       for (const language of ['en', 'hi']) {
         for (const [theme, width] of viewports) {
-          const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH,
-            args: values['single-process'] ? launchArgs : [] })
-          try {
-            results.push(await measure(browser, origin, journey, language, theme, width))
-          } finally {
-            await browser.close()
+          for (const enabled of values.throttle ? [false, true] : [false]) {
+            const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH,
+              args: values['single-process'] ? launchArgs : [] })
+            try {
+              results.push(await measure(browser, origin, workerScripts, precache, journey, language, theme, width, entry, enabled))
+            } finally {
+              await browser.close()
+            }
           }
         }
       }
     }
-    report(dist, results)
+    report(dist, results, worker, precache)
     if (values.verify) {
       const checks = []
       for (const language of ['en', 'hi']) {
@@ -371,7 +441,7 @@ async function run() {
           }
         }
       }
-      console.log('\n' + table(['Language', 'Theme', 'Installed/offline, retry, focus, targets', 'Precached assets'], checks))
+      console.log('\n' + table(['Language', 'Theme', 'Installed/offline, retry, focus, targets', 'Cache entries'], checks))
     }
     if (!values.record) {
       for (const result of results) {
@@ -381,7 +451,9 @@ async function run() {
         assert(files.some((file) => file.startsWith(`assets/${result.language}-comparison-`)))
         assert(!files.some((file) => file.startsWith(`assets/${inactiveLanguage}-comparison-`) || /-screens-[^/]+\.js$/.test(file)),
           'Inactive language and secondary copy must stay off the foreground')
-        if (values.throttle) assert(result.selectionMs <= 5_000, 'Comparison exceeded 5 s after selection')
+        if (values.throttle && result.entry === 'manual') {
+          assert(result.paintMs <= 5_000, 'Comparison exceeded 5 s after crop selection')
+        }
       }
     }
   } finally {

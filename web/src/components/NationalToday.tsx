@@ -58,6 +58,29 @@ export function NationalToday({ snapshot, currentDate, now, format, t, settings,
   const view = route === '#/map' || detail?.[2] ? 'map' : route === '#/alerts' ? 'alerts' : 'today'
   const [confirmedEntry, setConfirmedEntry] = useState<typeof entry>()
   useEffect(() => {
+    if (!import.meta.env.PROD || view !== 'today' || detailId || pending ||
+      !('serviceWorker' in navigator) || navigator.serviceWorker.controller) return
+    let active = true
+    let painted = 0
+    let install = 0
+    const frame = requestAnimationFrame(() => {
+      // Let layout discover the active fonts and give the comparison a frame before installing.
+      painted = requestAnimationFrame(() => {
+        void document.fonts.ready.then(() => {
+          if (!active) return
+          // Start in the next task, after the frame's paint callbacks have finished.
+          install = window.setTimeout(() => window.dispatchEvent(new Event('mandi-comparison-painted')), 0)
+        })
+      })
+    })
+    return () => {
+      active = false
+      cancelAnimationFrame(frame)
+      cancelAnimationFrame(painted)
+      window.clearTimeout(install)
+    }
+  }, [view, detailId, pending])
+  useEffect(() => {
     let active = true
     if (view === 'alerts' && !offline && !pending && !snapshot.saved) {
       void loadV2Comparison().then((reader) => reader.recheckHealth(entry)).then((report) => {
