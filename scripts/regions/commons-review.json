@@ -26,6 +26,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
       },
+      "place": {
+        "en": "Ross and Smith Islands",
+        "hi": "रॉस और स्मिथ द्वीप"
+      },
       "sha256": "71f255aed6c8de14b0bbf5e6358dd955a611f6688b7f04dfccbbd577323e0fb2",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/90/Ross_and_Smith_island%2C_Andaman_Nicobar_Island.jpg/1920px-Ross_and_Smith_island%2C_Andaman_Nicobar_Island.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -59,6 +63,10 @@
         "ObjectName": "Araku Agricultural fields",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "place": {
+        "en": "Araku Valley",
+        "hi": "अराकू घाटी"
       },
       "sha256": "e326cd6587ebaaf2e9e16fed485073d68c9fbddf2d0bff940f871fc8872888c6",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5f/Araku_Agricultural_fields.jpg/1920px-Araku_Agricultural_fields.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
@@ -103,6 +111,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
       },
+      "place": {
+        "en": "Ziro Valley",
+        "hi": "ज़ीरो घाटी"
+      },
       "sha256": "19ab741f285b94ab464ca45875fa0ca30c7dd6faae9494619b5803159affaf97",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/61/Ziro_valley_of_Aruncahl_in_summer_season.jpg/1920px-Ziro_valley_of_Aruncahl_in_summer_season.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -136,6 +148,10 @@
         "ObjectName": "Tea garden of Assam",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "place": {
+        "en": "Tea garden, Assam",
+        "hi": "चाय बागान, असम"
       },
       "sha256": "ab665be29a22556b03c934a302d2f5a517c472a0035c81173bb2328c41e872f4",
       "thumbnail": "https://upload.wikimedia.org/wikipedia/commons/6/6e/Tea_garden_of_Assam.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled"
@@ -171,6 +187,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
       },
+      "place": {
+        "en": "Saptaparni Caves, Rajgir",
+        "hi": "सप्तपर्णी गुफाएँ, राजगीर"
+      },
       "sha256": "910ccc8cab061cbdb21ad13570af946d9caac4dd49e26df2f4aa40cbf63fec69",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/52/Saptaparni_Caves%2C_Rajgir.jpg/1920px-Saptaparni_Caves%2C_Rajgir.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -205,6 +225,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
       },
+      "place": {
+        "en": "Chitrakote Falls",
+        "hi": "चित्रकोट जलप्रपात"
+      },
       "sha256": "cc3087b82707d03bcf03cb65750a15ab20d01fb8199135010187dbaa1b01a3f5",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5d/The_Chitrakote_Falls.jpg/1920px-The_Chitrakote_Falls.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -238,6 +262,10 @@
         "ObjectName": "Sukhna Lake Chandigarh Evening",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "place": {
+        "en": "Sukhna Lake, Chandigarh",
+        "hi": "सुखना झील, चंडीगढ़"
       },
       "sha256": "10c9e727d73c369f320e81b1d984f3717387ad175f515ec7d383851da566bbfb",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/12/Sukhna_Lake_Chandigarh_Evening.jpg/1920px-Sukhna_Lake_Chandigarh_Evening.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
@@ -278,6 +306,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
       },
+      "place": {
+        "en": "Diu Fort",
+        "hi": "दीव का किला"
+      },
       "sha256": "a039576aa0ee94b3e7b728916adadf789a63aa6cf4fea33447163f7657f7bfbb",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ce/Diu_fort_Diu_india.jpg/1920px-Diu_fort_Diu_india.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -311,6 +343,10 @@
         "ObjectName": "India Gate - Delhi (37282946605)",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 2.0"
+      },
+      "place": {
+        "en": "India Gate, Delhi",
+        "hi": "इंडिया गेट, दिल्ली"
       },
       "sha256": "7094c53933f59b79b7ab0189f1f27b91ebd5839c2cca288cd0f198da2a9e1fd6",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/50/India_Gate_-_Delhi_%2837282946605%29.jpg/1920px-India_Gate_-_Delhi_%2837282946605%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
@@ -355,6 +391,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution 3.0"
       },
+      "place": {
+        "en": "Chapora Fort, Goa",
+        "hi": "चापोरा किला, गोवा"
+      },
       "sha256": "a37b2b852cbf5f5c562b5791ee055aaaf303a1498b39c00fd94b7d47ef06b3ad",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/35/Fort_Chapora_26012016.jpg/1920px-Fort_Chapora_26012016.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -388,6 +428,10 @@
         "ObjectName": "White Rann of Kutch - Landscape",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
+      },
+      "place": {
+        "en": "White Rann of Kutch",
+        "hi": "कच्छ का सफेद रण"
       },
       "sha256": "9cec04786a07531cf08e8c469aa9c8b1dd3a68e2c8bf834672cb8c6cec4d9abd",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/04/White_Rann_of_Kutch_-_Landscape.jpeg/1920px-White_Rann_of_Kutch_-_Landscape.jpeg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
@@ -428,6 +472,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
       },
+      "place": {
+        "en": "Orchards in Sangla, Kinnaur",
+        "hi": "सांगला के बाग, किन्नौर"
+      },
       "sha256": "5bd965a8d632a77b108883cdf48ab720baac075870baa5191e5fb176640f334a",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/68/Orchards_in_snow%2C_Sangla%2C_Himachal_Pradesh%2C_India.jpg/1920px-Orchards_in_snow%2C_Sangla%2C_Himachal_Pradesh%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -461,6 +509,10 @@
         "ObjectName": "Morni Hills and Tikkar Taal, Haryana, India - 6",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
+      },
+      "place": {
+        "en": "Tikkar Taal, Morni Hills",
+        "hi": "टिक्कर ताल, मोरनी की पहाड़ियाँ"
       },
       "sha256": "b1f32f46665a100ebfeacfae309740b497a5a917288572550c63bff8a9ecadd0",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8e/Morni_Hills_and_Tikkar_Taal%2C_Haryana%2C_India_-_6.jpeg/1920px-Morni_Hills_and_Tikkar_Taal%2C_Haryana%2C_India_-_6.jpeg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
@@ -500,6 +552,10 @@
         "ObjectName": "Hundru Falls, Jharkhand, India 3",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution 4.0"
+      },
+      "place": {
+        "en": "Hundru Falls",
+        "hi": "हुंडरू जलप्रपात"
       },
       "sha256": "321006c3a9edd0b769266cc8be6598c0f26e29ecc0fdba9628c3559497881881",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ac/Hundru_Falls%2C_Jharkhand%2C_India_3.jpg/1920px-Hundru_Falls%2C_Jharkhand%2C_India_3.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
@@ -544,6 +600,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
       },
+      "place": {
+        "en": "Srinagar",
+        "hi": "श्रीनगर"
+      },
       "sha256": "4597a57ea1feea4df4948e1dc4c4c8b75d603c946cc6f5b9d8604f3dd43f3728",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e8/Srinagar_pano.jpg/1920px-Srinagar_pano.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -577,6 +637,10 @@
         "ObjectName": "The calm water of the Tungabhadra River at Hampi",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "place": {
+        "en": "Tungabhadra River, Hampi",
+        "hi": "तुंगभद्रा नदी, हम्पी"
       },
       "sha256": "c4a5c274fea6953c05125ddbf4dd3a750629e932fc5730a89abe4bcce1a9dad3",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d7/The_calm_water_of_the_Tungabhadra_River_at_Hampi.jpg/1920px-The_calm_water_of_the_Tungabhadra_River_at_Hampi.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
@@ -617,6 +681,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
       },
+      "place": {
+        "en": "Backwaters near Nedumudy",
+        "hi": "नेडुमुडी के पास की जलधाराएँ"
+      },
       "sha256": "7c83bd409cb27737781ac9c83e98f5e0d14eefe489af9d0bc3624c115b49558c",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3b/Kerala_Backwaters_near_Nedumudy_-_4.jpg/1920px-Kerala_Backwaters_near_Nedumudy_-_4.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -650,6 +718,10 @@
         "ObjectName": "Pangong Tso 2",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "place": {
+        "en": "Pangong Lake",
+        "hi": "पैंगोंग झील"
       },
       "sha256": "2a118f84c35f47329dea7c992a4fdce1e6d79ad73327923bdb134adc3d34668e",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8b/Pangong_Tso_2.jpg/1920px-Pangong_Tso_2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
@@ -685,6 +757,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
       },
+      "place": {
+        "en": "Agatti Island, Lakshadweep",
+        "hi": "अगत्ती द्वीप, लक्षद्वीप"
+      },
       "sha256": "37f1a4ad6c1d5197143c51504e0f55635e77e6bd61efcb75e5a20dcdb0f0be8e",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/Lakshadweep_-_Agatti_Islands.jpg/1920px-Lakshadweep_-_Agatti_Islands.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -718,6 +794,10 @@
         "ObjectName": "Raigad Fort-Rigad",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
+      },
+      "place": {
+        "en": "Raigad Fort",
+        "hi": "रायगढ़ किला"
       },
       "sha256": "73bd0a71eeddfd73e29b84eb435cf633ee38fe7f8b2bb8f98d40a69f983c6090",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/93/Raigad_Fort-Rigad.JPG/1920px-Raigad_Fort-Rigad.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
@@ -757,6 +837,10 @@
         "ObjectName": "Living root bridges of Nongriat village in East Khasi Hills district, Meghalaya JEG7407",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "place": {
+        "en": "Living root bridge, Nongriat",
+        "hi": "जीवित जड़ों का पुल, नोंग्रियाट"
       },
       "sha256": "42012f2484e0a093e4bb5a7af80334c384a84115d689d6361e570ec72e576c05",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9e/Living_root_bridges_of_Nongriat_village_in_East_Khasi_Hills_district%2C_Meghalaya_JEG7407.jpg/1920px-Living_root_bridges_of_Nongriat_village_in_East_Khasi_Hills_district%2C_Meghalaya_JEG7407.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
@@ -801,6 +885,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution 2.0"
       },
+      "place": {
+        "en": "Loktak Lake",
+        "hi": "लोकटक झील"
+      },
       "sha256": "ca92e9cf19c6552225d479e815703c95c081e7c76fef302c2c1f545701c37512",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/29/Loktak_Lake_Manipur_01.jpg/1920px-Loktak_Lake_Manipur_01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -834,6 +922,10 @@
         "ObjectName": "Vedh Shala, Ujjain 01",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
+      },
+      "place": {
+        "en": "Vedh Shala, Ujjain",
+        "hi": "वेधशाला, उज्जैन"
       },
       "sha256": "9d46abef4135de062845d4d36674fc952743de44f4be7b6be5590c595226b147",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c8/Vedh_Shala%2C_Ujjain_01.jpg/1920px-Vedh_Shala%2C_Ujjain_01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
@@ -874,6 +966,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
       },
+      "place": {
+        "en": "Reiek, Mizoram",
+        "hi": "रेइक, मिज़ोरम"
+      },
       "sha256": "e0662461eec79345ebbe5fdfc28ec75940a0dc5743515cdbe54b2081aae8230f",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bd/Reiek.JPG/1920px-Reiek.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -907,6 +1003,10 @@
         "ObjectName": "Breathtaking beauty of Dzukou Valley in Manipur-Nagaland border (edit)",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "place": {
+        "en": "Dzukou Valley",
+        "hi": "ज़ुकोऊ घाटी"
       },
       "sha256": "c620a76e86ce81b5dd0a2f04a1e61a228d6f7a601c9fdde2d7a3a2b0fb693479",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/Breathtaking_beauty_of_Dzukou_Valley_in_Manipur-Nagaland_border_%28edit%29.jpg/1920px-Breathtaking_beauty_of_Dzukou_Valley_in_Manipur-Nagaland_border_%28edit%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
@@ -942,6 +1042,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
       },
+      "place": {
+        "en": "Chilika Lake",
+        "hi": "चिलिका झील"
+      },
       "sha256": "157718b4ccbc6759d820efe25a024ea5694852cf656e355ff4071e4dc79cbee0",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b5/Chilika_Lake_%2877300%29.jpg/1920px-Chilika_Lake_%2877300%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -975,6 +1079,10 @@
         "ObjectName": "Agriculture in India tractor farming Punjab preparing field for a wheat crop without burning previous crop stalk",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 2.0"
+      },
+      "place": {
+        "en": "Farm fields, Punjab",
+        "hi": "खेत, पंजाब"
       },
       "sha256": "1b7625b612d7f9656dc18c9b1759a6b24dd4e0bd29643b7791ddac264312e19d",
       "thumbnail": "https://upload.wikimedia.org/wikipedia/commons/7/7e/Agriculture_in_India_tractor_farming_Punjab_preparing_field_for_a_wheat_crop_without_burning_previous_crop_stalk.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled"
@@ -1015,6 +1123,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution 3.0"
       },
+      "place": {
+        "en": "Beach Promenade, Puducherry",
+        "hi": "समुद्र तट की सैरगाह, पुडुचेरी"
+      },
       "sha256": "0e45431a69683c6d30c8ca3a07ca7fb3bc8558d40ea123edc7cdaee1c564ee43",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/82/Beach_Promenade%2C_Pondicherry%2C_India.jpg/1920px-Beach_Promenade%2C_Pondicherry%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -1048,6 +1160,10 @@
         "ObjectName": "Jaisalmer Fort, India",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "place": {
+        "en": "Jaisalmer Fort",
+        "hi": "जैसलमेर किला"
       },
       "sha256": "cb3c3597503b494b1e06501936e37766cf180dbd0d80092b0cfc7b74aa3e85a2",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5e/Jaisalmer_Fort%2C_India.jpg/1920px-Jaisalmer_Fort%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
@@ -1083,6 +1199,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
       },
+      "place": {
+        "en": "Kanchenjunga from West Sikkim",
+        "hi": "पश्चिम सिक्किम से कंचनजंगा"
+      },
       "sha256": "7989f6a3751842326daaf8a2a64ee8aab344f0bd041b160aca43c023ef5c9317",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a8/Peaks_of_the_Kanchenjunga_as_seen_from_the_West_Sikkim_district_of_Sikkim.jpg/1920px-Peaks_of_the_Kanchenjunga_as_seen_from_the_West_Sikkim_district_of_Sikkim.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -1117,6 +1237,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
       },
+      "place": {
+        "en": "Gandhipuram Tea Estate, Coonoor",
+        "hi": "गांधीपुरम चाय बागान, कुन्नूर"
+      },
       "sha256": "09d6ed57b0118730dc4faf696c3910881352e6ed3c13f24c84007b374c727d12",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/14/Gandhipuram_Tea_Estate_Coonoor_Nilgiris_Jun25_A7CR_05879.jpg/1920px-Gandhipuram_Tea_Estate_Coonoor_Nilgiris_Jun25_A7CR_05879.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -1150,6 +1274,10 @@
         "ObjectName": "Neermahal, Tripura 9 March, 2018 02",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "place": {
+        "en": "Neermahal, Tripura",
+        "hi": "नीरमहल, त्रिपुरा"
       },
       "sha256": "895b1568d71d6f6acce8a25067580e1c96b45ad8c94e2cb6bf16b65997657279",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c7/Neermahal%2C_Tripura_9_March%2C_2018_02.jpg/1920px-Neermahal%2C_Tripura_9_March%2C_2018_02.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
@@ -1190,6 +1318,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
       },
+      "place": {
+        "en": "Charminar, Hyderabad",
+        "hi": "चारमीनार, हैदराबाद"
+      },
       "sha256": "b62af31e1a0d821ab139f34be4fcaa48649dca126e3c0287b5564ff29d55e10c",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e8/Charminar_12032013.jpg/1920px-Charminar_12032013.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -1229,6 +1361,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
       },
+      "place": {
+        "en": "Valley of Flowers, Uttarakhand",
+        "hi": "फूलों की घाटी, उत्तराखंड"
+      },
       "sha256": "613277b84ee0630263f7d141d18370e55155d34f60a2f6761c333475691ae40b",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/50/Valley_of_flowers_national_park%2C_Uttarakhand%2C_India_03_%28edit%29.jpg/1920px-Valley_of_flowers_national_park%2C_Uttarakhand%2C_India_03_%28edit%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -1263,6 +1399,10 @@
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
       },
+      "place": {
+        "en": "Panch Mahal, Fatehpur Sikri",
+        "hi": "पंच महल, फ़तेहपुर सीकरी"
+      },
       "sha256": "f4d7a5ff78ba615c55d9573b062077f0fa8c4981bc722687969ae4c3ed26bf71",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a1/Panch_Mahal-Fatehpur-Fatehpur_Sikri_India0014.JPG/1920px-Panch_Mahal-Fatehpur-Fatehpur_Sikri_India0014.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
     },
@@ -1296,6 +1436,10 @@
         "ObjectName": "Sundarban Mudflats during low tide, Sundarban Tiger Reserve, West Bengal, India 02",
         "Restrictions": "",
         "UsageTerms": "Creative Commons Attribution 4.0"
+      },
+      "place": {
+        "en": "Sundarbans at low tide",
+        "hi": "भाटे के समय सुंदरबन"
       },
       "sha256": "0d4e769ee7d9eec28ccb4ff404629b79e4e277cb2439eca6c3bedfb12296eb0f",
       "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1d/Sundarban_Mudflats_during_low_tide%2C_Sundarban_Tiger_Reserve%2C_West_Bengal%2C_India_02.jpg/1920px-Sundarban_Mudflats_during_low_tide%2C_Sundarban_Tiger_Reserve%2C_West_Bengal%2C_India_02.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"

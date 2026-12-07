@@ -24,13 +24,15 @@ metadata.
 
 The manifest uses paths relative to the app base. Each published `art` and
 `photo` filename includes the first 10 hexadecimal digits of its SHA-256,
-so a change to the bytes gives the asset a new URL. Every entry has an `art` path.
+so a change to the bytes gives the asset a new URL. Every entry has an `art` path
+and a `place` object with reviewed `en` and `hi` names.
 Entries with photography also supply `photo`, `width` and `height` in pixels,
 `title`, `credit`, `licence` (an object with `name` and `url`) and `source` (the
 Commons file page). If `attribution` is present, display it alongside the
-author credit. Show visible title, author, licence and a link to the source
-with the desktop photo, and identify the resize and recompression. Keep the
-manifest and illustrations optional and off the first-comparison request path
+author credit. Show the localized place, author, licence and source link
+with the desktop photo, and identify the resize and recompression. Use the
+Commons file title in the About credits. Keep the manifest and illustrations
+optional and off the first-comparison request path
 and service-worker install list. Fetch only the selected region’s illustration
 or desktop welcome photo as needed. Use art for a missing or failed photo.
 
@@ -48,8 +50,10 @@ python3 scripts/regions/fetch_commons.py --output "$review_dir" --state mp
 Inspect the JPEG at full size and inspect its `review.json` entry. Verify the
 location, author, licence, creator-specified attribution and any restrictions.
 Choose a photo whose main subject is the place, with no identifiable people
-featured. To choose a specific Commons file, repeat the collection command
-with `--file 'File:Exact Commons filename.jpg'`. To skip a candidate during
+featured. Add a short display name for the location to the staged candidate's
+`place` field, for example `{"en":"Vedh Shala, Ujjain","hi":"वेधशाला, उज्जैन"}`.
+To choose a specific Commons file, repeat the collection command with
+`--file 'File:Exact Commons filename.jpg'`. To skip a candidate during
 search, repeat it with `--exclude 'File:Exact Commons filename.jpg'`.
 Collection stops on the first unsuccessful HTTP status or network error.
 Use an explicit `--state` for each remaining region when resuming.
@@ -99,6 +103,10 @@ def asset_path(kind: str, state: str, sha256: str) -> str:
     return f"regions/{kind}/{state}-{sha256[:10]}.{extension}"
 
 
+def state_names() -> dict:
+    return {state["id"]: state["names"] for state in json.loads((ROOT / "config/registry/states.json").read_text())}
+
+
 def asset_metadata(candidate: dict, data: bytes, state: str) -> dict:
     entry = dict(candidate["entry"])
     sha256 = hashlib.sha256(data).hexdigest()
@@ -116,6 +124,12 @@ def asset_metadata(candidate: dict, data: bytes, state: str) -> dict:
         raise ValueError(f"{state}: incomplete author or source")
     if not accepted_licence(entry["licence"]["name"], entry["licence"]["url"]):
         raise ValueError(f"{state}: licence outside the accepted set")
+    place = candidate.get("place")
+    if (not isinstance(place, dict) or place.keys() != {"en", "hi"}
+            or any(not isinstance(label, str) or not label.strip() or label != label.strip()
+                   or len(label) > 120 or len(label.splitlines()) != 1 for label in place.values())):
+        raise ValueError(f"{state}: missing or invalid reviewed place names")
+    entry["place"] = place
     attribution = candidate["metadata"]["Attribution"]
     if attribution and attribution != entry["credit"]:
         entry["attribution"] = attribution
@@ -124,16 +138,13 @@ def asset_metadata(candidate: dict, data: bytes, state: str) -> dict:
 
 
 def inventory(manifest: dict, review: dict) -> str:
-    names = {
-        state["id"]: state["names"]["en"]
-        for state in json.loads((ROOT / "config/registry/states.json").read_text())
-    }
+    names = state_names()
     scenes = subjects()
     output = [CREDITS_HEADER]
     for state, entry in manifest.items():
         svg = (PUBLIC / "art" / Path(entry["art"]).name).read_bytes()
         art_size = f"{len(svg):,} / {len(gzip.compress(svg, compresslevel=6, mtime=0)):,}"
-        parts = [names[state], scenes[state][0], art_size]
+        parts = [names[state]["en"], scenes[state][0], art_size]
         if "photo" in entry:
             title = table_text(entry["title"])
             author = table_text(entry["credit"])
@@ -170,7 +181,8 @@ def publish(review_dir: Path | None, approvals: list[str], removals: list[str]) 
     manifest = {}
     art_dir = PUBLIC / "art"
     photo_dir = PUBLIC / "photo"
-    for state in sorted(state_ids()):
+    names = state_names()
+    for state in sorted(names):
         prior = previous.get(state, {})
         draft = art_dir / f"{state}.svg"
         previous_art = art_dir / Path(prior.get("art", draft.name)).name
@@ -179,7 +191,7 @@ def publish(review_dir: Path | None, approvals: list[str], removals: list[str]) 
         svg = (draft if draft.is_file() else previous_art).read_bytes()
         art = asset_path("art", state, hashlib.sha256(svg).hexdigest())
         assets[art_dir / Path(art).name] = svg
-        entry = {"art": art}
+        entry = {"art": art, "place": names[state]}
         if state in approved:
             photo = replacements[state] if state in replacements else previous_photo.read_bytes()
             entry.update(asset_metadata(approved[state]["candidate"], photo, state))

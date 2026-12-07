@@ -147,6 +147,65 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(bridge.Releases().promotion_pin(clear=True), "")
         self.assertEqual(self.deploy("third", "c")["pin"], "")
 
+    def region_art(self, site, raw):
+        name = f"regions/art/mp-{bridge.sha256(raw).hexdigest()[:10]}.svg"
+        (site / name).parent.mkdir(parents=True)
+        (site / name).write_bytes(raw)
+        write_json(site / bridge.REGIONAL_MANIFEST, {"mp": {"art": name}})
+        self.advertise_optional(site, [name, bridge.REGIONAL_MANIFEST])
+        return name
+
+    def advertise_optional(self, site, names):
+        hashes = bridge.inventory(site, (site / name for name in names))
+        raw = encode({"version": 1, "files": hashes})
+        (site / bridge.OPTIONAL_INVENTORY).write_bytes(raw)
+        worker = site / "sw.js"
+        body = bridge.OPTIONAL_MARKER.sub(b"", worker.read_bytes()).lstrip(b"\n")
+        worker.write_bytes(f"// Optional assets SHA-256: {bridge.sha256(raw).hexdigest()}\n".encode() + body)
+
+    def test_optional_assets_are_in_the_pair_and_retained_across_rollback(self):
+        first = self.candidate("pilot")
+        old_art = self.region_art(first, b"<svg>old</svg>")
+        old_manifest = (first / bridge.REGIONAL_MANIFEST).read_bytes()
+        self.assertTrue(self.prepare(first))
+        self.live = first
+        original = self.served(bridge.RETENTION)
+
+        second = self.candidate("pilot")
+        new_art = self.region_art(second, b"<svg>new</svg>")
+        new_manifest = (second / bridge.REGIONAL_MANIFEST).read_bytes()
+        self.assertTrue(self.prepare(second))
+        self.live = second
+        self.assertIn(old_art, self.served(bridge.RETENTION)["retainedRegionAssets"])
+        self.assertEqual(self.served(Path(old_art)), b"<svg>old</svg>")
+        self.assertEqual(self.served(Path(bridge.REGIONAL_MANIFEST)), new_manifest)
+        self.assertNotIn(old_art, bridge.shell_inventory(second, True))
+
+        rollback = self.candidate("unused")
+        self.assertTrue(self.prepare(rollback, pin=original["pair"]))
+        self.live = rollback
+        self.assertEqual(self.served(Path(bridge.REGIONAL_MANIFEST)), old_manifest)
+        self.assertEqual(self.served(Path(old_art)), b"<svg>old</svg>")
+        self.assertEqual(self.served(Path(new_art)), b"<svg>new</svg>")
+        self.assertIn(old_art, bridge.shell_inventory(rollback, True))
+        self.assertNotIn(new_art, bridge.shell_inventory(rollback, True))
+
+    def test_shell_gate_rejects_unlisted_and_hash_mismatched_regional_files(self):
+        site = self.candidate("pilot")
+        art = self.region_art(site, b"listed")
+        stray = site / f"regions/art/up-{bridge.sha256(b'unlisted').hexdigest()[:10]}.svg"
+        stray.write_bytes(b"unlisted")
+        with self.assertRaisesRegex(ValueError, "Unexpected object outside shell inventory"):
+            bridge.shell_inventory(site, True)
+        stray.unlink()
+
+        (site / art).write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "Missing or incorrect shell object"):
+            bridge.shell_inventory(site, True)
+        self.advertise_optional(site, [art, bridge.REGIONAL_MANIFEST])
+        with self.assertRaisesRegex(ValueError, "filename hash"):
+            bridge.shell_inventory(site, True)
+
     def test_candidate_build_gates_the_selected_shell(self):
         steps = decode(subprocess.check_output([
             "ruby", "-ryaml", "-rjson", "-e",

@@ -7,13 +7,15 @@ metadata.
 
 The manifest uses paths relative to the app base. Each published `art` and
 `photo` filename includes the first 10 hexadecimal digits of its SHA-256,
-so a change to the bytes gives the asset a new URL. Every entry has an `art` path.
+so a change to the bytes gives the asset a new URL. Every entry has an `art` path
+and a `place` object with reviewed `en` and `hi` names.
 Entries with photography also supply `photo`, `width` and `height` in pixels,
 `title`, `credit`, `licence` (an object with `name` and `url`) and `source` (the
 Commons file page). If `attribution` is present, display it alongside the
-author credit. Show visible title, author, licence and a link to the source
-with the desktop photo, and identify the resize and recompression. Keep the
-manifest and illustrations optional and off the first-comparison request path
+author credit. Show the localized place, author, licence and source link
+with the desktop photo, and identify the resize and recompression. Use the
+Commons file title in the About credits. Keep the manifest and illustrations
+optional and off the first-comparison request path
 and service-worker install list. Fetch only the selected region’s illustration
 or desktop welcome photo as needed. Use art for a missing or failed photo.
 
@@ -31,8 +33,10 @@ python3 scripts/regions/fetch_commons.py --output "$review_dir" --state mp
 Inspect the JPEG at full size and inspect its `review.json` entry. Verify the
 location, author, licence, creator-specified attribution and any restrictions.
 Choose a photo whose main subject is the place, with no identifiable people
-featured. To choose a specific Commons file, repeat the collection command
-with `--file 'File:Exact Commons filename.jpg'`. To skip a candidate during
+featured. Add a short display name for the location to the staged candidate's
+`place` field, for example `{"en":"Vedh Shala, Ujjain","hi":"वेधशाला, उज्जैन"}`.
+To choose a specific Commons file, repeat the collection command with
+`--file 'File:Exact Commons filename.jpg'`. To skip a candidate during
 search, repeat it with `--exclude 'File:Exact Commons filename.jpg'`.
 Collection stops on the first unsuccessful HTTP status or network error.
 Use an explicit `--state` for each remaining region when resuming.

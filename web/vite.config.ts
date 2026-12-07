@@ -7,6 +7,10 @@ import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
 import { contentSecurityPolicy } from './build/csp'
 
+const publicRoot = new URL('./public/', import.meta.url)
+const regionManifest = 'regions/manifest.json'
+const hasRegions = existsSync(new URL(regionManifest, publicRoot))
+
 function inlineFavicon(): Plugin {
   const svg = readFileSync(new URL('./public/favicon.svg', import.meta.url), 'utf8').trim()
   const url = 'data:image/svg+xml,' + encodeURIComponent(svg)
@@ -44,17 +48,31 @@ function offlineShell(mode: string): Plugin {
         ]
         const shell = [...assets, 'manifest.webmanifest', ...publicAssets]
         const worker = readFileSync(new URL('./src/service-worker.js', import.meta.url), 'utf8')
-        const digests = shell.map((path) => {
+        const digest = (path: string) => {
           const file = bundle[path]
           const bytes = file ? (file.type === 'asset' ? file.source : file.code)
-            : readFileSync(new URL(`./public/${path}`, import.meta.url))
+            : readFileSync(new URL(path, publicRoot))
           return createHash('sha256').update(bytes).digest('hex')
-        })
-        const hash = createHash('sha256').update(worker).update(JSON.stringify([shell, digests]))
+        }
+        const optional = [...art, 'favicon.svg']
+        if (hasRegions) {
+          const regions: Record<string, { art: string; photo?: string }> =
+            JSON.parse(readFileSync(new URL(regionManifest, publicRoot), 'utf8'))
+          optional.push(regionManifest)
+          for (const { art, photo } of Object.values(regions)) {
+            optional.push(art)
+            if (photo) optional.push(photo)
+          }
+        }
+        const inventory = JSON.stringify({ version: 1, files: Object.fromEntries(optional.sort().map((path) => [path, digest(path)])) })
+        const inventoryDigest = createHash('sha256').update(inventory).digest('hex')
+        this.emitFile({ type: 'asset', fileName: 'optional-assets.json', source: inventory })
+        const digests = shell.map(digest)
+        const hash = createHash('sha256').update(worker).update(JSON.stringify([shell, digests, inventoryDigest]))
         this.emitFile({
           type: 'asset',
           fileName: 'sw.js',
-          source: worker.replace("/* @version */ ''", JSON.stringify(hash.digest('hex').slice(0, 16)))
+          source: `// Optional assets SHA-256: ${inventoryDigest}\n` + worker.replace("/* @version */ ''", JSON.stringify(hash.digest('hex').slice(0, 16)))
             .replace('/* @shell */ []', JSON.stringify(shell))
             .replace('/* @digests */ []', JSON.stringify(digests))
             .replace('/* @art */ []', JSON.stringify(art)),
@@ -102,7 +120,7 @@ export default defineConfig(({ mode }) => ({
   // Hash the final HTML before the offline shell hashes and precaches it.
   plugins: [react(), tailwind(), inlineFavicon(), mode === 'national' && nationalLocale(), contentSecurityPolicy(), offlineShell(mode)],
   define: {
-    __REGION_ART__: JSON.stringify(existsSync(new URL('./public/regions/manifest.json', import.meta.url))),
+    __REGION_ART__: JSON.stringify(hasRegions),
     __APP_BUILD__: JSON.stringify(/^[a-f0-9]{40}$/i.test(commit) ? commit.slice(0, 7) : 'dev'),
   },
   test: { setupFiles: ['./src/test-setup.ts'] },

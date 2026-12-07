@@ -198,6 +198,22 @@ Each `bundle-YYYY-MM-<run-id>-<run-attempt>.zip` contains the active pilot and i
 
 The serialized deploy workflow checks the queued main SHA and capture marker. It builds the selected shell, restores the latest capture at assembly time and prepares the site in a temporary directory. Rollback restores the archived shell instead. The served retention record identifies the active and preceding IDs for each schema. Each referenced monthly bulk asset is downloaded once per preparation. During the first migration, range reads inspect the central directories of older pilot ZIPs for IDs in the pre-bridge deployment index. Only a matching asset is restored. The first deployment also recovers the live shell listed in `sw.js`, verifies its file digests and retains its hashed assets for open tabs. A missing or changed file blocks the deployment. Stable pointers, release identities, object digests, shard scopes and the worker's shell inventory must agree. Family totals, immutable revision totals, retained site totals and the planned sunset appear in the run summary. A monthly `deployment-<sha256>.json` asset preserves the retention inventory and sunset. Its digest must match the public record to identify a served deployment. A failed restore or gate keeps Pages on the previous artifact and opens one `release-budget` issue. Equal shell, data, health and retention state skips the artifact upload. The job rechecks the origin before deployment. Rerun **all jobs** after a race or an expired assembly, including when a served stable pointer is missing from the retention record.
 
+Vite writes two inventories for both builds. The worker checks the install
+shell, including `apple-touch-icon.png`. The separate `optional-assets.json`
+lists SHA-256 digests for deferred scene code and images, the regional manifest
+and its named art and photos, and the standalone favicon. The worker's build
+binds the optional inventory by its digest and includes that digest in its cache
+version. The browser still requests regional files on demand after paint.
+
+Pages verifies both inventories and the SHA-256 prefixes in regional filenames
+before copying files. Each archived shell and data pair includes the exact
+regional manifest and its assets, so rollback restores the matching images and
+credits. The bridge keeps superseded content-addressed regional files beside the
+active manifest for open tabs and records them in `retainedRegionAssets`. They
+follow the same retained pair windows as other hashed assets. Only the active
+pair supplies the mutable regional manifest. Older pairs created before the
+optional inventory remain valid.
+
 For open tabs, `data/v1/retention.json` lists displaced shell pairs in `recentShells`. Each entry names the Release ZIP in `asset`. Its UTC `until` is 48 hours after the latest allowed rollout time. Assembly retains every listed shell’s hashed assets up to that deadline and keeps the actually served predecessor (`previousShell`) until a different shell replaces it. Data-only deployments and retries preserve the deadlines. An assembly that only changes retention still publishes the updated artifact.
 
 When upgrading a record without `recentShells`, assembly gives any `previousShell` a full window from migration. Independently, `legacyAt` starts a 48-hour window for recovering the legacy shell. Assembly identifies the first bridge record in the monthly Release by matching its pair to the initial pilot in the served deployment history and checking that the record has no displaced pilot. If that record is missing, recovery stays pending. When available, assembly follows its verified predecessor link. Without a link, assembly excludes the bridge ZIP and first looks for a single Pages ZIP uploaded between `trackedSince` and the first record. If that search yields zero or multiple ZIPs, assembly includes earlier uploads and requires exactly one candidate overall. Recovery verifies the record’s content address, both pair inventories, the pilot identity and the legacy worker’s file digests.

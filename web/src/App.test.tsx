@@ -172,7 +172,7 @@ describe('review regressions', () => {
     ['hi', 'A है?'],
   ] as const)('keeps the last lot word and question mark together with the pilot separator in %s', async (language, ending) => {
     await openApp({ ...hoshiarpur, language, lot: { ...freshLot, confirmed: false } })
-    const prompt = find('.hero-lot p')
+    const prompt = find('.hero-lot summary')
     expect(prompt.querySelector('.sep-mark')).toBeTruthy()
     expect(prompt.querySelector('.lot-question')?.textContent).toBe(ending)
     expect(prompt.textContent?.endsWith(ending)).toBe(true)
@@ -286,14 +286,17 @@ describe('review regressions', () => {
   })
 
   it.each([
-    ['en', en, 'Lot Radish Grade A', null],
+    ['en', en, 'Assumed lot Radish Grade A', null],
     ['hi', hi, 'माल मूली ग्रेड A', { ...freshLot, confirmed: false }],
   ] as const)('shows the covered estimate as an assumption until the lot is confirmed (%s)', async (language, t, assumption, lot) => {
     await openApp({ ...hoshiarpur, lot, language, theme: language === 'hi' ? 'dark' : 'light' })
     const hero = find('.hero')
     expect(find('.hero h2').textContent).toBe(language === 'hi' ? 'कलानौर' : 'Kalanaur')
     expect(hero.getAttribute('data-winner')).toBe('false')
-    expect(hero.textContent).toContain(assumption)
+    const lotSummary = find('.hero-lot summary')
+    expect(find<HTMLDetailsElement>('.hero-lot').open).toBe(false)
+    expect(lotSummary.textContent).toContain(assumption)
+    click(lotSummary as HTMLElement)
     expect(hero.textContent).not.toContain(t.aboveMinimum)
     expect(hero.textContent).not.toContain(t.belowMinimum)
     expect(host.querySelector('.receipt-notes')).toBeNull()
@@ -309,6 +312,8 @@ describe('review regressions', () => {
     expect(focus.mock.lastCall).toEqual([{ preventScroll: true }])
     expect(changeLot.getAttribute('aria-expanded')).toBe('false')
     expect(loadSettings().lot).toEqual(freshLot)
+    expect(lotSummary.textContent).toContain(t.confirmedShort)
+    expect(lotSummary.textContent).not.toContain(t.assumedLot)
     expect(hero.getAttribute('data-winner')).toBe('true')
     expect(find('.hero-estimate').textContent).toBe(t.estimateTag)
     expect(find('.receipt-notes').textContent).toContain(t.aboveMinimum)
@@ -332,7 +337,7 @@ describe('review regressions', () => {
     })
     expect(loadSettings().lot).toMatchObject({ grade: 'Grade B', confirmed: false })
     expect(hero.getAttribute('data-winner')).toBe('false')
-    expect(hero.textContent).toContain('Lot Radish Grade B')
+    expect(hero.textContent).toContain('Assumed lot Radish Grade B')
     expect(hero.textContent).not.toContain(en.aboveMinimum)
   })
 
@@ -918,10 +923,14 @@ describe('dated quote comparisons', () => {
     const priorDay = '2026-11-28'
     const releaseDay = release.manifest.arrivalDate
     const original = release.quotes[0]!
+    const earlierCapture = '2026-11-28T13:05:00Z'
     vi.setSystemTime(new Date('2026-11-30T01:00:00+05:30'))
     vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: { ...release, quotes: [{
       ...original,
-      quotes: original.quotes.map((quote) => quote.marketId === 'pb-tanda-urmur' ? { ...quote, arrivalDate: priorDay } : quote),
+      quotes: original.quotes.filter((quote) => quote.marketId !== 'pb-dasuya')
+        .map((quote) => quote.marketId === 'pb-tanda-urmur' ? { ...quote, arrivalDate: priorDay } : quote),
+      carriedQuotes: [{ ...original.quotes.find((quote) => quote.marketId === 'pb-dasuya')!,
+        carriedForward: true, arrivalDate: priorDay, fetchedAt: earlierCapture }],
     }] } })
     await openApp({ ...hoshiarpur, language, lot: freshLot, trip: { ...loadSettings().trip, loadQuintals: 12 } })
     const all = find<HTMLAnchorElement>('a[href="#/ranked"]')
@@ -935,6 +944,12 @@ describe('dated quote comparisons', () => {
     const freshness = find('.context-chips a[href="#/health"]')
     expect(freshness.textContent).toContain(t.stale)
     expect(freshness.querySelector('time')?.dateTime).toBe(releaseDay)
+    const capture = find('.ranked-capture')
+    expect(capture.textContent).toContain(t.capture)
+    expect(capture.querySelector('time')?.dateTime).toBe(release.manifest.fetchedAt)
+    const carried = find('.rank-list a[href="#/mandi/pb-dasuya?from=ranked"]')
+    expect([...carried.querySelectorAll('time')].map((time) => time.dateTime)).toEqual([priorDay, earlierCapture])
+    expect(carried.textContent).toContain(formatters(language).timestamp(earlierCapture) + ' IST')
     for (const [market, date] of [['pb-tanda-urmur', priorDay], ['pb-kalanaur', releaseDay]]) {
       const row = find(`.rank-list a[href="#/mandi/${market}?from=ranked"]`)
       expect(row.textContent).toContain(t.stale)
@@ -1341,14 +1356,15 @@ describe('v10 app screens', () => {
   it.each([
     ['en', en, 'Good evening'],
     ['hi', hi, 'राम राम, शुभ संध्या'],
-  ] as const)('shows the IST greeting and keeps grade in the crop disclosure (%s)', async (language, t, greeting) => {
+  ] as const)('shows the IST greeting and labels the estimated lot while its controls are collapsed (%s)', async (language, t, greeting) => {
     await openApp({ ...hoshiarpur, language })
     expect(find('.today-greeting h1').textContent).toBe(greeting)
     expect(find('.hero-tag time').getAttribute('datetime')).toBe('2026-11-29')
     expect(find('.context-chips').textContent).not.toContain(t.gradeA)
     expect(find('.context-chips .voice-invite').textContent).toBe(t.speak)
     expect(find<HTMLDetailsElement>('.crop-details').open).toBe(false)
-    expect(find('.crop-details').textContent).toContain(t.gradeA)
+    expect(find('.crop-details summary').textContent).toContain(t.gradeA)
+    expect(find('.crop-details summary').textContent).toContain(t.assumedLot)
   })
 
   it('shows the decimal engine totals and deductions in the receipt', async () => {

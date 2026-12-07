@@ -19,7 +19,7 @@ export default function RegionArt({ stateId, language, kind = 'line' }: {
   if (!asset) return null
 
   if (kind === 'photo' && asset.photo && failedPhoto !== asset.photo) {
-    const { photo, width, height, title, credit, attribution, licence, source } = asset
+    const { photo, width, height, place, credit, attribution, licence, source } = asset
     const hi = language === 'hi'
     const loaded = loadedPhoto === photo
     return <figure className="regional-photo">
@@ -28,7 +28,7 @@ export default function RegionArt({ stateId, language, kind = 'line' }: {
           data-loaded={loaded} onLoad={() => setLoadedPhoto(photo)} onError={() => setFailedPhoto(photo)} />
       </div>
       {loaded && <figcaption className="meta">
-        <span className="photo-title">{title}</span>
+        <span className="photo-place">{place[language]}</span>
         {hi ? 'फ़ोटो: ' : 'Photo: '}
         <a href={source} target="_blank" rel="noreferrer">{credit}{attribution && attribution !== credit ? ` (${attribution})` : ''}</a>
         {' · '}<a href={licence.url} target="_blank" rel="noreferrer">{licence.name}</a>

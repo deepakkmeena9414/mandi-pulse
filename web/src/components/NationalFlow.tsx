@@ -148,6 +148,17 @@ export default function NationalFlow(props: NationalProps) {
   function select(value: V2Selection) {
     move(step)
     run(async (token) => {
+      if (offline) {
+        const current = snapshot?.comparison
+        if (snapshot && current?.state.stateId === value.stateId &&
+            current.district.districtId === value.districtId && current.cropId === value.cropId) {
+          ready(snapshot, token)
+        } else {
+          const reader = await read()
+          if (token === active.current) ready(await reader.loadSelection(value), token, true)
+        }
+        return
+      }
       const { picker } = await open(token)
       if (token !== active.current) return
       ready(await picker.select(value), token, true)

@@ -187,11 +187,10 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 @keyframes loading-tone { to { opacity: .6; } }
 
-.hero-lot { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; padding: 6px 8px 6px 12px; border-radius: 17px; background: var(--card); color: var(--ink); font-size: .94rem; }
+.hero-lot-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; padding: 6px 8px 6px 12px; border-radius: 17px; background: var(--card); color: var(--ink); font-size: .94rem; }
 .lot-qualifier { overflow-wrap: anywhere; }
 .lot-question { white-space: nowrap; }
-.hero-lot .button { padding-inline: 10px; }
-.hero-lot p { flex: 1 1 110px; line-height: 1.25; padding-block: 3px; }
+.hero-lot-actions .button { padding-inline: 10px; }
 .hero-lot-change { min-width: 48px; min-height: 48px; display: grid; align-items: center; text-align: center; color: var(--gd); text-decoration: underline; text-underline-offset: 3px; font-weight: 750; }
 .confirmed { display: inline-flex; align-items: center; gap: 4px; border-radius: 14px; padding: 8px; background: var(--g50); color: var(--gd); font-weight: 800; }
 .confirmed:focus { outline: 2px solid var(--focus); outline-offset: 2px; }

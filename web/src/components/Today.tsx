@@ -304,11 +304,17 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
     return <>{nationalBuild ? <time dateTime={quote.arrivalDate}>{fill(t.lastQuoteOn, { date: format.shortDate(quote.arrivalDate) })}</time> : <>{t.stale}<Separator /><time dateTime={quote.arrivalDate}>{format.shortDate(quote.arrivalDate)}</time></>}</>
   }
 
+  function captureLabel(timestamp: string) {
+    return <>{t.capture}<Separator /><time dateTime={timestamp}>{format.timestamp(timestamp)} IST</time></>
+  }
+
   function rowQuoteDate(quote: Quote) {
     const date = dateOf(quote)
     const stale = quote.carriedForward || date < currentDate
     if (nationalBuild) return <>{view === 'ranked' && stale && <p className="meta">{t.stale}</p>}{rowProvenance(quote)}</>
-    if (quote.carriedForward) return <p className="meta row-quote-date">{carriedLabel(quote)}</p>
+    if (quote.carriedForward) return <p className="meta row-quote-date">
+      {carriedLabel(quote)}{view === 'ranked' && quote.fetchedAt && <><Separator />{captureLabel(quote.fetchedAt)}</>}
+    </p>
     if (view === 'ranked' && (stale || date !== arrivalDate)) return <p className="meta row-quote-date">
       {stale && <>{t.stale}<Separator /></>}<time dateTime={date}>{format.shortDate(date)}</time>
     </p>
@@ -380,8 +386,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   )
 
   const lotRow = lot && <>
-    <div className="hero-lot">
-      <p>{assumed ? t.assumedLot : t.chooseLot} <b>{lotLabel(assumed ? t.confirmLotSuffix : '')}</b></p>
+    <div className="hero-lot-actions">
       {lotConfirmed ? <span className="confirmed" ref={confirmStatus} tabIndex={-1} role="status" aria-label={t.lotConfirmed}>
         <Check size={17} aria-hidden="true" />{t.confirmedShort}
       </span> : matching.length > 0 && <button ref={confirmButton} aria-label={`${t.confirmShort}. ${t.confirmAssumedLot}`}
@@ -535,6 +540,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       <a className="chip" href="#/health">{freshness}{latestQuoteDate && <><Separator />
         <time dateTime={latestQuoteDate}>{format.shortDate(latestQuoteDate)}</time></>}</a>
     </div>
+    {!nationalBuild && <p className="meta ranked-capture">{captureLabel(fetchedAt)}</p>}
     {ranking || <p className="state-panel">{t.noQuotes}</p>}
     {detailSheet()}
   </article>
@@ -647,8 +653,9 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
             {arrivalDate > currentDate && <p>{t.futureNote}</p>}
           </>}
           {stale && <p className="hero-estimate" id={staleAdviceId}>{t.checkPrices}</p>}
-          {lotRow && <details className="crop-details" open={focusLot || undefined}>
-            <summary>{hi ? 'फसल की किस्म और ग्रेड' : 'Crop variety and grade'}</summary>
+          {lotRow && <details className="crop-details hero-lot" open={focusLot || undefined}>
+            <summary><span>{assumed ? t.assumedLot : t.chooseLot} <b>{lotLabel(assumed ? t.confirmLotSuffix : '')}</b>
+              {lotConfirmed && <><Separator />{t.confirmedShort}</>}</span></summary>
             {lotRow}
           </details>}
           {nationalBuild && rowProvenance(heroQuote)}
@@ -698,7 +705,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           <a href="#/ranked" className="button">{hi ? 'सभी मंडियाँ' : 'All mandis'}</a>
           <a href="#/map" className="button"><MapIcon size={18} aria-hidden="true" />{t.mapTab}</a>
         </div>}
-        {district.anchor && hasRanks && <AfterPaint enabled={comparisonPainted} idle minWidth={880} className="compact-map">
+        {district.anchor && hasRanks && (!nationalBuild || release.catalogue.geographyAttribution) && <AfterPaint enabled={comparisonPainted} idle minWidth={880} className="compact-map">
           <PanelBoundary fallback={null}><Suspense fallback={null}>
             <CompactMap district={district} districts={release.catalogue.districts} attribution={release.catalogue.geographyAttribution}
               markets={result.ranked.slice(0, 5).flatMap((estimate) => {
@@ -722,7 +729,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       {showInfo && <DetailSheet title={t.howCalculated} onClose={() => setShowInfo(false)} t={t}>
         <div className="calculation-info stack compact">
           <p><SeparatedText text={t.governmentSource} />{heroQuote && <><Separator /><time dateTime={heroDate}>{format.date(heroDate)}</time></>}</p>
-          <p>{t.capture}<Separator /><time dateTime={heroCapture}>{format.timestamp(heroCapture)} IST</time></p>
+          <p>{captureLabel(heroCapture)}</p>
           {stale && <p>{t.checkPrices}</p>}
           <p>{illustrative ? t.exampleBaseline : t.baseline}<Separator />{baseline?.names[language] ?? t.unknown}
             {baselineDistance != null && <><Separator />{format.number(baselineDistance)} {t.km}<Separator /><SeparatedText text={baselineMethod} /></>}</p>

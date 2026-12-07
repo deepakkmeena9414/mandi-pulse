@@ -330,6 +330,9 @@ class _References:
         path = f"districts/{district_id}.json"
         district = self.read(path, stateId=state_id, districtId=district_id)
         self.districts[district_id] = district
+        if "anchorSource" in district:
+            _check(district["anchorSource"] in ("nominatim", "osm") and district["anchor"] is not None,
+                   path, "invalid OSM anchor provenance")
         neighbours = set(district["neighbourIds"])
         _check(len(neighbours) == len(district["neighbourIds"]) and district_id not in neighbours
                and all(self.registry_district_owner.get(key) == state_id for key in neighbours)

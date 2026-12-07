@@ -11,7 +11,7 @@
 .regional-photo-frame img[data-loaded="false"] { visibility: hidden; }
 .welcome-scene > .regional-line[data-loaded="false"] { visibility: hidden; }
 .regional-photo figcaption { overflow-wrap: anywhere; }
-.photo-title { display: block; }
+.photo-place { display: block; }
 .regional-photo a { display: inline-flex; align-items: center; min-height: 48px; text-decoration: underline; }
 @media (min-width: 1024px) {
   .welcome { grid-template-columns: minmax(0, 1fr) minmax(0, .94fr); gap: 20px 24px; }

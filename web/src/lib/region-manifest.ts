@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { Names } from './contracts'
 
 interface PhotoCredit {
   photo: string
@@ -11,7 +12,7 @@ interface PhotoCredit {
   source: string
 }
 
-export type RegionAsset = { art: string } & (PhotoCredit | { photo?: undefined })
+export type RegionAsset = { art: string; place: Names } & (PhotoCredit | { photo?: undefined })
 export type RegionManifest = Readonly<Record<string, RegionAsset>>
 
 const stateKey = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -49,16 +50,17 @@ export function validateRegionManifest(value: unknown): RegionManifest | null {
   const result: Record<string, RegionAsset> = Object.create(null)
   for (const [id, entry] of Object.entries(value)) {
     if (!stateKey.test(id) || !record(entry)) return null
-    const { art, photo, width, height, title, credit, attribution, licence, source } = entry
-    if (!assetPath(art, `regions/art/${id}-`, '.svg')) return null
-    if (photo === undefined && Object.keys(entry).length === 1) {
-      result[id] = { art }
+    const { art, place, photo, width, height, title, credit, attribution, licence, source } = entry
+    if (!assetPath(art, `regions/art/${id}-`, '.svg') || !record(place) || !label(place.en) || !label(place.hi)) return null
+    const names = { en: place.en, hi: place.hi }
+    if (photo === undefined && Object.keys(entry).length === 2) {
+      result[id] = { art, place: names }
       continue
     }
     if (!assetPath(photo, `regions/photo/${id}-`, '.jpg') || !dimension(width) || !dimension(height)
       || !label(title) || !label(credit) || (attribution !== undefined && !label(attribution)) || !https(source)
       || !record(licence) || !label(licence.name) || !licenceName.test(licence.name) || !https(licence.url)) return null
-    result[id] = { art, photo, width, height, title, credit, attribution, licence: { name: licence.name, url: licence.url }, source }
+    result[id] = { art, place: names, photo, width, height, title, credit, attribution, licence: { name: licence.name, url: licence.url }, source }
   }
   return result
 }

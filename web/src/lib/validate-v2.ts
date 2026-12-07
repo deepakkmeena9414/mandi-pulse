@@ -176,6 +176,7 @@ const marketFields = shape({
 export function district(value: unknown, pointer: V2Manifest, index: V2State, districtId: string, sourceLabels: readonly string[]) {
   const result = shard<V2District>(value, pointer, {
     ...owner(index.stateId), districtId: literal(districtId), anchor: nullable(coordinates), neighbourIds: list(id),
+    ...(record(value) && Object.hasOwn(value, 'anchorSource') ? { anchorSource: literal('nominatim', 'osm') } : {}),
     markets: list(marketFields),
     routes: list(shape({
       marketId: id, oneWayKm: nullable(numeric(0)), method: literal('road', 'estimated', 'unknown'),
@@ -198,7 +199,7 @@ export function district(value: unknown, pointer: V2Manifest, index: V2State, di
   unique(result.routes, ({ marketId }) => marketId)
   unique(result.availability, ({ cropId }) => cropId)
   requireValid(stateDistrictIds.has(districtId) && result.neighbourIds.every((id) => id !== districtId && stateDistrictIds.has(id)) &&
-    (result.anchor !== null || result.neighbourIds.length === 0) && result.routes.length === result.markets.length)
+    (result.anchor !== null || (!result.anchorSource && result.neighbourIds.length === 0)) && result.routes.length === result.markets.length)
   requireValid(result.markets.every((market) => market.displayDistrictId !== null &&
     localIds.has(market.displayDistrictId) && stateMarketIds.has(market.id) && sourceLabels.includes(market.sourceTuple[0]) &&
     new Set(market.cropIds).size === market.cropIds.length && market.cropIds.every((id) => crops.has(id)) &&

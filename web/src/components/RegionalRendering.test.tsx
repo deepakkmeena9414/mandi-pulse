@@ -82,6 +82,8 @@ it('opens regional art after paint and requests welcome photography only at the 
     for (let ancestor = frame.parentElement; ancestor; ancestor = ancestor.parentElement) {
       expect(getComputedStyle(ancestor).overflow).not.toMatch(/hidden|clip/)
     }
+    expect(caption.querySelector('.photo-place')?.textContent).toBe('वेधशाला, उज्जैन')
+    expect(caption.textContent).not.toContain(entries.mp.title)
     expect(caption.textContent).toContain('फ़ोटो: Bernard Gagnon · CC BY-SA 3.0 · आकार बदला गया')
     expect(caption.querySelectorAll('a')[0]?.href).toContain('commons.wikimedia.org/wiki/File:')
     expect(caption.querySelectorAll('a')[1]?.href).toBe('https://creativecommons.org/licenses/by-sa/3.0/')
@@ -90,6 +92,10 @@ it('opens regional art after paint and requests welcome photography only at the 
       link.focus()
       expect(document.activeElement).toBe(link)
     }
+    await act(async () => root.render(<Welcome language="en" stateId="mp" now={Date.now()}
+      t={en} choose={() => {}} start={() => {}} />))
+    expect(host.querySelector('.photo-place')?.textContent).toBe('Vedh Shala, Ujjain')
+    expect(host.querySelector('.regional-photo figcaption')?.textContent).toContain('Photo: Bernard Gagnon · CC BY-SA 3.0 · resized')
     await act(async () => photo.dispatchEvent(new Event('error')))
     expect(host.querySelector('.regional-photo')).toBeNull()
     expect(host.querySelector('.welcome-scene img')?.getAttribute('src')).toBe(import.meta.env.BASE_URL + entries.mp.art)

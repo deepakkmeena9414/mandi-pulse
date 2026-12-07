@@ -11,6 +11,7 @@ const asset = {
   licence: { name: 'CC BY 4.0', url: 'https://creativecommons.org/licenses/by/4.0/' },
   source: 'https://commons.wikimedia.org/wiki/File:Fixture.jpg',
   title: 'Fixture.jpg',
+  place: { en: 'Fixture lake', hi: 'नमूना झील' },
 }
 
 it('accepts all 36 published entries and preserves their credits', () => {
@@ -20,7 +21,7 @@ it('accepts all 36 published entries and preserves their credits', () => {
 })
 
 it('accepts a state whose photo was removed', () => {
-  const entry = { art: asset.art }
+  const entry = { art: asset.art, place: asset.place }
   expect(validateRegionManifest({ mp: entry })).toEqual({ mp: entry })
 })
 
@@ -37,6 +38,8 @@ it.each([
   { source: 'javascript:alert(1)' },
   { credit: '' },
   { title: '' },
+  { place: { en: 'Fixture lake' } },
+  { place: { en: 'Fixture lake', hi: '' } },
   { licence: null },
   { licence: { ...asset.licence, name: 'CC BY-NC 4.0' } },
   { licence: { ...asset.licence, name: 'CC BY-ND 4.0' } },

@@ -22,7 +22,7 @@ from scripts.regions.publish_review import CREDITS, REVIEW, asset_metadata, inve
 SVG_LIMIT = 3 * 1024
 SVG_NS = "{http://www.w3.org/2000/svg}"
 SVG_ELEMENTS = {"svg", "defs", "linearGradient", "stop", "path", "circle", "g"}
-PHOTO_KEYS = {"photo", "width", "height", "title", "credit", "licence", "source"}
+PHOTO_KEYS = {"place", "photo", "width", "height", "title", "credit", "licence", "source"}
 SVG_ATTRIBUTES = {
     "viewBox", "preserveAspectRatio", "aria-hidden", "id", "x2", "y2", "offset",
     "stop-color", "fill", "d", "cx", "cy", "r", "stroke", "stroke-width",
@@ -84,7 +84,7 @@ class PublishedImageryTests(unittest.TestCase):
         for state, entry in self.manifest.items():
             with self.subTest(state=state):
                 if "photo" not in entry:
-                    self.assertEqual(set(entry), {"art"})
+                    self.assertEqual(set(entry), {"art", "place"})
                     self.assertNotIn(state, self.review)
                     continue
                 self.assertTrue(PHOTO_KEYS <= set(entry))
@@ -97,11 +97,21 @@ class PublishedImageryTests(unittest.TestCase):
                     key: value for key, value in entry.items() if key != "art"
                 })
                 self.assertEqual(entry["credit"], candidate["metadata"]["Artist"])
+                self.assertEqual(entry["place"], candidate["place"])
+                for label in entry["place"].values():
+                    self.assertNotRegex(label, r"(?i)\.(?:jpe?g|png)$")
                 self.assertTrue(entry["title"].strip())
                 self.assertTrue(entry["source"].startswith(FILE_PAGE + "File:"))
         self.assertEqual(set(self.review), {state for state, entry in self.manifest.items() if "photo" in entry})
         self.assertEqual(REVIEW.read_bytes(), canonical_json(self.review).encode("utf-8"))
         self.assertEqual(CREDITS.read_text(), inventory(self.manifest, self.review))
+
+    def test_photo_requires_reviewed_names_in_both_languages(self):
+        state, approved = next(iter(self.review.items()))
+        photo = (PUBLIC.parent / self.manifest[state]["photo"]).read_bytes()
+        for place in (None, {"en": "Place"}, {"en": "Place", "hi": " "}):
+            with self.subTest(place=place), self.assertRaisesRegex(ValueError, "reviewed place names"):
+                asset_metadata({**approved["candidate"], "place": place}, photo, state)
 
     def test_operator_can_remove_and_republish_a_reviewed_photo_offline(self):
         state = next(iter(self.review), None)
@@ -123,7 +133,7 @@ class PublishedImageryTests(unittest.TestCase):
             with patch.multiple(publish_review, PUBLIC=public, REVIEW=review, CREDITS=root / "credits.md"):
                 publish_review.publish(None, [], [state])
                 edited = json.loads((public / "manifest.json").read_bytes())
-                self.assertEqual(edited[state], {"art": art})
+                self.assertEqual(edited[state], {"art": art, "place": publish_review.state_names()[state]})
                 self.assertFalse(photo.exists())
                 self.assertTrue((public.parent / art).exists())
                 publish_review.publish(staged, [state], [])
@@ -155,6 +165,7 @@ class PublishedImageryTests(unittest.TestCase):
                 publish_review.publish(staged, [state], [])
             updated = json.loads((public / "manifest.json").read_bytes())[state]
             self.assertFalse(draft.exists())
+            self.assertEqual(updated["place"], record["candidate"]["place"])
             for kind, extension, data in (("art", "svg", art), ("photo", "jpg", photo)):
                 self.assertFalse((root / old[kind]).exists())
                 self.assertEqual(updated[kind], f"regions/{kind}/{state}-{hashlib.sha256(data).hexdigest()[:10]}.{extension}")

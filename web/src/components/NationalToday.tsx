@@ -26,7 +26,10 @@ function comparisonView({ comparison }: V2SelectionSnapshot) {
   const release: ReleaseBundle = {
     manifest,
     catalogue: { ...shard, states: entry.catalogue.states.map((state) => ({ ...state, sourceLabel: state.sourceLabels[0] ?? state.names.en })),
-      crops, districts, vehicles: entry.catalogue.vehicles, boundaryPath: '', rulesPath: '' },
+      crops, districts, vehicles: entry.catalogue.vehicles, boundaryPath: '', rulesPath: '',
+      geographyAttribution: network.anchorSource ? {
+        text: '© OpenStreetMap contributors', licence: 'ODbL 1.0', url: 'https://www.openstreetmap.org/copyright',
+      } : null },
     boundaries: { ...shard, type: 'FeatureCollection', features: [] },
     rules: { ...shard, ...entry.catalogue.rules, validatedRoutes: network.validatedRoutes },
     markets: { [state.stateId]: { ...shard, markets: network.markets.filter(({ channel }) => channel === 'wholesale') } },

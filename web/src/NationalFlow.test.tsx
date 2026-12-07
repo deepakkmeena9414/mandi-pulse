@@ -431,6 +431,75 @@ it('shows cached-as-of with a saved offline selection', async () => {
   expect(host.querySelector('.today .hero')).toBeTruthy()
 })
 
+it('reopens the current and another downloaded crop from the offline crop picker', async () => {
+  const districtPath = base + 'districts/mp-ujjain.json'
+  const district = fixture<V2District>(districtPath)
+  const soybean = district.availability.find(({ cropId }) => cropId === 'soybean')!
+  put(districtPath, {
+    ...district,
+    markets: district.markets.map((market) => market.cropIds.includes('soybean')
+      ? { ...market, cropIds: [...new Set([...market.cropIds, 'wheat'])] } : market),
+    availability: [...district.availability.filter(({ cropId }) => cropId !== 'wheat'), { ...soybean, cropId: 'wheat' }],
+  })
+  const statePath = base + 'states/mp.json'
+  const state = fixture<V2State>(statePath)
+  put(statePath, { ...state, crops: state.crops.map((crop) => crop.id === 'wheat' ? { ...crop, hasQuotes: true, hasHistoryDirectory: false } : crop) })
+  put(base + 'quotes/mp/wheat.json', { ...fixture<V2Quotes>(quotePath), cropId: 'wheat' })
+  saveSettings({ ...loadSettings(), ...selection, cropId: 'wheat' })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  await click('Wheat')
+  await step(en.chooseCrop)
+  await click('Soybean')
+  await until(() => expect(host.querySelector('.today .context-chips')?.textContent).toContain('Soybean'))
+
+  await act(async () => root.unmount())
+  root = createRoot(host)
+  online = false
+  await open()
+  await until(() => expect(host.textContent).toContain(en.savedQuotes))
+  const heading = host.querySelector('.hero h2')?.textContent
+  expect(heading).toBeTruthy()
+  fetchFile.mockClear()
+  await click('Soybean')
+  await step(en.chooseCrop)
+  await click('Soybean')
+  await until(() => expect(host.querySelector('.hero h2')?.textContent).toBe(heading))
+  expect(fetchFile).not.toHaveBeenCalled()
+
+  await click('Soybean')
+  await step(en.chooseCrop)
+  await click('Wheat')
+  await until(() => expect(host.querySelector('.today .context-chips')?.textContent).toContain('Wheat'))
+  expect(host.querySelector('.today .hero')).toBeTruthy()
+  expect(host.textContent).toContain(en.savedQuotes)
+  expect(host.textContent).not.toContain(en.noSavedPrices)
+  expect(loadSettings().cropId).toBe('wheat')
+})
+
+it.each(['nominatim', undefined] as const)('shows the national compact map only with OSM anchor attribution (%s)', async (anchorSource) => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(min-width: 880px)', addEventListener() {}, removeEventListener() {},
+  }))
+  vi.stubGlobal('IntersectionObserver', undefined)
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{ width: 500, height: 320 }] as unknown as DOMRectList)
+  const path = base + 'districts/mp-ujjain.json'
+  const district = fixture<V2District>(path)
+  put(path, { ...district, anchorSource, markets: district.markets.map((market) => market.id === 'mp-dewas-main'
+    ? { ...market, gate: [76.05, 22.96], verifiedOn: '2026-12-05' } : market) })
+  saveSettings({ ...loadSettings(), ...selection, lot: yellowLot })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  if (anchorSource) {
+    await until(() => expect(host.querySelector('.compact-map-link + .map-attribution')).toBeTruthy())
+    const link = host.querySelector<HTMLAnchorElement>('.compact-map-link + .map-attribution')
+    expect(link?.href).toBe('https://www.openstreetmap.org/copyright')
+    expect(link?.textContent).toContain('© OpenStreetMap contributors')
+  } else {
+    expect(host.querySelector('.compact-map')).toBeNull()
+  }
+})
+
 it('shows an offline empty state without a saved selection', async () => {
   online = false
   saveSettings({ ...loadSettings(), nationalLanguageChosen: true })
@@ -759,7 +828,7 @@ it.each([
   saveSettings({ ...loadSettings(), ...selection, language, lot: { ...yellowLot, confirmed: false } })
   await open()
   await until(() => expect(host.querySelector('.today .hero-lot')).toBeTruthy())
-  const prompt = host.querySelector('.hero-lot p')
+  const prompt = host.querySelector('.hero-lot summary')
   expect(prompt?.querySelector('.sep [aria-hidden="true"]')?.textContent).toBe('·')
   const lastWord = prompt?.querySelector('.lot-question')
   expect(lastWord?.textContent).toBe(ending)
