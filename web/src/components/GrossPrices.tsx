@@ -17,10 +17,11 @@ function grossRoute(stateId?: string, cropId?: string, partId?: string) {
   return '#/reported' + [stateId, cropId, partId].filter(Boolean).map((id) => '/' + id).join('')
 }
 
-export default function GrossPrices({ route, entry, language, offline, currentDate, format, t, back }: DatedProps & {
+export default function GrossPrices({ route, entry, saved, language, offline, currentDate, format, t, back }: DatedProps & {
   t: Messages
   route: string
   entry?: V2Entry
+  saved?: boolean
   language: Language
   offline: boolean
   currentDate: string
@@ -33,7 +34,7 @@ export default function GrossPrices({ route, entry, language, offline, currentDa
   const value = load?.key === key ? load.value : undefined
   const directory = Array.isArray(value) ? value : undefined
   const result = value === 'error' || Array.isArray(value) ? undefined : value
-  const latest = useRef<{ from?: V2Entry; entry: V2Entry }>(undefined)
+  const latest = useRef<{ from?: V2Entry; entry: V2Entry; saved?: boolean }>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     if (document.scrollingElement) document.scrollingElement.scrollTop = 0
@@ -51,35 +52,47 @@ export default function GrossPrices({ route, entry, language, offline, currentDa
         save({ entry: cached.entry, part: cached, saved: true, index: cached.index })
         return true
       }
-      if (offline) {
-        if (!cropId) save(await reader.listSavedGross())
-        else if (!(await fromCache())) save('error')
-        return
+      if (offline && cropId && await fromCache()) return
+      if (offline && !cropId) {
+        const directory = await reader.listSavedGross()
+        if (directory.some(({ state }) => !stateId || state.id === stateId) || !entry) {
+          save(directory)
+          return
+        }
       }
-      async function select(current: V2Entry) {
+      async function select(current: V2Entry, saved?: boolean) {
         if (!active) return
-        if (!stateId) { save({ entry: current }); return }
+        if (!stateId) { save({ entry: current, saved }); return }
         const index = await reader.loadGrossIndex(current, stateId)
         if (!active) return
         const part = cropId && index ? await reader.loadGross(current, stateId, cropId, partId) : undefined
-        save({ entry: current, index, part })
+        save({ entry: current, index, part, saved })
       }
+      const previous = latest.current?.from === entry ? latest.current : undefined
+      let current = previous?.entry ?? entry
+      let cached = offline || (previous?.saved ?? saved)
       try {
+        if (!offline && (!current || !previous && saved || attempt)) {
+          const refreshed = await comparison.loadEntry().catch(() => undefined)
+          cached = !refreshed
+          current = refreshed ?? current
+          if (active && current) latest.current = { from: entry, entry: current, saved: cached }
+        }
+        if (!current) { if (!(await fromCache())) save('error'); return }
         try {
-          const successor = latest.current?.from === entry ? latest.current?.entry : undefined
-          await select(attempt ? await comparison.loadEntry() : successor ?? entry ?? await comparison.loadEntry())
+          await select(current, cached)
         } catch (error) {
-          if (!active || !(error instanceof comparison.V2LoadError) || error.code !== 'retired') throw error
+          if (!active || offline || cached || !(error instanceof comparison.V2LoadError) || error.code !== 'retired') throw error
           const successor = await comparison.loadEntry()
           if (active) latest.current = { from: entry, entry: successor }
-          await select(successor)
+          await select(successor, false)
         }
       } catch {
         if (active && !(await fromCache())) save('error')
       }
     }).catch(() => save('error'))
     return () => { active = false }
-  }, [key, attempt, stateId, cropId, partId, entry, offline])
+  }, [key, attempt, stateId, cropId, partId, entry, saved, offline])
 
   const states = directory
     ? [...new Map(directory.map(({ state }) => [state.id, state])).values()]
@@ -93,7 +106,7 @@ export default function GrossPrices({ route, entry, language, offline, currentDa
       <h1 ref={heading} tabIndex={-1}>{t.reportedPrices}</h1>
       {state && <p>{state.names[language]}{crop && <><TextSep />{crop.names[language]}</>}</p>}
       {(result?.entry ?? entry) && <CoverageDate entry={(result?.entry ?? entry)!} {...{ currentDate, format, t }}
-        saved={offline || result?.saved} />}
+        saved={offline || (result?.saved ?? saved)} />}
     </header>
     <div className="national-actions">
       <button className="button" onClick={() => {
