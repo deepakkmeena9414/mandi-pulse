@@ -1,0 +1,8 @@
+Reading additional input from stdin...
+2026-12-07T04:11:22.223239Z ERROR codex_api::endpoint::responses_websocket: failed to connect to Responses WebSocket stage=Unknown
+2026-12-07T04:11:22.827893Z ERROR codex_api::endpoint::responses_websocket: failed to connect to Responses WebSocket stage=Unknown
+2026-12-07T04:11:24.104744Z ERROR codex_api::endpoint::responses_websocket: failed to connect to Responses WebSocket stage=Unknown
+2026-12-07T04:11:26.473799Z ERROR codex_api::endpoint::responses_websocket: failed to connect to Responses WebSocket stage=Unknown
+2026-12-07T04:20:45.048458Z ERROR codex_api::endpoint::responses_websocket: failed to connect to Responses WebSocket stage=Unknown
+2026-12-07T04:26:06.242870Z ERROR codex_models_manager::manager: failed to refresh available models: request timed out
+2026-12-07T04:30:41.254894Z ERROR codex_models_manager::manager: failed to refresh available models: request timed out

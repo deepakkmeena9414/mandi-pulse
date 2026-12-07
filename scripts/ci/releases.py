@@ -872,53 +872,83 @@ def recover_legacy_pair(cache, served, data_source, head, now):
 
 
 def archived_legacy_shell(cache: BundleCache, old: dict) -> str:
-    """Identify the separate legacy upload followed by the first bridge pair and record."""
-    start = parse_timestamp(old["trackedSince"])
+    """Identify the first bridge record and verify the legacy pair it displaced."""
+    # Release asset creation times have second precision.
+    start = parse_timestamp(old["trackedSince"]).replace(microsecond=0)
     end = parse_timestamp(old["legacyAt"])
     assets = cache.storage.assets(f"data-archive-{start.astimezone(IST):%Y-%m}")
-    # Release timestamps have second precision. IDs order uploads in the same second.
-    # The two files of the second upload may be created in either order.
-    uploads = []
+    # ZIPs can be reused from a failed attempt. Only the successful attempt's
+    # record is bounded below by trackedSince. IDs break same-second ties.
+    pairs = {}
+    records = []
     for name, asset in assets.items():
-        if not (PAIR_ASSET.fullmatch(name) or re.fullmatch(rf"deployment-{HASH}\.json", name)):
+        is_pair = PAIR_ASSET.fullmatch(name)
+        if not (is_pair or re.fullmatch(rf"deployment-{HASH}\.json", name)):
             continue
         created = parse_timestamp(asset["created_at"])
-        if asset["state"] == "uploaded" and start.replace(microsecond=0) <= created <= end:
-            uploads.append((created, asset["id"], name))
-    names = [name for _, _, name in sorted(uploads)[:3]]
-    if len(names) != 3 or not PAIR_ASSET.fullmatch(names[0]):
-        raise ValueError("Missing first bridge upload")
-    legacy, *siblings = names
-    records = [name for name in siblings if name.startswith("deployment-")]
-    if len(records) != 1:
-        raise ValueError("Ambiguous first bridge upload")
-    record_name = records[0]
-    path = cache.root / record_name
-    cache.storage.download(assets[record_name], path)
-    first = read_json(path)
-    if (record_name != f"deployment-{digest(first)}.json" or first["format"] != 1
-            or first["trackedSince"] != old["trackedSince"] or first["legacyAt"] != old["legacyAt"]
-            or first["pair"] not in siblings or not PAIR_ASSET.fullmatch(first["pair"])
-            or first.get("previousShell") not in (None, legacy)):
+        if asset["state"] != "uploaded" or created > end:
+            continue
+        order = (created, asset["id"])
+        if is_pair:
+            pairs[name] = order
+        elif created >= start:
+            records.append((order, name))
+
+    # The first displaced pilot stays at the front of recent throughout the
+    # legacy window. Until that first displacement, pilot is the initial pair.
+    initial_pilot = old["recent"][0] if old["recent"] else old["pilot"]
+    for record_order, record_name in sorted(records):
+        path = cache.root / record_name
+        cache.storage.download(assets[record_name], path)
+        first = read_json(path)
+        if record_name != f"deployment-{digest(first)}.json":
+            raise ValueError("Invalid deployment record digest")
+        if (first["trackedSince"] == old["trackedSince"] and first.get("legacyAt") == old["legacyAt"]
+                and first["pair"] == initial_pilot["asset"] and first["recent"] == []
+                and "recentShells" not in first):
+            break
+    else:
+        raise ValueError("Missing first bridge record")
+
+    pair = first["pair"]
+    head, *predecessors = first["chains"]["v1"]
+    if first["format"] != 1 or pair not in pairs or head["asset"] != pair:
         raise ValueError("First bridge record disagrees with upload")
+    # A pilot change can link the legacy ZIP through the v1 predecessor even
+    # when the old writer omitted previousShell.
+    links = {ref["asset"] for ref in predecessors if PAIR_ASSET.fullmatch(ref["asset"])}
+    if first.get("previousShell"):
+        links.add(first["previousShell"])
+    candidates = links
+    if not candidates:
+        preceding = {name: order for name, order in pairs.items() if name != pair and order < record_order}
+        candidates = {name for name, (created, _) in preceding.items() if created >= start}
+        if len(candidates) != 1:
+            candidates = set(preceding)
+    if len(candidates) != 1 or pair in candidates:
+        raise ValueError("Missing or ambiguous legacy upload")
+    legacy, = candidates
+    if not PAIR_ASSET.fullmatch(legacy):
+        raise ValueError("Invalid linked legacy pair")
 
     # Both content addresses commit to the full object inventories. Restore also
     # checks the worker's advertised hashes and the immutable pilot data.
-    first_site = cache.restore(first["pair"])
-    if digest(shell_inventory(first_site, True)) != first["shellDigest"]:
-        raise ValueError("First bridge shell disagrees with record")
+    first_site = cache.restore(pair)
+    if (release_ids(first_site)["v1"] != head["id"]
+            or digest(shell_inventory(first_site, True)) != first["shellDigest"]):
+        raise ValueError("First bridge pair disagrees with record")
     legacy_site = cache.restore(legacy)
     # If the pilot changed with the shell, the first chain also binds its
     # predecessor's revision to a particular archive.
-    pilot_ids = {ref["id"] for ref in first["chains"]["v1"] if ref["asset"] in (first["pair"], legacy)}
+    pilot_id = next((ref["id"] for ref in predecessors if ref["asset"] == legacy), head["id"])
     ids = release_ids(legacy_site)
-    if set(ids) != {"v1"} or ids["v1"] not in pilot_ids or "sw.js" not in cache.inventories[legacy]:
+    if ids != {"v1": pilot_id} or "sw.js" not in cache.inventories[legacy]:
         raise ValueError("Legacy pair disagrees with first bridge pilot")
     return legacy
 
 
 def retained_shells(cache: BundleCache, old: dict, shell_digest: str, legacy_pair: str | None,
-                    pair: str, now: datetime) -> tuple[list[dict[str, str]], str | None]:
+                    pair: str, now: datetime) -> tuple[list[dict[str, str]], str | None, str | None]:
     deadlines: dict[str, datetime] = {}
     previous = old.get("previousShell")
     deadline = now + ROLLOUT_WINDOW + SHELL_RETENTION
@@ -934,16 +964,18 @@ def retained_shells(cache: BundleCache, old: dict, shell_digest: str, legacy_pai
         # Old records didn't date the displacement. Start a conservative window
         # once, even if this deployment immediately displaces another shell.
         retain(previous, deadline)
-        if old.get("legacyAt"):
-            legacy_until = parse_timestamp(old["legacyAt"]) + SHELL_RETENTION
-            if now < legacy_until:
-                try:
-                    recovered = archived_legacy_shell(cache, old)
-                except (ValueError, LookupError, TypeError, AttributeError, OSError, BadZipFile,
-                        ZlibError, RuntimeError, EOFError, subprocess.CalledProcessError) as error:
-                    print(f"Skipping legacy shell recovery for {old['legacyAt']} ({type(error).__name__})")
-                else:
-                    retain(recovered, legacy_until)
+    pending_until = None
+    if old.get("legacyAt") and ("recentShells" not in old or old.get("legacyRecoveryUntil")):
+        legacy_until = parse_timestamp(old["legacyAt"]) + SHELL_RETENTION
+        if now < legacy_until:
+            try:
+                recovered = archived_legacy_shell(cache, old)
+            except (ValueError, LookupError, TypeError, AttributeError, OSError, BadZipFile,
+                    ZlibError, RuntimeError, EOFError, subprocess.CalledProcessError) as error:
+                pending_until = timestamp(legacy_until)
+                print(f"Skipping legacy shell recovery for {old['legacyAt']} ({type(error).__name__})")
+            else:
+                retain(recovered, legacy_until)
     if old and old.get("shellDigest") != shell_digest:
         previous = old["pair"]
         retain(previous, deadline)
@@ -953,7 +985,7 @@ def retained_shells(cache: BundleCache, old: dict, shell_digest: str, legacy_pai
             previous = legacy_pair
     recent = [{"asset": asset, "until": timestamp(until)} for asset, until in sorted(deadlines.items())
               if asset == previous or now < until]
-    return recent, previous
+    return recent, previous, pending_until
 
 
 def copy_object(src: Path, dest: Path) -> None:
@@ -1157,11 +1189,17 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
         if freeze:
             record["frozenPilotPair"] = frozen_pair
         record["shellDigest"] = digest(shell)
-        recent_shells, previous = retained_shells(cache, old, record["shellDigest"], legacy_pair, pair, now)
+        recent_shells, previous, pending_until = retained_shells(
+            cache, old, record["shellDigest"], legacy_pair, pair, now)
         if previous:
             record["previousShell"] = previous
         record["recentShells"] = recent_shells
-        changed = changed or recent_shells != old.get("recentShells")
+        if pending_until:
+            record["legacyRecoveryUntil"] = pending_until
+        else:
+            record.pop("legacyRecoveryUntil", None)
+        changed = (changed or recent_shells != old.get("recentShells")
+                   or pending_until != old.get("legacyRecoveryUntil"))
         if record["bridge"] and not old.get("bridge") and old.get("legacyAt"):
             if now < parse_timestamp(old["legacyAt"]) + timedelta(hours=48):
                 raise ValueError("First dual release needs 48 hours of pilot deployment inventories")
