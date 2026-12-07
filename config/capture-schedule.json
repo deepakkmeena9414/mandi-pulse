@@ -4,5 +4,11 @@
   "fallbackDelayMinutes": 60,
   "futureToleranceSeconds": 5,
   "legacyCronUTC": "45 1,11 * * *",
-  "additionalFallbackCronsUTC": ["45 10 * * *", "45 16 * * *"]
+  "additionalFallbackCronsUTC": ["45 10 * * *", "45 16 * * *"],
+  "screeningAnomaly": {
+    "minimumConflictKeys": 10,
+    "conflictBaselineMultiplier": 2,
+    "minimumNewUnitLabels": 1,
+    "minimumIdentityIncrease": 1
+  }
 }

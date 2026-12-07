@@ -1,11 +1,18 @@
 name: Watch published data freshness
+run-name: ${{ inputs.scheduled_slot_ist && format('Watch published data freshness {0}', inputs.scheduled_slot_ist) || (github.event_name == 'schedule' && 'Watch published data freshness (cron)' || 'Watch published data freshness (manual)') }}
 
-on:
+'on':
   schedule:
     - cron: '47 */3 * * *'
   workflow_dispatch:
+    inputs:
+      scheduled_slot_ist:
+        description: Original dispatcher slot in IST with a +05:30 offset
+        type: string
+        required: false
 
 permissions:
+  actions: read
   contents: read
   issues: write
 
@@ -28,4 +35,8 @@ jobs:
       - name: Reconcile the public freshness alert
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          PRIMARY_CLOCK_ACTIVE: ${{ vars.PRIMARY_CLOCK_ACTIVE }}
+          CAPTURE_MODE: ${{ vars.CAPTURE_MODE }}
+          PAGES_PROMOTE_V2: ${{ vars.PAGES_PROMOTE_V2 }}
         run: python3 -m scripts.ci.alerts watchdog
