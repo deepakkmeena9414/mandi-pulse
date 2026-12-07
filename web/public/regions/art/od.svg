@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky-od" x2="0" y2="1">
+      <stop stop-color="#a3b9ba"/>
+      <stop offset=".66" stop-color="#f4c39b"/>
+      <stop offset="1" stop-color="#ffdb9c"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky-od)" d="M0 0h400v180H0z"/>
+  <circle cx="284" cy="50" r="38" fill="#f2c591"/>
+  <circle cx="284" cy="50" r="29" fill="#ffdf96"/>
+  <g stroke="#fae2b9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M29 32q28-4 54-1m-39 6 61-1m254-4 25 1M72 61h34m241 8h36"/>
+  </g>
+  <path fill="#aa9d79" d="M0 96Q45 65 89 75T167 96Q239 62 291 77T400 86V142H0Z"/>
+  <path fill="#829468" d="M0 113Q71 85 151 105T302 101Q352 87 400 97V148H0Z"/>
+  <path fill="#83a5a1" d="M0 106q100 5 201-1t199-1v76H0Z"/>
+  <g stroke="#e7d5aa" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M12 122h54m21 0h16m165-6h66m-15 9h67M26 155h79m-65 10h30m217-19h78m-42 11h64m-168 14h41"/>
+  </g>
+  <g stroke="#624635" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#a6a573" d="M0 142q55-10 104 5 41 14 78 33H0Zm400 8q-43-10-88 6l-45 24h133z"/>
+    <path fill="#e5b983" d="M0 161q88-3 140 19H0Zm400 4q-82 1-105 15h105z"/>
+    <path fill="none" d="M25 153q56-6 99 13m203 1 44-12"/>
+    <path fill="#f8e0b2" d="M202 128V81q24 16 31 44z"/>
+    <path fill="none" d="M202 83v48m1-36q7 17 22 29"/>
+  </g>
+  <g transform="translate(164 131) scale(0.93)">
+    <g stroke="#624635" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#a85b43" d="M0 0q43 7 86-5L75 10H15Z"/>
+      <path fill="none" d="M23 10h42m-51-6q27 4 55-1"/>
+    </g>
+  </g>
+  <g transform="translate(46 174) scale(1.25)">
+    <g stroke="#596f53" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q0-12-8-19M0 0q3-15 11-20m-11 20-11-9m11 9 14-9"/>
+    </g>
+  </g>
+  <g transform="translate(71 177) scale(0.8)">
+    <g stroke="#596f53" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q0-12-8-19M0 0q3-15 11-20m-11 20-11-9m11 9 14-9"/>
+    </g>
+  </g>
+  <g transform="translate(351 172) scale(1.3)">
+    <g stroke="#596f53" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q0-12-8-19M0 0q3-15 11-20m-11 20-11-9m11 9 14-9"/>
+    </g>
+  </g>
+  <g stroke="#e9dbb4" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M118 132h34m29 21h68m-60 12h37m37-24h60"/>
+  </g>
+</svg>

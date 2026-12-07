@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky-cg" x2="0" y2="1">
+      <stop stop-color="#a3b9ba"/>
+      <stop offset=".66" stop-color="#f4c39b"/>
+      <stop offset="1" stop-color="#ffdb9c"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky-cg)" d="M0 0h400v180H0z"/>
+  <circle cx="317" cy="44" r="38" fill="#f2c591"/>
+  <circle cx="317" cy="44" r="29" fill="#ffdf96"/>
+  <g stroke="#fae2b9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M29 32q28-4 54-1m-39 6 61-1m254-4 25 1M72 61h34m241 8h36"/>
+  </g>
+  <path fill="#aa9d79" d="M0 96Q45 65 89 75T167 96Q239 62 291 77T400 86V142H0Z"/>
+  <path fill="#829468" d="M0 113Q71 85 151 105T302 101Q352 87 400 97V148H0Z"/>
+  <path fill="#83a5a1" d="M0 106q100 5 201-1t199-1v76H0Z"/>
+  <g stroke="#e7d5aa" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M12 122h54m21 0h16m165-6h66m-15 9h67M26 155h79m-65 10h30m217-19h78m-42 11h64m-168 14h41"/>
+  </g>
+  <g stroke="#926b53" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#ad6e50" d="M0 92q70-4 117 10 63 19 140-9 66-23 143-11v48l-47-10-37 2-39 14-57 8-56-1-51-13-41-9-72 5z"/>
+    <path fill="#c5a082" d="M0 104q79-8 129 12m155-18q64-16 116-10"/>
+    <path fill="#f8e0b2" d="M67 92q32 0 68 12 51 19 106-5l39-11q-17 22-24 41-9 17-36 25-61 10-111-11-21-11-27-33z"/>
+    <path fill="none" d="M93 102q3 27 31 42m-12-36q8 22 32 41m-9-33q9 23 31 35m-5-28q5 17 25 28m1-28q4 16 21 25m9-29q-3 20-10 29m37-36q-6 16-18 28"/>
+  </g>
+  <g stroke="#e9dbb4" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M74 149q20 1 29 5m-10 10q83 15 160 1m-118-7q52 10 101 0m22 3 24-6"/>
+  </g>
+  <g transform="translate(370 163) scale(1)">
+    <g stroke="#596f53" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="none" d="M0 0q0-12-8-19M0 0q3-15 11-20m-11 20-11-9m11 9 14-9"/>
+    </g>
+  </g>
+</svg>

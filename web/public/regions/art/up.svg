@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky-up" x2="0" y2="1">
+      <stop stop-color="#a3b9ba"/>
+      <stop offset=".66" stop-color="#f4c39b"/>
+      <stop offset="1" stop-color="#ffdb9c"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky-up)" d="M0 0h400v180H0z"/>
+  <circle cx="300" cy="49" r="38" fill="#f2c591"/>
+  <circle cx="300" cy="49" r="29" fill="#ffdf96"/>
+  <g stroke="#fae2b9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M29 32q28-4 54-1m-39 6 61-1m254-4 25 1M72 61h34m241 8h36"/>
+  </g>
+  <path fill="#aa9d79" d="M0 96Q45 65 89 75T167 96Q239 62 291 77T400 86V142H0Z"/>
+  <path fill="#829468" d="M0 113Q71 85 151 105T302 101Q352 87 400 97V148H0Z"/>
+  <path fill="#c18d65" d="M0 126q79-20 158-8 113 9 242-9v71H0Z"/>
+  <path fill="#e5b983" d="M0 151q108-25 203-15t197 4v40H0Z"/>
+  <g stroke="#ad6e50" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M13 160q48-12 91-12m-72 22 38-7m221-14q54-2 90 5m-65 7 31 2"/>
+  </g>
+  <g stroke="#624635" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#c18d65" d="M30 119V93h27v-8h13v8h38v26zm260 0V93h34v-8h13v8h31v26z"/>
+    <path fill="#f8e0b2" d="M72 127h252v13H72z"/>
+    <path fill="#a85b43" d="M90 123h216v8H90zm15-22h183v7H105zm27-21h136v7H132zm26-18h91v6h-91zm26-16h46v6h-46z"/>
+    <path fill="#ad6e50" d="M190 33q3-8 17-12 15 5 17 12v4h-34z"/>
+    <path fill="#a85b43" d="M190 36h34v5h-34z"/>
+    <path fill="none" d="M195 41v5m24-5v5m-35 6v10m13-10v10m18-10v10m12-10v10m-64 6v12m15-12v12m15-12v12m16-12v12m16-12v12m16-12v12m-102 7v14m17-14v14m17-14v14m17-14v14m17-14v14m17-14v14m17-14v14m17-14v14m-147 7v15m20-15v15m20-15v15m20-15v15m20-15v15m20-15v15m20-15v15m20-15v15m20-15v15m20-15v15"/>
+    <path fill="#624635" d="M38 118v-14q0-4 4-4t4 4v14z"/>
+    <path fill="#624635" d="M58 118v-14q0-4 4-4t4 4v14z"/>
+    <path fill="#624635" d="M335 118v-14q0-4 4-4t4 4v14z"/>
+    <path fill="#624635" d="M352 118v-14q0-4 4-4t4 4v14z"/>
+  </g>
+  <g stroke="#ad6e50" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M91 147h217m-170 9-35 24m143-24 34 24m-93-24-7 22"/>
+  </g>
+</svg>

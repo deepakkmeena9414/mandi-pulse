@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky-as" x2="0" y2="1">
+      <stop stop-color="#a3b9ba"/>
+      <stop offset=".66" stop-color="#f4c39b"/>
+      <stop offset="1" stop-color="#ffdb9c"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky-as)" d="M0 0h400v180H0z"/>
+  <circle cx="326" cy="50" r="38" fill="#f2c591"/>
+  <circle cx="326" cy="50" r="29" fill="#ffdf96"/>
+  <g stroke="#fae2b9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M29 32q28-4 54-1m-39 6 61-1m254-4 25 1M72 61h34m241 8h36"/>
+  </g>
+  <path fill="#aa9d79" d="M0 96Q45 65 89 75T167 96Q239 62 291 77T400 86V142H0Z"/>
+  <path fill="#829468" d="M0 113Q71 85 151 105T302 101Q352 87 400 97V148H0Z"/>
+  <g stroke="#596f53" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#829468" d="M0 120q87-41 196-4 99-37 204-16v80H0Z"/>
+    <path fill="#596f53" d="M0 127q88-35 185-6-102-15-185 19zm0 23q100-36 205-24-115 3-205 43zm18 30q82-42 199-49-100 15-153 49zm213-51q75-24 169-17v13q-89-11-169 4zm15 6q72-17 154 1v13q-74-21-154-14zm20 7q70-6 134 25v13q-50-31-134-38"/>
+    <path fill="none" d="M95 180q61-29 129-44m-73 44q32-19 81-36m10 0q39 16 51 36"/>
+  </g>
+  <g transform="translate(108 88) scale(0.9)">
+    <g stroke="#624635" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#c18d65" d="M-3 2h6v26h-6z"/>
+      <path fill="#596f53" d="M-25 5q-10-13 8-19 1-13 14-13 12-6 20 5 15 1 18 13 8 12-8 17-19 7-52-3z"/>
+      <path fill="none" d="M0 8v-20m0 14-12-8m12 7 12-12"/>
+    </g>
+  </g>
+  <g transform="translate(306 89) scale(0.65)">
+    <g stroke="#624635" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#c18d65" d="M-3 2h6v26h-6z"/>
+      <path fill="#596f53" d="M-25 5q-10-13 8-19 1-13 14-13 12-6 20 5 15 1 18 13 8 12-8 17-19 7-52-3z"/>
+      <path fill="none" d="M0 8v-20m0 14-12-8m12 7 12-12"/>
+    </g>
+  </g>
+</svg>

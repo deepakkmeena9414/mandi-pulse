@@ -1,0 +1,1312 @@
+{
+  "an": {
+    "candidate": {
+      "bytes": 104742,
+      "entry": {
+        "credit": "Singhabhinav7",
+        "height": 960,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/an.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Ross_and_Smith_island%2C_Andaman_Nicobar_Island.jpg",
+        "title": "Ross and Smith island, Andaman Nicobar Island.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Singhabhinav7",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "This picture was taken at Ross and Smith island near Diglipur, Andaman & Nicobar",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Ross and Smith island, Andaman Nicobar Island",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "71f255aed6c8de14b0bbf5e6358dd955a611f6688b7f04dfccbbd577323e0fb2",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/90/Ross_and_Smith_island%2C_Andaman_Nicobar_Island.jpg/1920px-Ross_and_Smith_island%2C_Andaman_Nicobar_Island.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Ross Smith Andaman",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "ap": {
+    "candidate": {
+      "bytes": 112231,
+      "entry": {
+        "credit": "Kalyanmurthy_Hyd",
+        "height": 869,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/ap.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Araku_Agricultural_fields.jpg",
+        "title": "Araku Agricultural fields.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Kalyanmurthy_Hyd",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Captured this landscape on the way to Araku Valley in Visakhapatnam",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Araku Agricultural fields",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "e326cd6587ebaaf2e9e16fed485073d68c9fbddf2d0bff940f871fc8872888c6",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5f/Araku_Agricultural_fields.jpg/1920px-Araku_Agricultural_fields.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Araku Valley landscape",
+    "skipped": [
+      {
+        "reason": "The agricultural terraces give a clearer view of Araku’s landscape.",
+        "title": "File:Araku Valley coffee plantations in Ananthagiri hills in Andhra Pradesh 05.jpg"
+      },
+      {
+        "reason": "Image could not be resized (ValueError)",
+        "title": "File:View of Araku valley from Ghat road.jpg"
+      }
+    ],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "ar": {
+    "candidate": {
+      "bytes": 95267,
+      "entry": {
+        "credit": "Arunachal2007",
+        "height": 844,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/ar.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Ziro_valley_of_Aruncahl_in_summer_season.jpg",
+        "title": "Ziro valley of Aruncahl in summer season.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Arunachal2007",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Ziro is known for Paddy Fish cultivation.",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Ziro valley of Aruncahl in summer season",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "19ab741f285b94ab464ca45875fa0ca30c7dd6faae9494619b5803159affaf97",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/61/Ziro_valley_of_Aruncahl_in_summer_season.jpg/1920px-Ziro_valley_of_Aruncahl_in_summer_season.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Ziro valley",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "as": {
+    "candidate": {
+      "bytes": 99484,
+      "entry": {
+        "credit": "Vikramjit Kakati",
+        "height": 853,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/as.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Tea_garden_of_Assam.jpg",
+        "title": "Tea garden of Assam.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Vikramjit Kakati",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Tea garden of Assam, Assam Tea",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Tea garden of Assam",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "ab665be29a22556b03c934a302d2f5a517c472a0035c81173bb2328c41e872f4",
+      "thumbnail": "https://upload.wikimedia.org/wikipedia/commons/6/6e/Tea_garden_of_Assam.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled"
+    },
+    "search": "Assam tea garden",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "br": {
+    "candidate": {
+      "bytes": 101425,
+      "entry": {
+        "credit": "RohitKrBiharSharif",
+        "height": 626,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/br.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Saptaparni_Caves%2C_Rajgir.jpg",
+        "title": "Saptaparni Caves, Rajgir.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "RohitKrBiharSharif",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Saptaparni Caves, Vaibhar Giri Hills, Rajgir which was the site of first Buddhist Council.",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Saptaparni Caves, Rajgir",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "910ccc8cab061cbdb21ad13570af946d9caac4dd49e26df2f4aa40cbf63fec69",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/52/Saptaparni_Caves%2C_Rajgir.jpg/1920px-Saptaparni_Caves%2C_Rajgir.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Rajgir hills",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "cg": {
+    "candidate": {
+      "bytes": 96223,
+      "entry": {
+        "credit": "Shaswat Nimesh",
+        "height": 747,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/cg.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:The_Chitrakote_Falls.jpg",
+        "title": "The Chitrakote Falls.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Shaswat Nimesh",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "The Chitrakote Falls",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "The Chitrakote Falls",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "cc3087b82707d03bcf03cb65750a15ab20d01fb8199135010187dbaa1b01a3f5",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5d/The_Chitrakote_Falls.jpg/1920px-The_Chitrakote_Falls.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Chitrakote falls",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "ch": {
+    "candidate": {
+      "bytes": 91172,
+      "entry": {
+        "credit": "Navneet Sharma",
+        "height": 851,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/ch.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Sukhna_Lake_Chandigarh_Evening.jpg",
+        "title": "Sukhna Lake Chandigarh Evening.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Navneet Sharma",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Sukhna Lake is one of the prominent Tourist Attractions in Chandigarh. The lake also has boating activity but due to COVID that activity was banned so all the boats are still and near the shore.",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Sukhna Lake Chandigarh Evening",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "10c9e727d73c369f320e81b1d984f3717387ad175f515ec7d383851da566bbfb",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/12/Sukhna_Lake_Chandigarh_Evening.jpg/1920px-Sukhna_Lake_Chandigarh_Evening.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Sukhna Lake landscape Chandigarh",
+    "skipped": [
+      {
+        "reason": "The selected photo puts more of the lake in view.",
+        "title": "File:On Sukhna Lake 08.jpg"
+      }
+    ],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "dh": {
+    "candidate": {
+      "bytes": 103995,
+      "entry": {
+        "credit": "Sumit sharma",
+        "height": 960,
+        "licence": {
+          "name": "CC BY-SA 3.0",
+          "url": "https://creativecommons.org/licenses/by-sa/3.0/"
+        },
+        "photo": "regions/photo/dh.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Diu_fort_Diu_india.jpg",
+        "title": "Diu fort Diu india.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Sumit sharma",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "This is image of famous diu fort in Daman and Diu India . It was constructed by Portuguese when diu was there colony .",
+        "LicenseShortName": "CC BY-SA 3.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+        "ObjectName": "Diu fort Diu india",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
+      },
+      "sha256": "a039576aa0ee94b3e7b728916adadf789a63aa6cf4fea33447163f7657f7bfbb",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ce/Diu_fort_Diu_india.jpg/1920px-Diu_fort_Diu_india.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Diu Fort",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "dl": {
+    "candidate": {
+      "bytes": 90510,
+      "entry": {
+        "credit": "Mike_fleming from London, England",
+        "height": 853,
+        "licence": {
+          "name": "CC BY-SA 2.0",
+          "url": "https://creativecommons.org/licenses/by-sa/2.0/"
+        },
+        "photo": "regions/photo/dl.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:India_Gate_-_Delhi_(37282946605).jpg",
+        "title": "India Gate - Delhi (37282946605).jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Mike_fleming from London, England",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Delhi",
+        "ImageDescription": "India Gate - Delhi, India",
+        "LicenseShortName": "CC BY-SA 2.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+        "ObjectName": "India Gate - Delhi (37282946605)",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 2.0"
+      },
+      "sha256": "7094c53933f59b79b7ab0189f1f27b91ebd5839c2cca288cd0f198da2a9e1fd6",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/50/India_Gate_-_Delhi_%2837282946605%29.jpg/1920px-India_Gate_-_Delhi_%2837282946605%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "India Gate",
+    "skipped": [
+      {
+        "reason": "Thumbnail is too small or portrait-oriented",
+        "title": "File:India Gate 1 (New Delhi).jpg"
+      },
+      {
+        "reason": "Licence outside the accepted set",
+        "title": "File:India Gate in New Delhi 03-2016.jpg"
+      }
+    ],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "ga": {
+    "candidate": {
+      "bytes": 95732,
+      "entry": {
+        "credit": "Nikhilb239",
+        "height": 454,
+        "licence": {
+          "name": "CC BY 3.0",
+          "url": "https://creativecommons.org/licenses/by/3.0/"
+        },
+        "photo": "regions/photo/ga.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Fort_Chapora_26012016.jpg",
+        "title": "Fort Chapora 26012016.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Nikhilb239",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Ruins of Fort Chapora in Goa",
+        "LicenseShortName": "CC BY 3.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by/3.0",
+        "ObjectName": "Fort Chapora 26012016",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution 3.0"
+      },
+      "sha256": "a37b2b852cbf5f5c562b5791ee055aaaf303a1498b39c00fd94b7d47ef06b3ad",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/35/Fort_Chapora_26012016.jpg/1920px-Fort_Chapora_26012016.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Chapora Fort",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "gj": {
+    "candidate": {
+      "bytes": 86383,
+      "entry": {
+        "credit": "Manojkhurana",
+        "height": 960,
+        "licence": {
+          "name": "CC BY-SA 3.0",
+          "url": "https://creativecommons.org/licenses/by-sa/3.0/"
+        },
+        "photo": "regions/photo/gj.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:White_Rann_of_Kutch_-_Landscape.jpeg",
+        "title": "White Rann of Kutch - Landscape.jpeg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Manojkhurana",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Landscape of White Rann of Kutch. The land is white due to sea water drying up resulting in Salt deposition all over.",
+        "LicenseShortName": "CC BY-SA 3.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+        "ObjectName": "White Rann of Kutch - Landscape",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
+      },
+      "sha256": "9cec04786a07531cf08e8c469aa9c8b1dd3a68e2c8bf834672cb8c6cec4d9abd",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/04/White_Rann_of_Kutch_-_Landscape.jpeg/1920px-White_Rann_of_Kutch_-_Landscape.jpeg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "File:White Rann of Kutch - Landscape.jpeg",
+    "skipped": [
+      {
+        "reason": "The first candidate showed the Little Rann. This photo shows the White Rann.",
+        "title": "File:Bed of salt, Little Rann of Kutch (16062087903).jpg"
+      }
+    ],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "hp": {
+    "candidate": {
+      "bytes": 103191,
+      "entry": {
+        "credit": "UnpetitproleX",
+        "height": 853,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/hp.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Orchards_in_snow%2C_Sangla%2C_Himachal_Pradesh%2C_India.jpg",
+        "title": "Orchards in snow, Sangla, Himachal Pradesh, India.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "UnpetitproleX",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Apple and walnut orchards after a night of snowfall in Sangla in the Kinnaur district of the northern Indian state of Himachal Pradesh. This is where delicious Kinnauri apples come from, and the snow is essential for their growth.",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Orchards in snow, Sangla, Himachal Pradesh, India",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "5bd965a8d632a77b108883cdf48ab720baac075870baa5191e5fb176640f334a",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/68/Orchards_in_snow%2C_Sangla%2C_Himachal_Pradesh%2C_India.jpg/1920px-Orchards_in_snow%2C_Sangla%2C_Himachal_Pradesh%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Kinnaur apple",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "hr": {
+    "candidate": {
+      "bytes": 93999,
+      "entry": {
+        "credit": "Manojkhurana",
+        "height": 949,
+        "licence": {
+          "name": "CC BY-SA 3.0",
+          "url": "https://creativecommons.org/licenses/by-sa/3.0/"
+        },
+        "photo": "regions/photo/hr.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Morni_Hills_and_Tikkar_Taal%2C_Haryana%2C_India_-_6.jpeg",
+        "title": "Morni Hills and Tikkar Taal, Haryana, India - 6.jpeg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Manojkhurana",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "",
+        "LicenseShortName": "CC BY-SA 3.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+        "ObjectName": "Morni Hills and Tikkar Taal, Haryana, India - 6",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
+      },
+      "sha256": "b1f32f46665a100ebfeacfae309740b497a5a917288572550c63bff8a9ecadd0",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8e/Morni_Hills_and_Tikkar_Taal%2C_Haryana%2C_India_-_6.jpeg/1920px-Morni_Hills_and_Tikkar_Taal%2C_Haryana%2C_India_-_6.jpeg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Morni hills lake Haryana",
+    "skipped": [
+      {
+        "reason": "The selected photo shows both Morni Hills and Tikkar Taal.",
+        "title": "File:Tikkar Taal, Panchkula District, Haryana.jpeg"
+      }
+    ],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "jh": {
+    "candidate": {
+      "bytes": 115561,
+      "entry": {
+        "credit": "Kingshuk Mondal",
+        "height": 960,
+        "licence": {
+          "name": "CC BY 4.0",
+          "url": "https://creativecommons.org/licenses/by/4.0/"
+        },
+        "photo": "regions/photo/jh.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Hundru_Falls%2C_Jharkhand%2C_India_3.jpg",
+        "title": "Hundru Falls, Jharkhand, India 3.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Kingshuk Mondal",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "The Hundru Falls is a waterfall located in Ranchi district in the Indian state of Jharkhand. It is the 34th highest waterfall in India",
+        "LicenseShortName": "CC BY 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by/4.0",
+        "ObjectName": "Hundru Falls, Jharkhand, India 3",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution 4.0"
+      },
+      "sha256": "321006c3a9edd0b769266cc8be6598c0f26e29ecc0fdba9628c3559497881881",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ac/Hundru_Falls%2C_Jharkhand%2C_India_3.jpg/1920px-Hundru_Falls%2C_Jharkhand%2C_India_3.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Hundru Falls",
+    "skipped": [
+      {
+        "reason": "Image could not be resized (ValueError)",
+        "title": "File:Hundru Falls, Jharkhand, India 5.jpg"
+      },
+      {
+        "reason": "Image could not be resized (ValueError)",
+        "title": "File:Hundru Falls, Jharkhand, India.jpg"
+      }
+    ],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "jk": {
+    "candidate": {
+      "bytes": 107452,
+      "entry": {
+        "credit": "KennyOMG",
+        "height": 576,
+        "licence": {
+          "name": "CC BY-SA 3.0",
+          "url": "https://creativecommons.org/licenses/by-sa/3.0/"
+        },
+        "photo": "regions/photo/jk.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Srinagar_pano.jpg",
+        "title": "Srinagar pano.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "KennyOMG",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "View of Dal Lake and the city of Srinagar from Shankaracharya Hill",
+        "LicenseShortName": "CC BY-SA 3.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+        "ObjectName": "Srinagar pano",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
+      },
+      "sha256": "4597a57ea1feea4df4948e1dc4c4c8b75d603c946cc6f5b9d8604f3dd43f3728",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e8/Srinagar_pano.jpg/1920px-Srinagar_pano.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Dal Lake Srinagar",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "ka": {
+    "candidate": {
+      "bytes": 103109,
+      "entry": {
+        "credit": "Mbigul",
+        "height": 960,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/ka.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:The_calm_water_of_the_Tungabhadra_River_at_Hampi.jpg",
+        "title": "The calm water of the Tungabhadra River at Hampi.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Mbigul",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "The calm water of the Tungabhadra River reflects the sky, with rocks and a hill showing the natural beauty of Hampi.",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "The calm water of the Tungabhadra River at Hampi",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "c4a5c274fea6953c05125ddbf4dd3a750629e932fc5730a89abe4bcce1a9dad3",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d7/The_calm_water_of_the_Tungabhadra_River_at_Hampi.jpg/1920px-The_calm_water_of_the_Tungabhadra_River_at_Hampi.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "File:The calm water of the Tungabhadra River at Hampi.jpg",
+    "skipped": [
+      {
+        "reason": "The selected view places the Tungabhadra and Hampi’s boulders together.",
+        "title": "File:Hampi, India, Rocky landscape of Hampi, Granite rocks of Matanga Hill.jpg"
+      }
+    ],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "kl": {
+    "candidate": {
+      "bytes": 109205,
+      "entry": {
+        "credit": "Ingo Mehling",
+        "height": 853,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/kl.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Kerala_Backwaters_near_Nedumudy_-_4.jpg",
+        "title": "Kerala Backwaters near Nedumudy - 4.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Ingo Mehling",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Kerala Backwaters near Nedumudy",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Kerala Backwaters near Nedumudy - 4",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "7c83bd409cb27737781ac9c83e98f5e0d14eefe489af9d0bc3624c115b49558c",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3b/Kerala_Backwaters_near_Nedumudy_-_4.jpg/1920px-Kerala_Backwaters_near_Nedumudy_-_4.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Alappuzha backwaters",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "la": {
+    "candidate": {
+      "bytes": 117770,
+      "entry": {
+        "credit": "KennyOMG",
+        "height": 619,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/la.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Pangong_Tso_2.jpg",
+        "title": "Pangong Tso 2.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "KennyOMG",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "A view of Pangong Tso, an endorheic lake in Ladakh, India",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Pangong Tso 2",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "2a118f84c35f47329dea7c992a4fdce1e6d79ad73327923bdb134adc3d34668e",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8b/Pangong_Tso_2.jpg/1920px-Pangong_Tso_2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Pangong Tso Ladakh",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "ld": {
+    "candidate": {
+      "bytes": 110581,
+      "entry": {
+        "credit": "Asssagar",
+        "height": 853,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/ld.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Lakshadweep_-_Agatti_Islands.jpg",
+        "title": "Lakshadweep - Agatti Islands.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Asssagar",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Beautiful turquoise waters, white sands and waving coconut trees on Agatti island.",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Lakshadweep - Agatti Islands",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "37f1a4ad6c1d5197143c51504e0f55635e77e6bd61efcb75e5a20dcdb0f0be8e",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/Lakshadweep_-_Agatti_Islands.jpg/1920px-Lakshadweep_-_Agatti_Islands.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Agatti Lakshadweep",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "mh": {
+    "candidate": {
+      "bytes": 103927,
+      "entry": {
+        "credit": "Gbaadkar",
+        "height": 720,
+        "licence": {
+          "name": "CC BY-SA 3.0",
+          "url": "https://creativecommons.org/licenses/by-sa/3.0/"
+        },
+        "photo": "regions/photo/mh.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Raigad_Fort-Rigad.JPG",
+        "title": "Raigad Fort-Rigad.JPG",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Gbaadkar",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Raigad Fort which is situated in the near Mahad, Raigad district of Maharashtra, India. It was a capital fort of Maratha King (Shivaji Maharaj).",
+        "LicenseShortName": "CC BY-SA 3.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+        "ObjectName": "Raigad Fort-Rigad",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
+      },
+      "sha256": "73bd0a71eeddfd73e29b84eb435cf633ee38fe7f8b2bb8f98d40a69f983c6090",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/93/Raigad_Fort-Rigad.JPG/1920px-Raigad_Fort-Rigad.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Raigad Fort",
+    "skipped": [
+      {
+        "reason": "Licence outside the accepted set",
+        "title": "File:Shivaji Maharaj Raigad.jpg"
+      }
+    ],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "ml": {
+    "candidate": {
+      "bytes": 99418,
+      "entry": {
+        "credit": "PJeganathan",
+        "height": 848,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/ml.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Living_root_bridges_of_Nongriat_village_in_East_Khasi_Hills_district%2C_Meghalaya_JEG7407.jpg",
+        "title": "Living root bridges of Nongriat village in East Khasi Hills district, Meghalaya JEG7407.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "PJeganathan",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Double Decker Living root bridges of Nongriat village in East Khasi Hills district, Meghalaya_11",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Living root bridges of Nongriat village in East Khasi Hills district, Meghalaya JEG7407",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "42012f2484e0a093e4bb5a7af80334c384a84115d689d6361e570ec72e576c05",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9e/Living_root_bridges_of_Nongriat_village_in_East_Khasi_Hills_district%2C_Meghalaya_JEG7407.jpg/1920px-Living_root_bridges_of_Nongriat_village_in_East_Khasi_Hills_district%2C_Meghalaya_JEG7407.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Nongriat bridge",
+    "skipped": [
+      {
+        "reason": "Thumbnail is too small or portrait-oriented",
+        "title": "File:Living root bridges of Nongriat village in East Khasi Hills district, Meghalaya JEG7361.jpg"
+      },
+      {
+        "reason": "Thumbnail is too small or portrait-oriented",
+        "title": "File:Living root bridges of Nongriat village in East Khasi Hills district, Meghalaya JEG7409.jpg"
+      }
+    ],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "mn": {
+    "candidate": {
+      "bytes": 101773,
+      "entry": {
+        "credit": "ch_15march",
+        "height": 960,
+        "licence": {
+          "name": "CC BY 2.0",
+          "url": "https://creativecommons.org/licenses/by/2.0/"
+        },
+        "photo": "regions/photo/mn.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Loktak_Lake_Manipur_01.jpg",
+        "title": "Loktak Lake Manipur 01.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "ch_15march",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "https://www.flickr.com/photos/9676587@N06/8594804848/",
+        "ImageDescription": "Loktak Lake, the largest freshwater lake in northeast India, is also called the only Floating lake in the world due to the floating phumdis (heterogeneous mass of vegetation, soil, and organic matters at various stages of decomposition) on it. It is located near Moirang in Manipur state, India.",
+        "LicenseShortName": "CC BY 2.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by/2.0",
+        "ObjectName": "Loktak Lake Manipur 01",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution 2.0"
+      },
+      "sha256": "ca92e9cf19c6552225d479e815703c95c081e7c76fef302c2c1f545701c37512",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/29/Loktak_Lake_Manipur_01.jpg/1920px-Loktak_Lake_Manipur_01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Loktak Lake",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "mp": {
+    "candidate": {
+      "bytes": 95008,
+      "entry": {
+        "credit": "Bernard Gagnon",
+        "height": 857,
+        "licence": {
+          "name": "CC BY-SA 3.0",
+          "url": "https://creativecommons.org/licenses/by-sa/3.0/"
+        },
+        "photo": "regions/photo/mp.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Vedh_Shala%2C_Ujjain_01.jpg",
+        "title": "Vedh Shala, Ujjain 01.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Bernard Gagnon",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "The Samrata Yantra of the Vedh Shala, Ujjain, India",
+        "LicenseShortName": "CC BY-SA 3.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+        "ObjectName": "Vedh Shala, Ujjain 01",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
+      },
+      "sha256": "9d46abef4135de062845d4d36674fc952743de44f4be7b6be5590c595226b147",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c8/Vedh_Shala%2C_Ujjain_01.jpg/1920px-Vedh_Shala%2C_Ujjain_01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Vedh Shala Ujjain",
+    "skipped": [
+      {
+        "reason": "The first Ram Ghat candidate shows a large crowd. Vedh Shala gives Ujjain a neutral landmark photograph.",
+        "title": "File:Ram Ghat, Ujjain 01.jpg"
+      }
+    ],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "mz": {
+    "candidate": {
+      "bytes": 101516,
+      "entry": {
+        "credit": "Coolcolney",
+        "height": 960,
+        "licence": {
+          "name": "CC BY-SA 3.0",
+          "url": "https://creativecommons.org/licenses/by-sa/3.0/"
+        },
+        "photo": "regions/photo/mz.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Reiek.JPG",
+        "title": "Reiek.JPG",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Coolcolney",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Reiek Mountain",
+        "LicenseShortName": "CC BY-SA 3.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+        "ObjectName": "Reiek",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
+      },
+      "sha256": "e0662461eec79345ebbe5fdfc28ec75940a0dc5743515cdbe54b2081aae8230f",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bd/Reiek.JPG/1920px-Reiek.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Reiek Mizoram",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "nl": {
+    "candidate": {
+      "bytes": 80339,
+      "entry": {
+        "credit": "Original: Samudra Bikash Hazarika Derivative work: UnpetitproleX",
+        "height": 720,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/nl.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Breathtaking_beauty_of_Dzukou_Valley_in_Manipur-Nagaland_border_(edit).jpg",
+        "title": "Breathtaking beauty of Dzukou Valley in Manipur-Nagaland border (edit).jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Original: Samudra Bikash Hazarika Derivative work: UnpetitproleX",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "This image has been extracted from another file",
+        "ImageDescription": "Dzukou valley is known as the valley of flowers of North East India. It is one of the best trekking attractions in Manipur-Nagaland border.",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Breathtaking beauty of Dzukou Valley in Manipur-Nagaland border (edit)",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "c620a76e86ce81b5dd0a2f04a1e61a228d6f7a601c9fdde2d7a3a2b0fb693479",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/Breathtaking_beauty_of_Dzukou_Valley_in_Manipur-Nagaland_border_%28edit%29.jpg/1920px-Breathtaking_beauty_of_Dzukou_Valley_in_Manipur-Nagaland_border_%28edit%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Dzukou Valley",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "od": {
+    "candidate": {
+      "bytes": 96935,
+      "entry": {
+        "credit": "Hellohappy",
+        "height": 720,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/od.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Chilika_Lake_(77300).jpg",
+        "title": "Chilika Lake (77300).jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Hellohappy",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Chilika Lake Odisha",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Chilika Lake (77300)",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "157718b4ccbc6759d820efe25a024ea5694852cf656e355ff4071e4dc79cbee0",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b5/Chilika_Lake_%2877300%29.jpg/1920px-Chilika_Lake_%2877300%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Chilika Lake",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "pb": {
+    "candidate": {
+      "bytes": 113476,
+      "entry": {
+        "credit": "CIAT",
+        "height": 848,
+        "licence": {
+          "name": "CC BY-SA 2.0",
+          "url": "https://creativecommons.org/licenses/by-sa/2.0/"
+        },
+        "photo": "regions/photo/pb.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Agriculture_in_India_tractor_farming_Punjab_preparing_field_for_a_wheat_crop_without_burning_previous_crop_stalk.jpg",
+        "title": "Agriculture in India tractor farming Punjab preparing field for a wheat crop without burning previous crop stalk.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "CIAT",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Flickr: NP India burning3",
+        "ImageDescription": "Agriculture in Punjab, Tractor in field, Field preparation Wheat farming in Punjab, India (CIAT). Wheat planting in a field of rice stubble, using the tractor-pulled Happy Seeder, which eliminates the need to burn crop stalk residues after harvest. Near Sangrur, SE Punjab, India. Source: [contact omitted]",
+        "LicenseShortName": "CC BY-SA 2.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+        "ObjectName": "Agriculture in India tractor farming Punjab preparing field for a wheat crop without burning previous crop stalk",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 2.0"
+      },
+      "sha256": "1b7625b612d7f9656dc18c9b1759a6b24dd4e0bd29643b7791ddac264312e19d",
+      "thumbnail": "https://upload.wikimedia.org/wikipedia/commons/7/7e/Agriculture_in_India_tractor_farming_Punjab_preparing_field_for_a_wheat_crop_without_burning_previous_crop_stalk.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled"
+    },
+    "search": "Wheat field Punjab India",
+    "skipped": [
+      {
+        "reason": "Image could not be resized (ValueError)",
+        "title": "File:Wheat field in Phagwara Punjab India.jpg"
+      }
+    ],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "py": {
+    "candidate": {
+      "bytes": 109922,
+      "entry": {
+        "credit": "Dey.sandip",
+        "height": 812,
+        "licence": {
+          "name": "CC BY 3.0",
+          "url": "https://creativecommons.org/licenses/by/3.0/"
+        },
+        "photo": "regions/photo/py.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Beach_Promenade%2C_Pondicherry%2C_India.jpg",
+        "title": "Beach Promenade, Pondicherry, India.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Dey.sandip",
+        "Attribution": "Sandip Dey",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "The Promenade is a 1.5 Km long beach road on one side of which lies the sea and on the other side there are many important french time buildings and landmarks. The promenade is an important part of the daily life of Pondicherry and one can see lots of morning and evening walkers. On a Saturday evening, this place was bustling with crowd and walkers. A long exposure shot eliminated the people, but captured enough of the lot moving in motion (at the right hand side of the street). The building that is seen in the photograph is now a Cafe (an important tourist attraction too), where there used to be a port before the 2004 Tsunami. The photograph attempts to portray a moment in this place.",
+        "LicenseShortName": "CC BY 3.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by/3.0",
+        "ObjectName": "Beach Promenade, Pondicherry, India",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution 3.0"
+      },
+      "sha256": "0e45431a69683c6d30c8ca3a07ca7fb3bc8558d40ea123edc7cdaee1c564ee43",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/82/Beach_Promenade%2C_Pondicherry%2C_India.jpg/1920px-Beach_Promenade%2C_Pondicherry%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Pondicherry promenade",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "rj": {
+    "candidate": {
+      "bytes": 85826,
+      "entry": {
+        "credit": "Clément Bardot",
+        "height": 748,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/rj.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Jaisalmer_Fort%2C_India.jpg",
+        "title": "Jaisalmer Fort, India.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Clément Bardot",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Jaisalmer Fort, India",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Jaisalmer Fort, India",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "cb3c3597503b494b1e06501936e37766cf180dbd0d80092b0cfc7b74aa3e85a2",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5e/Jaisalmer_Fort%2C_India.jpg/1920px-Jaisalmer_Fort%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Jaisalmer Fort",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "sk": {
+    "candidate": {
+      "bytes": 97444,
+      "entry": {
+        "credit": "Billjones94",
+        "height": 591,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/sk.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Peaks_of_the_Kanchenjunga_as_seen_from_the_West_Sikkim_district_of_Sikkim.jpg",
+        "title": "Peaks of the Kanchenjunga as seen from the West Sikkim district of Sikkim.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Billjones94",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Peaks of the Kanchenjunga as seen from the West Sikkim district of Sikkim. Photo taken by Yogabrata Chakraborty, on October 16, 2021.",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Peaks of the Kanchenjunga as seen from the West Sikkim district of Sikkim",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "7989f6a3751842326daaf8a2a64ee8aab344f0bd041b160aca43c023ef5c9317",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a8/Peaks_of_the_Kanchenjunga_as_seen_from_the_West_Sikkim_district_of_Sikkim.jpg/1920px-Peaks_of_the_Kanchenjunga_as_seen_from_the_West_Sikkim_district_of_Sikkim.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Kanchenjunga Sikkim",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "tn": {
+    "candidate": {
+      "bytes": 107852,
+      "entry": {
+        "credit": "Timothy A. Gonsalves",
+        "height": 720,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/tn.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Gandhipuram_Tea_Estate_Coonoor_Nilgiris_Jun25_A7CR_05879.jpg",
+        "title": "Gandhipuram Tea Estate Coonoor Nilgiris Jun25 A7CR 05879.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Timothy A. Gonsalves",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Gandhipuram and tea estate, Coonoor, The Nilgiris, Tamil Nadu, India",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Gandhipuram Tea Estate Coonoor Nilgiris Jun25 A7CR 05879",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "09d6ed57b0118730dc4faf696c3910881352e6ed3c13f24c84007b374c727d12",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/14/Gandhipuram_Tea_Estate_Coonoor_Nilgiris_Jun25_A7CR_05879.jpg/1920px-Gandhipuram_Tea_Estate_Coonoor_Nilgiris_Jun25_A7CR_05879.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Coonoor tea",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "tr": {
+    "candidate": {
+      "bytes": 114573,
+      "entry": {
+        "credit": "Afifa Afrin",
+        "height": 960,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/tr.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Neermahal%2C_Tripura_9_March%2C_2018_02.jpg",
+        "title": "Neermahal, Tripura 9 March, 2018 02.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Afifa Afrin",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Neermahal, Tripura 9 March, 2018",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Neermahal, Tripura 9 March, 2018 02",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "895b1568d71d6f6acce8a25067580e1c96b45ad8c94e2cb6bf16b65997657279",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c7/Neermahal%2C_Tripura_9_March%2C_2018_02.jpg/1920px-Neermahal%2C_Tripura_9_March%2C_2018_02.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Neermahal",
+    "skipped": [
+      {
+        "reason": "Thumbnail is too small or portrait-oriented",
+        "title": "File:A minar inside Neermahal, Tripura, India.jpg"
+      }
+    ],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "ts": {
+    "candidate": {
+      "bytes": 107800,
+      "entry": {
+        "credit": "Joydeep",
+        "height": 1260,
+        "licence": {
+          "name": "CC BY-SA 3.0",
+          "url": "https://creativecommons.org/licenses/by-sa/3.0/"
+        },
+        "photo": "regions/photo/ts.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Charminar_12032013.jpg",
+        "title": "Charminar 12032013.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Joydeep",
+        "Attribution": "Joydeep",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "This is a photo of ASI monument number",
+        "LicenseShortName": "CC BY-SA 3.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+        "ObjectName": "Charminar 12032013",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
+      },
+      "sha256": "b62af31e1a0d821ab139f34be4fcaa48649dca126e3c0287b5564ff29d55e10c",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e8/Charminar_12032013.jpg/1920px-Charminar_12032013.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "File:Charminar 12032013.jpg",
+    "skipped": [
+      {
+        "reason": "The selected view shows the Charminar façade and minarets.",
+        "title": "File:Minaret of charminar 12032012.jpg"
+      }
+    ],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "uk": {
+    "candidate": {
+      "bytes": 114812,
+      "entry": {
+        "credit": "Original: Rohit Sharma Derivative work: UnpetitproleX",
+        "height": 853,
+        "licence": {
+          "name": "CC BY-SA 4.0",
+          "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+        },
+        "photo": "regions/photo/uk.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Valley_of_flowers_national_park%2C_Uttarakhand%2C_India_03_(edit).jpg",
+        "title": "Valley of flowers national park, Uttarakhand, India 03 (edit).jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Original: Rohit Sharma Derivative work: UnpetitproleX",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "This file was derived from: Valley of flowers national park, Uttarakhand, India 03.jpg",
+        "ImageDescription": "Valley of Flowers National Park in Uttarakhand, India, is a vibrant alpine paradise bursting with rare Himalayan flora and breathtaking natural beauty.",
+        "LicenseShortName": "CC BY-SA 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+        "ObjectName": "Valley of flowers national park, Uttarakhand, India 03 (edit)",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 4.0"
+      },
+      "sha256": "613277b84ee0630263f7d141d18370e55155d34f60a2f6761c333475691ae40b",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/50/Valley_of_flowers_national_park%2C_Uttarakhand%2C_India_03_%28edit%29.jpg/1920px-Valley_of_flowers_national_park%2C_Uttarakhand%2C_India_03_%28edit%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Valley of Flowers Uttarakhand",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "up": {
+    "candidate": {
+      "bytes": 114478,
+      "entry": {
+        "credit": "Diego Delso",
+        "height": 926,
+        "licence": {
+          "name": "CC BY-SA 3.0",
+          "url": "https://creativecommons.org/licenses/by-sa/3.0/"
+        },
+        "photo": "regions/photo/up.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Panch_Mahal-Fatehpur-Fatehpur_Sikri_India0014.JPG",
+        "title": "Panch Mahal-Fatehpur-Fatehpur Sikri India0014.JPG",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Diego Delso",
+        "Attribution": "Diego Delso",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "Panch Mahal, Fatehpur Sikri, India",
+        "LicenseShortName": "CC BY-SA 3.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+        "ObjectName": "Panch Mahal-Fatehpur-Fatehpur Sikri India0014",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution-Share Alike 3.0"
+      },
+      "sha256": "f4d7a5ff78ba615c55d9573b062077f0fa8c4981bc722687969ae4c3ed26bf71",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a1/Panch_Mahal-Fatehpur-Fatehpur_Sikri_India0014.JPG/1920px-Panch_Mahal-Fatehpur-Fatehpur_Sikri_India0014.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "Fatehpur Sikri Panch Mahal",
+    "skipped": [],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  },
+  "wb": {
+    "candidate": {
+      "bytes": 117223,
+      "entry": {
+        "credit": "Kingshuk Mondal",
+        "height": 853,
+        "licence": {
+          "name": "CC BY 4.0",
+          "url": "https://creativecommons.org/licenses/by/4.0/"
+        },
+        "photo": "regions/photo/wb.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Sundarban_Mudflats_during_low_tide%2C_Sundarban_Tiger_Reserve%2C_West_Bengal%2C_India_02.jpg",
+        "title": "Sundarban Mudflats during low tide, Sundarban Tiger Reserve, West Bengal, India 02.jpg",
+        "width": 1280
+      },
+      "metadata": {
+        "Artist": "Kingshuk Mondal",
+        "Attribution": "",
+        "AttributionRequired": "true",
+        "Credit": "Own work",
+        "ImageDescription": "The Sundarban mudflats are a vital ecological component of the deltaic landscape, found extensively at the estuary and around the numerous deltaic islands of the region. These flats are characterized by an environment where the velocity of both the river and tidal currents is low, allowing fine sediments like silt and clay to settle out of the water. The mudflats exhibit a dramatic change in appearance and shape (morphology) even within a single tidal cycle: they are exposed during low tides and become completely submerged during high tides. The interior, more stable sections of these mudflats, where sedimentation is consistent, provide the perfect foundational environment for the establishment and flourishing of the mangrove forests.",
+        "LicenseShortName": "CC BY 4.0",
+        "LicenseUrl": "https://creativecommons.org/licenses/by/4.0",
+        "ObjectName": "Sundarban Mudflats during low tide, Sundarban Tiger Reserve, West Bengal, India 02",
+        "Restrictions": "",
+        "UsageTerms": "Creative Commons Attribution 4.0"
+      },
+      "sha256": "0d4e769ee7d9eec28ccb4ff404629b79e4e277cb2439eca6c3bedfb12296eb0f",
+      "thumbnail": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1d/Sundarban_Mudflats_during_low_tide%2C_Sundarban_Tiger_Reserve%2C_West_Bengal%2C_India_02.jpg/1920px-Sundarban_Mudflats_during_low_tide%2C_Sundarban_Tiger_Reserve%2C_West_Bengal%2C_India_02.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+    },
+    "search": "File:Sundarban Mudflats during low tide, Sundarban Tiger Reserve, West Bengal, India 02.jpg",
+    "skipped": [
+      {
+        "reason": "The selected photo features the Sundarbans mangroves and water.",
+        "title": "File:Tourist Boat in Sundarbans, West Bengal, India 03.jpg"
+      }
+    ],
+    "visualReview": "Accepted for place, landscape or agriculture as the main subject."
+  }
+}
