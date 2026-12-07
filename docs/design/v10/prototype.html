@@ -1,0 +1,1629 @@
+<!doctype html>
+<html lang="hi" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="light dark">
+<title>Mandi Pulse · v10</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2048%2048%22%20width%3D%2232%22%20height%3D%2232%22%20role%3D%22img%22%20aria-label%3D%22Grain%20in%20Hand%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22favicon-32-tile%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20stop-color%3D%22%23ffad6b%22%2F%3E%3Cstop%20offset%3D%22.53%22%20stop-color%3D%22%23ffd758%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23a7b75a%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2248%22%20height%3D%2248%22%20rx%3D%2211%22%20fill%3D%22url%28%23favicon-32-tile%29%22%2F%3E%3Crect%20x%3D%221%22%20y%3D%221%22%20width%3D%2246%22%20height%3D%2246%22%20rx%3D%2210%22%20fill%3D%22none%22%20stroke%3D%22%23fff4ca%22%20stroke-opacity%3D%22.57%22%2F%3E%3Cg%20fill%3D%22%23482a23%22%3E%3Cpath%20d%3D%22M5%2019c7%200%2013%203%2017%209l2%203%202-3c4-6%2010-9%2017-9l-1%208c-1%208-7%2013-18%2016C13%2040%207%2035%206%2027z%22%2F%3E%3Cpath%20d%3D%22M24%2024c-4-2-7-6-6-10%201-4%205-8%2012-10%202%208%200%2015-6%2020z%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
+<style>
+*,*::before,*::after { box-sizing:border-box }
+html { background:var(--canvas); scroll-padding:88px 0 104px }
+body { isolation:isolate; margin:0; min-height:100vh; color:var(--ink); font:400 1rem/1.5 system-ui,sans-serif }
+:lang(hi) { font-family:"Noto Sans Devanagari","Devanagari Sangam MN",system-ui,sans-serif }
+button,input,select,summary { font:inherit }
+button { cursor:pointer }
+a { color:inherit; text-decoration:none }
+:focus-visible { outline:3px solid var(--focus); outline-offset:3px }
+h1[tabindex]:focus { outline:none }
+p,h1,h2,h3,figure,dl { margin:0 }
+h1,h2,h3 { line-height:1.17; font-weight:740; text-wrap:balance }
+h1 { font-size:clamp(1.75rem, 6vw, 2.65rem); letter-spacing:-.035em }
+h2 { font-size:1.35rem; letter-spacing:-.025em }
+h3 { font-size:1.125rem }
+:lang(hi) :is(h1,h2,h3) { letter-spacing:normal; line-height:1.34 }
+small,.meta { font-size:.875rem; line-height:1.48; color:var(--muted) }
+.muted { color:var(--muted) }
+.money { font-family:system-ui,sans-serif; font-variant-numeric:tabular-nums; white-space:nowrap }
+.ic { width:20px; height:20px; flex:none; vertical-align:-.22em }
+.mark { width:40px; height:40px; flex:none; color:var(--mark) }
+.sr,.skip:not(:focus) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+.skip:focus { position:fixed; z-index:10; top:8px; left:16px }
+.top { background:var(--paper); border-bottom:1px solid var(--line) }
+.top-inner,.wrap { max-width:1280px; margin:auto; padding-inline:16px }
+.top-inner { display:flex; align-items:center; gap:8px; min-height:72px }
+.brand { display:inline-flex; align-items:center; min-height:48px; gap:8px; margin-right:auto; font-weight:800; font-size:1.125rem; line-height:1.2 }
+.brand span { overflow-wrap:anywhere }
+.top-tools,.actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+.top-tools { flex-wrap:nowrap }
+.btn,.row-btn,summary { min-height:48px; min-width:48px }
+.btn {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  padding:8px 13px; color:var(--ink); background:var(--paper);
+  border:1px solid var(--outline); border-radius:12px; font-weight:660; line-height:1.32; text-align:center;
+  transition:transform 180ms ease, background-color 180ms ease;
+}
+.btn:hover,.row-btn:hover,.nav-item:hover { background:var(--soft) }
+.btn:active { transform:translateY(1px) }
+.btn.primary { color:var(--on-action); background:var(--action); border-color:var(--action) }
+.btn.primary:hover { box-shadow:inset 0 0 0 2px var(--on-action) }
+.btn.icon { padding:0 }
+.btn.minor { border-color:transparent; background:transparent }
+.btn.minor:hover { background:var(--soft) }
+.btn.block { width:100% }
+.btn[aria-pressed=true],.choice:has(input:checked) { background:var(--soft); box-shadow:inset 0 -3px var(--outline) }
+.wrap { padding-block:24px 112px }
+.shell { max-width:760px; margin-inline:auto }
+.shell.compact { max-width:560px }
+.stack { display:grid; gap:16px; min-width:0 }
+.stack.tight { gap:8px }
+.head { display:grid; gap:8px; margin-bottom:16px }
+.head.last { color:var(--old) }
+.context { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:16px; flex-wrap:wrap }
+.context .btn { justify-content:flex-start; gap:8px }
+.context .btn .ic:last-child { width:16px }
+.panel { background:var(--paper); border:1px solid var(--line); border-radius:24px; padding:16px; box-shadow:var(--shadow); min-width:0 }
+.panel.clean { box-shadow:none }
+.panel-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px }
+.today-grid { display:grid; gap:16px; align-items:start }
+.answer { overflow:hidden; padding:0 }
+.quote-strip { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; padding:12px 16px; background:var(--soft); font-weight:700; min-height:49px }
+.quote-strip.old,.notice.old { background:var(--old-bg); color:var(--old) }
+.quote-strip time { margin-inline-start:auto }
+.hero-main { padding:16px; display:grid; gap:8px }
+.best-label { display:flex; align-items:center; gap:8px; font-weight:750; color:var(--best) }
+.hero-name { font-size:clamp(1.6rem, 5.8vw, 2.15rem); text-wrap:wrap }
+.amount { display:block; white-space:normal; font-size:clamp(2.5rem, 13vw, 4.75rem); font-weight:770; line-height:1.08; letter-spacing:-.066em }
+.compare-line { padding:12px; background:var(--soft); border-radius:12px; font-weight:600; overflow-wrap:anywhere }
+.answer.best .compare-line { background:var(--best-bg); color:var(--best) }
+.hero-figure { display:grid; gap:4px; padding-block:4px }
+.hero-footer { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:0 16px 16px }
+.hero-footer .btn { padding-inline:8px }
+/* desktop:start */
+@media (min-width:880px) {
+  .top-inner,.wrap { padding-inline:40px }
+  .top-inner { min-height:80px; gap:24px }
+  .wrap { padding-block:32px 48px }
+  .today-grid { grid-template-columns:minmax(0, 1.27fr) minmax(0, 1fr); gap:24px }
+  .context { margin-bottom:24px }
+  .head { margin-bottom:24px }
+  .hero-main { padding:24px 32px; gap:12px }
+  .hero-footer { padding:0 32px 24px; grid-template-columns:auto auto; justify-content:start }
+  .hero-footer .btn { padding-inline:16px }
+  .quote-strip { padding-inline:32px }
+  .answer .hero-name { font-size:2.1rem }
+  .side { padding:24px }
+  .nav { order:1 }
+  .top-tools { order:2 }
+  .brand { font-size:1.25rem }
+  .today-grid .secondary { grid-column:1/-1 }
+}
+@media (min-width:1130px) {
+  .top-inner,.wrap { padding-inline:48px }
+  .today-grid { grid-template-columns:minmax(0, 1.35fr) minmax(0, 1fr); gap:32px }
+}
+/* desktop:end */
+.nav { display:flex; justify-content:center; gap:4px }
+.nav.mobile { display:none }
+.nav-item {
+  display:flex; align-items:center; justify-content:center; gap:6px; border-radius:12px; border:0;
+  background:transparent; color:var(--muted); min-height:48px; padding:6px 10px;
+  font-size:.875rem; line-height:1.18; font-weight:670; text-align:center;
+}
+.nav-item[aria-current=page] { color:var(--ink); background:var(--soft); box-shadow:inset 0 -3px var(--outline) }
+.nav-item.voice { color:var(--voice-ink); background:var(--voice-fill); border:1px solid var(--voice-ink) }
+@media (max-width:879px) {
+  .nav.desktop { display:none }
+  .nav.mobile {
+    position:fixed; z-index:3; inset:auto 0 0; display:grid; grid-template-columns:repeat(5,minmax(48px,1fr));
+    background:var(--paper); box-shadow:0 -5px 24px #181f1714,0 -1px var(--line);
+    padding:8px 8px max(8px, env(safe-area-inset-bottom)); gap:4px;
+  }
+  .nav-item { flex-direction:column; min-height:54px; padding-inline:1px }
+}
+.row-btn {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:8px; width:100%;
+  padding:10px 0; background:var(--paper); border:0; border-radius:8px; color:var(--ink);
+  font-weight:680; text-align:start;
+}
+.row-btn.with-value { grid-template-columns:auto minmax(0,1fr) auto auto }
+.row-btn .trail { display:grid; text-align:end }
+.row-btn .row-name { display:block; line-height:1.3; overflow-wrap:anywhere }
+.rows { list-style:none; margin:0; padding:0 }
+.rows li+li { border-top:1px solid var(--line) }
+.rows .rank {
+  display:grid; place-items:center; width:28px; height:28px; border-radius:8px;
+  background:var(--soft); color:var(--ink); font-size:.875rem; font-weight:740;
+}
+.rows .win .rank { color:var(--best); background:var(--best-bg) }
+.win .row-net { color:var(--best) }
+.source { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap }
+.source p { padding:4px 0 }
+.secondary { display:grid; gap:16px }
+.notice { display:flex; align-items:flex-start; gap:8px; padding:12px; background:var(--soft); border-radius:12px }
+.notice.error { background:var(--error-bg); color:var(--error) }
+.notice .ic { margin-top:2px }
+.notice > div { min-width:0 }
+.line + .line { border-top:1px solid var(--line) }
+.definition { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px 16px; align-items:start }
+.definition dd { margin:0; text-align:end; overflow-wrap:anywhere; max-width:22ch; font-weight:670 }
+.definition .total { border-top:1px solid var(--line); padding-top:8px; font-weight:750 }
+.field,.choice-group { display:grid; gap:6px; font-weight:650 }
+.choice-group { border:0; margin:0; padding:0; min-width:0 }
+.choice-group legend { padding:0; margin-bottom:8px }
+input:not([type=radio]),select { width:100%; min-height:48px; border:1px solid var(--outline); border-radius:12px; background:var(--paper); color:var(--ink); padding:8px 12px }
+input[type=radio] { accent-color:var(--action); width:20px; height:20px; margin:0; flex:none }
+input::placeholder { color:var(--muted); opacity:1 }
+input:user-invalid { border:2px solid var(--error) }
+.form-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+.choice { display:flex; align-items:center; gap:8px; border:1px solid var(--outline); border-radius:12px; min-height:48px; padding:8px 12px; background:var(--paper); cursor:pointer }
+.choice:has(input:focus-visible) { outline:3px solid var(--focus); outline-offset:3px }
+details > summary { display:list-item; cursor:pointer; align-content:center; border-radius:8px; font-weight:680 }
+details[open] > summary { margin-bottom:8px }
+.preview { background:var(--soft); border-radius:16px; padding:16px }
+.preview output,.large { display:block; font-size:2.5rem; line-height:1.16; font-weight:760; letter-spacing:-.045em }
+.sigil { display:grid; place-items:center; width:64px; height:64px; border-radius:20px; background:var(--soft); color:var(--ink) }
+.sigil .ic { width:30px; height:30px }
+.welcome { min-height:calc(100vh - 160px); align-content:center }
+.welcome-hero { background:var(--best-bg); color:var(--best); border-radius:24px; padding:24px; min-height:216px; display:grid; align-content:center; gap:12px }
+.welcome-hero h1 { max-width:17ch }
+.welcome-hero p { max-width:38ch }
+.chart,.schematic { display:block; width:100%; height:auto; border-radius:12px }
+.chart { color:var(--muted); background:var(--soft) }
+.chart text { fill:currentColor; font:600 12px system-ui,sans-serif }
+.axis { stroke:var(--outline); opacity:.65; stroke-dasharray:2 4 }
+.modal-line { fill:none; stroke:var(--ink); stroke-width:2.5 }
+.chart-range { fill:url(#range-stripes) }
+.chart-key { display:inline-flex; align-items:center; gap:6px }
+.key-line,.key-range { width:22px; height:12px; flex:none; border-radius:2px }
+.key-line { background:linear-gradient(var(--ink),var(--ink)) center/100% 2px no-repeat }
+.key-range { background:repeating-linear-gradient(135deg,var(--outline) 0 1px,transparent 1px 5px) }
+.table-scroll { overflow-x:auto; border-radius:8px }
+.chart-dot { fill:var(--paper); stroke:var(--ink); stroke-width:2 }
+.chart-date { display:flex; justify-content:space-between; gap:8px; font-size:.875rem; color:var(--muted); flex-wrap:wrap }
+table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
+td,th { padding:8px 4px; border-bottom:1px solid var(--line); text-align:start; vertical-align:top }
+.schematic { background:var(--soft); color:var(--ink) }
+.map-wrap { position:relative; min-width:0 }
+.map-pin { position:absolute; translate:-50% -50%; width:48px; height:48px; border-radius:24px; padding:0 }
+.map-pin.best { background:var(--best-bg); color:var(--best) }
+.map-origin { fill:var(--ink); stroke:var(--paper); stroke-width:3 }
+.legend { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+.dot { display:inline-block; width:14px; height:14px; border-radius:50%; background:var(--ink); border:2px solid var(--paper); box-shadow:0 0 0 1px var(--ink) }
+.bars { display:flex; height:64px; align-items:center; gap:5px; color:var(--outline) }
+.bars span { width:5px; height:var(--h); border-radius:6px; background:currentColor }
+.voice-center { justify-items:center; text-align:center }
+.voice-center .sigil { width:80px; height:80px; border-radius:50%; border:1px solid var(--outline) }
+.skeleton { min-height:300px }
+.skeleton-line { display:block; height:1rem; max-width:100%; background:var(--line); border-radius:8px }
+.skeleton-line.tall { height:3rem }
+.skeleton .hero-main { min-height:200px }
+@media (max-width:365px) {
+  .brand { gap:4px; font-size:1rem }
+  .brand .mark { width:32px; height:32px }
+  .hero-footer { grid-template-columns:1fr }
+  .row-btn.with-value { grid-template-columns:auto minmax(0,1fr) auto }
+  .row-btn.with-value > .ic:last-child { display:none }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .appear { animation:enter 180ms ease-out both }
+  @keyframes enter { from { transform:translateY(4px) } }
+}
+@media (prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none!important; animation:none!important } }
+/* craft:start */
+:root {
+  --content:82rem; --latin:system-ui,sans-serif;
+  --hindi:"Noto Sans Devanagari","Devanagari Sangam MN",Mangal,sans-serif;
+  --radius-card:24px; --radius-control:12px; --ease:cubic-bezier(.22,.76,.24,1);
+}
+body { font-family:var(--latin) }
+:lang(hi) { font-family:var(--hindi) }
+.money { font-family:var(--latin); font-variant-numeric:lining-nums tabular-nums; font-kerning:none }
+h1,h2,h3 { font-weight:600; letter-spacing:-.035em }
+h1 { font-size:clamp(1.75rem, 4.8vw, 2.625rem); line-height:1.14 }
+h2 { font-size:1.375rem; line-height:1.23 }
+:lang(hi) :is(h1,h2,h3) { letter-spacing:0; line-height:1.35; font-weight:650 }
+.top { position:sticky; top:0; z-index:4; background:var(--paper); transition:background-color 200ms var(--ease),box-shadow 200ms var(--ease) }
+.top[data-scrolled=true] { box-shadow:var(--shadow) }
+@supports (backdrop-filter:blur(10px)) {
+  .top[data-scrolled=true] { background:var(--glass); backdrop-filter:blur(14px) }
+}
+.top-inner,.wrap { max-width:var(--content) }
+.brand { gap:10px; font-size:1.125rem; font-weight:600; letter-spacing:-.045em }
+.brand:lang(hi) { letter-spacing:0; font-size:1.2rem }
+.brand-tile .mark { color:inherit; width:34px; height:34px }
+.top-tools .btn { border-color:transparent; background:transparent }
+.top-tools .btn:hover { background:var(--soft) }
+.btn { transition:transform 200ms var(--ease), background-color 200ms var(--ease),box-shadow 200ms var(--ease); font-weight:600 }
+.btn:active,.nav-item:active,.row-btn:active { transform:translateY(1px) }
+.panel { border-radius:var(--radius-card); box-shadow:var(--shadow) }
+.head { margin-block-end:16px }
+.nav.desktop { gap:8px }
+.nav-item { font-weight:600; transition:background-color 180ms var(--ease),transform 180ms var(--ease) }
+.nav-item[aria-current=page] { box-shadow:none; font-weight:700 }
+.nav-item .nav-symbol { display:grid; place-items:center; min-width:24px; min-height:24px; border-radius:12px }
+.nav-item.voice { border-radius:999px }
+.nav-item.voice[aria-current=page] { background:var(--action); color:var(--on-action); border-color:var(--action) }
+.summary-head { display:flex; justify-content:space-between; gap:12px; align-items:end; flex-wrap:wrap; margin-bottom:16px }
+.summary-head .head { margin:0 }
+.summary-head .context { margin:0 }
+.hero-surface { position:relative; overflow:hidden; background:linear-gradient(152deg,var(--hero-top),var(--paper) 61%); box-shadow:var(--hero-shadow) }
+.hero-band {
+  margin:0; display:flex; justify-content:space-between; gap:4px 8px; align-items:center; flex-wrap:wrap;
+  min-height:48px; padding:10px 16px; background:var(--soft); color:var(--ink); border-bottom:1px solid var(--line);
+  font-size:.9375rem; font-weight:600;
+}
+.hero-band > span { display:inline-flex; align-items:center; gap:8px }
+.hero-band time { font-variant-numeric:lining-nums tabular-nums }
+.hero-band.old { background:var(--old-bg); color:var(--old) }
+.hero-content { padding:16px; display:grid; gap:14px }
+.hero-summary { min-height:58px; display:flex; justify-content:space-between; align-items:center; gap:8px }
+.hero-summary .stack { gap:3px }
+.hero-summary .best-label { font-size:.875rem; align-items:flex-start; font-weight:600 }
+.hero-summary .best-label .ic { width:16px; height:16px; margin-top:2px }
+.hero-name { font-size:clamp(1.45rem,5.6vw,2.35rem); line-height:1.22 }
+.crop-seal {
+  position:relative; display:grid; place-items:center; width:56px; height:56px; flex:none;
+  border:1px solid var(--line); border-radius:50%; background:var(--best-bg); color:var(--best);
+  box-shadow:inset 0 0 0 4px var(--paper);
+}
+.crop-seal .crop-art { width:32px; height:32px; transform:rotate(-9deg) }
+.hero-surface:not(.best) .crop-seal { color:var(--muted); background:var(--soft) }
+.hero-money { padding-block:2px 0; display:grid; gap:5px }
+.amount {
+  font-size:clamp(2.75rem,15vw,5.875rem); font-weight:600; letter-spacing:-.075em;
+  line-height:1.06; color:var(--ink);
+}
+.hero-money .amount { font-family:var(--latin); font-variant-numeric:lining-nums tabular-nums; text-wrap:pretty }
+.hero-money .load-copy { color:var(--ink); font-weight:600 }
+.hero-money .meta { display:flex; flex-wrap:wrap; gap:0 7px }
+.comparison-inset { display:grid; gap:8px; border-top:1px solid var(--line); padding-top:12px }
+.track-row { display:grid; grid-template-columns:minmax(0,1.12fr) minmax(40px,1fr) auto; align-items:center; gap:8px; font-size:.875rem }
+.track-row .money { font-size:.875rem }
+.compare-track { display:block; height:5px; background:var(--line); border-radius:999px; overflow:hidden }
+.compare-track span { display:block; height:100%; width:var(--fill); background:var(--outline); border-radius:inherit }
+.best .track-row:first-child .compare-track span { background:var(--best) }
+.distance-line { display:flex; gap:6px; align-items:flex-start }
+.distance-line .ic { width:16px; height:16px; margin-top:2px }
+.hero-footer { padding:12px 16px 16px; border-top:1px solid var(--line); background:var(--paper) }
+.side { display:grid; gap:12px }
+.side .rows { margin-inline:-4px }
+.side .row-btn { padding:10px 6px }
+.side .win .row-btn { background:var(--best-bg) }
+.side .win .row-btn:hover { background:var(--soft) }
+.side .win .row-btn .rank { background:var(--paper) }
+.nearby-link { margin-top:2px }
+.context .context-action { display:flex; gap:8px; flex-wrap:wrap; border-radius:999px }
+.context-action .ic { width:15px }
+.welcome { min-height:0 }
+.welcome-hero { position:relative; min-height:0; padding:24px; overflow:hidden; isolation:isolate }
+.landing-h1 { font-size:clamp(2rem,7vw,4.45rem); line-height:1.05; letter-spacing:-.062em }
+.landing-h1:lang(hi) { font-size:clamp(2rem,6vw,4rem); line-height:1.27 }
+.landing-note { max-width:36ch; font-size:1.0625rem }
+.landing-facts { display:grid; gap:0; padding-block:6px }
+.fact { display:grid; grid-template-columns:28px 1fr; gap:8px; padding:9px 0; align-items:start }
+.fact + .fact { border-top:1px solid var(--line) }
+.fact .ic { width:19px; height:19px; margin-top:3px }
+.fact dd { margin:0; font-size:.875rem; color:var(--muted) }
+.fact dt { font-weight:600 }
+.landing-form { display:none }
+.crop-art { display:inline-block; width:24px; height:24px; flex:none; vertical-align:-.23em }
+.crop-picker { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
+.crop-choice { display:grid; justify-items:center; text-align:center; position:relative; line-height:1.3; padding-inline:5px; grid-template-rows:auto auto; min-height:76px }
+.crop-choice input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
+.crop-choice:has(input:checked) .crop-art { color:var(--best) }
+.art-state { display:grid; gap:16px; justify-items:start; min-width:0 }
+.art-state .head { margin:0 }
+.listen-orb {
+  width:88px; height:88px; display:grid; place-items:center; border-radius:50%;
+  background:var(--soft); color:var(--ink); border:1px solid var(--outline); box-shadow:0 0 0 7px var(--paper),0 0 0 8px var(--line);
+}
+.listen-orb .ic { width:32px; height:32px }
+.voice-panel { padding:24px 16px; gap:20px }
+.voice-wave { margin-block:6px 0; width:126px; height:30px; color:var(--outline) }
+.voice-panel .preview { width:100% }
+.skeleton-line { background:var(--line) }
+.skeleton .hero-summary { align-items:center }
+.skeleton .hero-summary .crop-seal { background:var(--line); border:0 }
+.skeleton .hero-money .tall { height:clamp(2.915rem,15.9vw,6.2275rem) }
+.skeleton-side .row-skeleton { display:flex; align-items:center; min-height:56px; border-block-start:1px solid var(--line) }
+.skeleton .comparison-inset { min-height:110px; align-content:start }
+.skeleton .hero-footer .skeleton-line { height:48px; width:100%; border-radius:12px }
+.sheet { padding:0; border:1px solid var(--line); border-radius:24px 24px 0 0; background:var(--paper); color:var(--ink); box-shadow:var(--hero-shadow);
+  width:min(100%,40rem); max-width:100%; max-height:min(88dvh,900px); margin:auto auto 0; overflow:auto; overscroll-behavior:contain; scroll-padding-block:66px 16px }
+.sheet::backdrop { background:var(--scrim) }
+.sheet-inner { padding:16px; }
+.sheet-top { position:sticky; top:0; z-index:1; display:flex; justify-content:flex-end; padding:8px 12px 0; background:var(--paper) }
+.sheet-inner > .shell { max-width:none }
+.sheet-inner form.panel { border:0; box-shadow:none; padding-inline:0 }
+html:has(.sheet[open]) { overflow:hidden }
+@media(max-width:879px) {
+  .top-inner { min-height:68px }
+  .wrap { padding-top:16px }
+  .nav.mobile { min-height:68px; border-top:1px solid var(--line); padding:6px 10px max(8px,env(safe-area-inset-bottom)); gap:3px }
+  .nav.mobile .nav-item { font-size:.8125rem; gap:3px; min-height:52px; padding-block:4px }
+  .nav.mobile .nav-item[aria-current=page]:not(.voice) { background:transparent; color:var(--ink) }
+  .nav.mobile .nav-item[aria-current=page]:not(.voice) .nav-symbol { background:var(--soft); min-width:44px }
+  .nav.mobile .nav-item.voice { width:100%; max-width:80px; justify-self:center; border-radius:18px }
+  .summary-head .head h1 { font-size:1.55rem }
+  .summary-head .context-action { min-height:48px }
+  .track-row { grid-template-columns:minmax(0,1.25fr) minmax(24px,1fr) auto; gap:6px }
+}
+@media(min-width:880px) {
+  .wrap { padding-block:30px 48px }
+  .summary-head { margin-bottom:20px }
+  .today-grid { grid-template-columns:minmax(0,1.36fr) minmax(0,1fr); gap:20px }
+  .hero-content { padding:24px 28px; gap:16px }
+  .hero-band,.hero-footer { padding-inline:28px }
+  .hero-footer { padding-block:16px; grid-template-columns:1fr 1fr }
+  .hero-summary .best-label { font-size:.9375rem }
+  .hero-money { padding-block:4px 2px }
+  .crop-seal { width:78px; height:78px; box-shadow:inset 0 0 0 5px var(--paper) }
+  .crop-seal .crop-art { width:48px; height:48px }
+  .side { padding:16px }
+  .landing-mobile-action { display:none }
+  .landing-form { display:grid; align-content:start; gap:12px }
+  .landing-facts .fact { display:block; padding:12px; border:1px solid var(--line); border-radius:16px; background:var(--paper) }
+  .landing-facts .fact .ic { margin-bottom:4px }
+  .sheet { margin:auto; border-radius:24px }
+  .sheet-inner { padding:16px 24px 24px }
+}
+@media(min-width:1200px) {
+  .top-inner,.wrap { padding-inline:36px }
+  .hero-content { padding-inline:32px }
+  .hero-band,.hero-footer { padding-inline:32px }
+  .side { padding:20px }
+  .landing-form { padding:28px }
+}
+@media(max-width:365px) {
+  .summary-head .context-action { padding-inline:8px }
+  .nav.mobile { padding-inline:6px }
+  .hero-footer { grid-template-columns:1fr 1fr }
+  .hero-footer .btn { font-size:.875rem }
+}
+/* craft:end */
+/* field palette:start */
+:root {
+  color-scheme:light;
+  --canvas:#fcf8ee; --ambient-sky:#eef3ed; --ambient-gold:#faecd4; --furrow:#eee3d1;
+  --paper:#fffcf4; --soft:#f3ebdc; --ink:#36251e; --muted:#604d40;
+  --outline:#7b6252; --line:#e3d6c3; --best:#28533a; --best-bg:#e7efda;
+  --old:#7a461b; --old-bg:#fae8ca; --error:#8b352b; --error-bg:#f8e6df;
+  --action:#743b2c; --on-action:#fffbef; --focus:#245a75;
+  --hero-top:#f5e9d4; --glass:rgb(255 252 244 / 96%); --glass-still:var(--paper); --scrim:#291a1485;
+  --sun-high:#fff4d7; --sun-middle:#ffe3a8; --sun-low:#f7c779; --sun-band:#fff1d0;
+  --sun-ink:#412a21; --sun-muted:#604636; --sun-rim:#b68756;
+  --sun-track:#f5d7a6; --sun-bar:#795340;
+  --voice-ink:#713829; --voice-fill:#fbebd8; --voice-hover:#f5dec6;
+  --shadow:0 2px 3px #40251c0a,0 16px 36px -25px #70442650;
+  --hero-shadow:0 3px 8px #66382115,0 27px 54px -25px #92532965;
+  --ease:cubic-bezier(.22,.78,.24,1);
+}
+:root[data-theme=dark] {
+  color-scheme:dark;
+  --canvas:#211914; --ambient-sky:#282825; --ambient-gold:#30231c; --furrow:#392a21;
+  --paper:#2d221c; --soft:#3a2c24; --ink:#fff0da; --muted:#dfc9b2;
+  --outline:#c2a58c; --line:#594336; --best:#c7e4aa; --best-bg:#33412c;
+  --old:#ffd19b; --old-bg:#4d3220; --error:#ffc0b1; --error-bg:#512e28;
+  --action:#ffe3b2; --on-action:#43291f; --focus:#aadcf5;
+  --hero-top:#382b22; --glass:rgb(45 34 28 / 96%); --scrim:#130c09ac;
+  --sun-high:#573927; --sun-middle:#4b3024; --sun-low:#35241c; --sun-band:#4b3024;
+  --sun-ink:#fff1d9; --sun-muted:#edcfaa; --sun-rim:#8d6447;
+  --sun-track:#694432; --sun-bar:#dec3a3;
+  --voice-ink:#ffdbc0; --voice-fill:#533425; --voice-hover:#603c2b;
+  --shadow:0 2px 3px #120a0780,0 16px 36px -25px #120a07bb;
+  --hero-shadow:0 3px 8px #120a0780,0 27px 54px -25px #120a07d0;
+}
+body {
+  background:radial-gradient(ellipse at 91% 1%,var(--ambient-sky),transparent 45%),
+    radial-gradient(ellipse at 7% 24%,var(--ambient-gold),transparent 55%),var(--canvas);
+}
+body::before {
+  content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; background:var(--furrow);
+  mask:no-repeat 51% 26px / min(100%,76rem) auto url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1150 490'%3E%3Cpath fill='none' stroke='black' d='M-20 438C210 154 337 207 567 122S868 15 1170 97M-20 459C210 175 337 228 567 143S868 36 1170 118M-20 480C210 196 337 249 567 164S868 57 1170 139M27 490C243 234 368 270 584 184S874 77 1170 160M61 490C262 258 388 289 596 205S884 98 1170 181M96 490C285 287 415 306 610 226S894 119 1170 202M129 490C306 312 441 326 628 246S909 140 1170 223M164 490C340 332 474 340 645 266S926 161 1170 244'/%3E%3C/svg%3E");
+}
+.top,.top[data-scrolled=true],.nav.mobile { background:var(--glass-still) }
+@supports(backdrop-filter:blur(12px)) {
+  .top,.top[data-scrolled=true],.nav.mobile { background:var(--glass); backdrop-filter:blur(14px) }
+}
+:root[data-capture] :is(.top,.nav.mobile){ background:var(--glass-still); backdrop-filter:none }
+.brand-tile { display:grid; flex:none; border-radius:11px; box-shadow:0 3px 10px -5px #66381f9c }
+.brand-tile .mark { display:block; width:40px; height:40px }
+.top .top-tools .icon { border-color:var(--outline) }
+.btn:active,.nav-item:active,.row-btn:active { transform:scale(.98) }
+:lang(hi) .editorial { letter-spacing:0; line-height:1.25; font-weight:650 }
+.editorial:lang(en) { font-family:Georgia,"Times New Roman",serif; font-weight:600; letter-spacing:-.043em }
+.greeting-head .head { flex:1 1 100% }
+.greeting-head .head h1.editorial { font-size:clamp(1.75rem,5vw,3.05rem) }
+.greeting-head .context { min-width:0 }
+.header-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.btn.voice-invite,.listen-orb { color:var(--voice-ink); background:var(--voice-fill); border-color:var(--voice-ink) }
+.btn.voice-invite:hover,.nav-item.voice:not([aria-current=page]):hover { background:var(--voice-hover) }
+.btn.voice-invite .ic { width:19px; height:19px }
+@media(min-width:880px) {
+  .greeting-head { align-items:center }
+  .greeting-head .head { flex:0 1 auto }
+}
+/* field palette:end */
+/* sunrise card:start */
+.signature {
+  color:var(--sun-ink); background:var(--sun-middle);
+  background:linear-gradient(148deg,var(--sun-high),var(--sun-middle) 54%,var(--sun-low));
+  border-color:var(--sun-rim); box-shadow:var(--hero-shadow);
+}
+.signature .hero-band,.signature .hero-footer { color:var(--sun-ink); background:var(--sun-band); border-color:var(--sun-rim) }
+.signature .hero-band > span { color:var(--sun-ink) }
+.signature .hero-name,.signature .amount,.signature .load-copy { color:var(--sun-ink) }
+.signature .amount { letter-spacing:-.065em }
+.signature .meta { color:var(--sun-muted) }
+.signature .comparison-inset { border-color:var(--sun-rim) }
+.signature .compare-track { background:var(--sun-track) }
+.signature .compare-track span { background:var(--sun-bar) }
+.signature .track-row:first-child .compare-track span { background:var(--best) }
+.signature .hero-footer .btn:not(.primary) { color:var(--ink); background:var(--paper) }
+.signature .hero-footer .btn:not(.primary):hover { background:var(--soft) }
+.tiny-dawn { display:block; flex:none; width:74px; height:auto; border-radius:12px 12px 12px 32px; background:var(--sun-band) }
+.hero-estimate { font-weight:650 }
+.harvest-note {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:8px;
+  padding:9px 11px; background:var(--best-bg); color:var(--best); border-radius:12px;
+}
+.harvest-note strong { font-size:1.13rem; letter-spacing:-.012em; line-height:1.25 }
+.harvest-note:lang(hi) strong { letter-spacing:0; line-height:1.37 }
+.harvest-note p { font-size:.875rem; margin-top:2px }
+.harvest-art { width:58px; aspect-ratio:15/8; align-self:center }
+.baseline { color:var(--muted); font-size:.875rem }
+.signature .baseline { color:var(--sun-muted) }
+.comparison-inset > .stack.tight { gap:5px }
+.answer .hero-content { gap:12px }
+.answer .hero-footer { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+.track-row > span:first-child { overflow-wrap:anywhere }
+@media(max-width:365px) {
+  .greeting-head .context-action,.btn.voice-invite { padding-inline:7px; gap:5px }
+  .header-actions { gap:6px }
+  .brand-tile .mark { width:32px; height:32px }
+  .harvest-art { width:44px }
+}
+@media(min-width:880px) {
+  .answer .hero-content { gap:16px }
+  .signature .hero-money .amount { font-size:clamp(4rem,7.4vw,6.25rem) }
+  .tiny-dawn { width:97px }
+  .harvest-art { width:78px }
+  .harvest-note { padding:10px 14px }
+}
+@media(forced-colors:active) {
+  .signature,.harvest-note { border:1px solid CanvasText }
+  .harvest-note .ic { color:CanvasText }
+}
+/* sunrise card:end */
+/* journey:start */
+.illustration > svg { display:block; width:100%; height:100% }
+:root[data-theme=dark] .illustration > svg { filter:brightness(.79) saturate(.88) }
+.scene { width:100%; overflow:hidden; border-radius:18px; background:var(--soft); border:1px solid var(--line) }
+.journey-hero { aspect-ratio:680/360 }
+.rail { display:grid; min-width:0; gap:14px }
+.returning-art { aspect-ratio:680/294; border-radius:24px }
+.offline-art { width:96px; aspect-ratio:400/164; align-self:center }
+.empty-scene { aspect-ratio:320/144 }
+.landing-grid { display:grid; gap:16px; align-items:start }
+.landing-grid .welcome-hero {
+  background:none; color:var(--ink); padding:0; min-height:0; overflow:visible; align-content:start; justify-items:start;
+  gap:8px;
+}
+.landing-greeting { margin:0; color:var(--voice-ink); font-weight:650 }
+.landing-grid .landing-h1 { max-width:17ch; font-size:clamp(2.35rem,8.5vw,4.9rem); line-height:1.03 }
+.landing-grid .landing-h1:lang(hi) { font-size:clamp(2.05rem,8.1vw,4.2rem); line-height:1.2; max-width:17ch }
+.landing-note { color:var(--muted); font-size:1rem; line-height:1.47; max-width:47ch }
+.landing-price { width:100%; border-radius:20px }
+.landing-price .hero-content { gap:6px; padding:12px 16px 14px }
+.landing-price .hero-summary { min-height:0 }
+.landing-price .hero-band { font-size:.875rem }
+.landing-price .hero-name { font-size:clamp(1.25rem,4.8vw,1.75rem) }
+.landing-price .hero-money .amount { font-size:clamp(2.8rem,10vw,4.15rem) }
+.landing-price .hero-money { gap:2px }
+.landing-price .baseline { margin-top:3px; border-top:1px solid var(--sun-rim); padding-top:8px }
+.landing-price .tiny-dawn { width:52px }
+.landing-mobile-action { display:grid; gap:12px }
+.landing-mobile-action .choice { justify-content:center }
+.landing-facts { padding-block:0 }
+.landing-form .landing-form-title { display:grid; gap:3px }
+.offline-intro { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; margin-bottom:14px }
+.offline-intro time { white-space:normal }
+@media(min-width:880px) { .offline-intro { justify-content:start; grid-template-columns:minmax(0,30rem) 150px } .offline-art { width:100% } }
+.voice-wave,.voice-panel .listen-orb { color:var(--voice-ink) }
+@media(min-width:880px) {
+  .welcome { gap:20px }
+  .landing-grid { grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr); column-gap:clamp(24px,4vw,64px); row-gap:18px }
+  .landing-grid .welcome-hero { grid-column:1; padding:0; gap:10px }
+  .landing-price { grid-column:1 }
+  .landing-price .hero-content { padding:14px 20px 16px }
+  .landing-price .hero-band { padding-inline:20px }
+  .landing-price .tiny-dawn { width:73px }
+  .journey-hero { grid-area:1/2/3; align-self:stretch; aspect-ratio:auto; min-height:360px; border-radius:28px; box-shadow:var(--hero-shadow) }
+  .landing-mobile-action { display:none }
+  .landing-note { font-size:1.0625rem }
+  .landing-form { padding:16px 20px }
+  .landing-form .desktop-fields { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto; gap:12px; align-items:end }
+  .landing-facts { grid-template-columns:repeat(3,minmax(0,1fr)); margin-block:0; gap:12px }
+  .landing-facts .fact { background:var(--paper); border:1px solid var(--line); border-radius:16px; padding:12px 14px; display:grid; grid-template-columns:24px 1fr; gap:8px }
+}
+/* journey:end */
+/* motion:start */
+.skeleton .skeleton-line { overflow:hidden; position:relative }
+@media(prefers-reduced-motion:no-preference) {
+  .answer[data-reveal=true] .harvest-note { animation:harvest-settle 440ms var(--ease) both }
+  .voice-panel[data-listening] .voice-wave { animation:listening 850ms 3 ease-in-out }
+  .sheet[open] { animation:sheet-rise 240ms var(--ease) both }
+  .skeleton .skeleton-line::after { content:""; position:absolute; inset:0; background:linear-gradient(95deg,transparent,var(--paper),transparent); opacity:.55; animation:loading-sheen 1050ms 3 var(--ease) both }
+  @keyframes harvest-settle { 0% { transform:translateY(3px) } 60% { transform:translateY(-2px) } 100% { transform:none } }
+  @keyframes listening { 50% { transform:scaleY(.72) } }
+  @keyframes sheet-rise { from { transform:translateY(20px) } to { transform:none } }
+  @keyframes loading-sheen { from { transform:translateX(-120%) } to { transform:translateX(120%) } }
+}
+/* motion:end */
+</style>
+</head>
+<body>
+<div id="app"></div>
+<p id="announce" class="sr" role="status" aria-live="polite"></p>
+<script>
+/* icons:start */
+const glyphs = {
+  home:'<path d="M3 10 12 3l9 7v10H3zM9 20v-7h6v7"/>',
+  map:'<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/>',
+  mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-3 0h6"/>',
+  bell:'<path d="M5 17h14l-2-3V9A5 5 0 0 0 7 9v5zm5 3h4"/>',
+  data:'<path d="M4 19V5m0 14h16M8 15v-4m5 4V7m5 8v-6"/>',
+  settings:'<circle cx="12" cy="12" r="3"/><path d="m9 3-.6 2.4-2 .9-2.2-.7L2.5 9l1.7 1.7v2.6L2.5 15l1.7 3.4 2.2-.7 2 .9L9 21h6l.6-2.4 2-.9 2.2.7 1.7-3.4-1.7-1.7v-2.6L21.5 9l-1.7-3.4-2.2.7-2-.9L15 3z"/>',
+  pin:'<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2"/>',
+  leaf:'<path d="M20 4c-9 0-15 4-15 11a4 4 0 0 0 4 4c7 0 11-6 11-15zM4 21l9-9"/>',
+  chevron:'<path d="m9 6 6 6-6 6"/>',
+  down:'<path d="m6 9 6 6 6-6"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 10h18"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  trend:'<path d="m3 17 6-6 4 4 7-8m-6 0h6v6"/>',
+  receipt:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zm3 5h6m-6 4h6m-6 4h3"/>',
+  edit:'<path d="m4 16 11-11 4 4L8 20H4zm9-9 4 4m-4 9h7"/>',
+  truck:'<path d="M3 5h11v12H3zm11 4h4l3 4v4h-7m3-4h4"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+  warn:'<path d="m12 3 10 17H2zm0 6v4m0 3h.01"/>',
+  offline:'<path d="M3 9a15 15 0 0 1 18 0M6 13a10 10 0 0 1 12 0m-9 4a5 5 0 0 1 6 0m-3 3h.01M3 3l18 18"/>',
+  back:'<path d="m11 5-7 7 7 7M4 12h16"/>',
+  check:'<path d="m5 12 4 4L19 6"/>',
+  retry:'<path d="M20 9a8 8 0 1 0 0 6m0-11v5h-5"/>',
+  shop:'<path d="M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-6h4v6"/>',
+  speaker:'<path d="M3 9h4l5-4v14l-5-4H3zm13 0a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/>'
+}
+/* icons:end */
+
+/* crops:start */
+const cropPaths = {
+  soybean:'<path d="M5 20C10 17 15 12 19 5M8 18c-4 0-6-3-6-6 4 0 7 2 7 5m4-3c0-4 2-6 5-6 3 0 4 2 3 4-1 4-5 7-9 6m3-4h.01m3-2h.01"/>',
+  wheat:'<path d="M12 22V5m0 3C8 8 7 6 7 3c3 0 5 2 5 5Zm0 0c4 0 5-2 5-5-3 0-5 2-5 5Zm0 6c-4 0-6-2-6-5 3 0 6 2 6 5Zm0 0c4 0 6-2 6-5-3 0-6 2-6 5Zm0 6c-4 0-6-2-6-5 3 0 6 2 6 5Zm0 0c4 0 6-2 6-5-3 0-6 2-6 5Z"/>',
+  onion:'<path d="M12 22c-4 0-8-2-8-6 0-5 6-6 7-12h2c1 6 7 7 7 12 0 4-4 6-8 6Zm0-16c0 6-4 7-4 11 0 2 2 4 4 5m0-16c0 6 4 7 4 11 0 2-2 4-4 5m-1-18L9 2m4 2 2-2"/>',
+  mustard:'<path d="M12 22V7m0 10C8 17 5 15 5 12c4 0 7 2 7 5Zm0-3c4 0 7-2 7-5-4 0-7 2-7 5Z"/><circle cx="12" cy="5" r="2"/><path d="M9 6C7 6 6 5 6 3m9 3c2 0 3-1 3-3"/>',
+  cotton:'<path d="M12 22v-4m0 1c-4 0-8-3-8-7 0-3 2-4 4-4 0-3 2-5 4-5s4 2 4 5c2 0 4 1 4 4 0 4-4 7-8 7Zm0 0c-2-2-4-5-4-8m4 8c2-2 4-5 4-8M7 19l5 3 5-3"/>',
+  maize:'<path d="M12 21c-5-2-6-6-6-10l5 4m1 6c5-2 6-6 6-10l-5 4m-4-2V7c0-3 1-5 3-5s3 2 3 5v6M9 7h6m-6 3h6m-3-7v11"/>',
+}
+const cropNames = {
+  soybean:['Soybean','सोयाबीन'],wheat:['Wheat','गेहूँ'],onion:['Onion','प्याज़'],
+  mustard:['Mustard','सरसों'],cotton:['Cotton','कपास'],maize:['Maize','मक्का'],
+}
+const cropName = (crop = cropId) => cropNames[crop][language === 'hi' ? 1 : 0]
+const cropGlints = {
+  soybean:'M5 20 8 18',wheat:'M12 19v3',onion:'M11 4 9 2m4 2 2-2',
+  mustard:'M12 8v2',cotton:'M12 20v2',maize:'M12 17v3',
+}
+const cropArt = crop => '<svg class="crop-art" data-crop-art="' + crop + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  cropPaths[crop] + '<path class="crop-glint" opacity=".66" d="' + cropGlints[crop] + '"/></svg>'
+/* crops:end */
+const copy = {
+  en: {
+    brand:'Mandi Pulse', skip:'Skip to content', language:'Language', other:'हिन्दी', settings:'Settings',
+    today:'Today', map:'Map', voice:'Speak', alerts:'Alerts', health:'Data',
+    demo:'Design preview · sample prices', origin:'Ujjain district centre', district:'Ujjain', state:'Madhya Pradesh',
+    welcome:'See what your crop could earn', welcomeBody:'Compare nearby mandis by what you could take home after freight and fees.', chooseLanguage:'Choose your language', start:'Choose place and crop', chooseSetup:'What are you selling, and where?', setupBody:'Choose your state, district and crop to see nearby prices.', stateLabel:'State', districtLabel:'District you start from', cropLabel:'Crop', crop:'Soybean', see:'Compare mandi prices', setupNote:'This preview has prices for soybean around Ujjain. Other crops show the no-price state.',
+    freshHeading:'Where could you earn more?', oldHeading:'Older mandi prices', offlineHeading:'Saved mandi prices', loneHeading:'One mandi reported a price', fadedHeading:'No price for this crop',
+    todayQuote:'Reported price', olderQuote:'Last reported price', priceDate:'Price date', freshDate:'7 Dec 2026', oldDate:'30 Nov 2026', freshShort:'7 Dec', oldShort:'30 Nov',
+    best:'Highest estimated take-home', estimate:'Estimated in hand', forLoad:'for {load} quintals', afterCosts:'after freight and mandi fee', q:'quintal', unitHelp:'1 quintal = 100 kg',
+    more:'{money} more than {name}, the nearest covered mandi', equal:'Same estimated amount as {name}, the nearest covered mandi', less:'{name}, the nearest covered mandi, has the higher estimate', nearestLeads:'{name} is also the nearest covered mandi',
+    oldBody:'Based on prices from this date. Check for a newer quote before travelling.', offlineBody:'Here are the last complete prices saved on this device.', loneBody:'A second price for the same crop, variety and grade is needed to compare.',
+    costs:'Trip costs', calculation:'How we worked it out', lot:'Crop details', nearby:'Nearby mandis', afterRank:'Ordered by what you could take home', ranked:'Compare nearby mandis', all:'Full comparison', nearest:'Nearest covered mandi', distance:'{km} km one way', length:'Distance from {origin}', exampleDistance:'Example distances to mandi towns', exampleCosts:'Example trip costs', verify:'Check the price, whether the mandi accepts your crop, and your trip costs before leaving.', source:'Sample in Agmarknet format', captured:'Captured', captureTime:'15:15 IST', oldCapture:'21:15 IST',
+    market:['Badnagar Mandi','Nagda Mandi','Ujjain Mandi'],
+    detail:'Mandi details', history:'Price history', marketPrice:'Most common price', min:'Low', max:'High', days30:'30 days', days7:'7 days', chartDescription:'Most common price with low to high band. Gaps mark days without a report.', legendModal:'Most common price', legendRange:'Low to high', dailyTable:'Daily prices table', noReport:'No report', historyMissing:'Price history is unavailable in this preview for the older quote.', forecast:'Too few price dates to show a trend.',
+    trip:'Edit trip costs', vehicle:'Vehicle', tractor:'Tractor and trolley', pickup:'Pickup', truck:'Truck', rate:'Freight (₹ per vehicle-km)', load:'Load (quintals)', roundTrip:'Freight covers both ways.', perMandi:'Distance and fee by mandi', oneWay:'One-way km', feePct:'Fee (% of sale)', fromTrip:'Using {vehicle}', sale:'Sale at reported price', freight:'Freight, both ways', fee:'Mandi fee', net:'Estimated in hand', save:'Save trip costs', reset:'Reset example costs', cancel:'Cancel', saved:'Trip costs saved.', editorPreview:'Updated estimate for {name}',
+    cropDetail:'Your crop details', variety:'Variety', grade:'Grade', varietyValue:'Yellow soybean', gradeValue:'FAQ', gradeHelp:'FAQ is the grade name in the source. Ask the mandi whether it accepts your crop in this grade.', lotHelp:'Every comparison here uses the same variety and grade.', lotAction:'Review crop and grade',
+    mapTitle:'Mandis near Ujjain', mapHelp:'Example locations and distances from Ujjain district centre. Confirm the road and gate before leaving.', mapPins:'Mandi locations', schematic:'Illustrated map', yourStart:'Ujjain district centre', mapIllustration:'Illustrated mandi positions around the district centre.',
+    alertsTitle:'Price alerts', alertsBody:'Preview an alert for this crop and trip. Telegram delivery is planned.', threshold:'Minimum extra per trip (₹)', alertContext:'Trip and crop', message:'Example message', alertExample:'If the estimate is at least {amount} higher than at the nearest covered mandi, the alert will show the mandi, quote date and trip costs.', consent:'If enabled later, confirm your crop and trip before opening Telegram. The bot will confirm delivery and accept /stop.', alertRefresh:'Update preview', alertUpdated:'Alert preview updated.',
+    dataTitle:'Data health', dataBody:'See when prices were collected and where reports are available.', exampleReport:'Example status report', attempt:'Last check', complete:'Last complete capture', sourceUpdate:'Source updated', checkResult:'Complete', counts:'Coverage in this example', reporting:'Mandis with a quote', gradeCount:'Matching crop and grade', withheld:'Excluded price rows', unavailable:'Unavailable', reasons:'Why reports can be missing', reasonBody:'A mandi may not report this crop that day, or the price unit may need checking. Older prices keep their original dates.',
+    voiceTitle:'Ask by voice', voiceBody:'Say the name of your crop, as you would at the mandi.', voiceSample:'Where could I sell soybean?', voiceReady:'Example of what was heard', micAction:'Try speaking', micHelp:'This preview uses a sample phrase. The microphone stays off.', voiceConfirm:'Show soybean prices', chooseCrop:'Choose a crop',
+    errorTitle:'Prices couldn’t load', errorBody:'The prices didn’t all come through. Please try again.', errorNoSaved:'There are no saved prices for this selection.', retry:'Try again', loading:'Loading mandi prices', loadingBody:'Checking the price files for your crop.', resume:'Show sample prices', emptyBody:'No comparable soybean quote is available near Ujjain for this example.', emptyAction:'Change place or crop',
+    display:'Appearance', themeBody:'Choose how Mandi Pulse looks on this device.', light:'Light', dark:'Dark', system:'Match phone', back:'Back', close:'Close',
+  },
+  hi: {
+    brand:'मंडी पल्स', skip:'सीधे मुख्य जानकारी पर जाएँ', language:'भाषा', other:'English', settings:'सेटिंग',
+    today:'आज', map:'नक्शा', voice:'बोलें', alerts:'अलर्ट', health:'डेटा',
+    demo:'डिज़ाइन का नमूना · उदाहरण के भाव', origin:'उज्जैन ज़िला केंद्र', district:'उज्जैन', state:'मध्य प्रदेश',
+    welcome:'फसल बेचकर हाथ में कितने आएँगे?', welcomeBody:'भाड़ा और मंडी शुल्क घटाकर देखें कि किस मंडी में कितने रुपये मिल सकते हैं।', chooseLanguage:'अपनी भाषा चुनें', start:'जगह और फसल चुनें', chooseSetup:'कहाँ से निकलेंगे, क्या बेचेंगे?', setupBody:'पास की मंडियों के भाव देखने के लिए राज्य, ज़िला और फसल चुनें।', stateLabel:'राज्य', districtLabel:'जिस ज़िले से निकलेंगे', cropLabel:'फसल', crop:'सोयाबीन', see:'मंडियों के भाव मिलाएँ', setupNote:'इस नमूने में उज्जैन के पास सोयाबीन के भाव हैं। बाकी फसलों के भाव उपलब्ध नहीं हैं।',
+    freshHeading:'किस मंडी में ज़्यादा मिल सकते हैं?', oldHeading:'मंडी के पुराने भाव', offlineHeading:'फ़ोन में सहेजे भाव', loneHeading:'एक मंडी से भाव मिला', fadedHeading:'इस फसल का भाव उपलब्ध नहीं',
+    todayQuote:'दर्ज भाव', olderQuote:'आख़िरी दर्ज भाव', priceDate:'भाव की तारीख़', freshDate:'7 दिसंबर 2026', oldDate:'30 नवंबर 2026', freshShort:'7 दिसंबर', oldShort:'30 नवंबर',
+    best:'हाथ में सबसे ज़्यादा मिलने का अनुमान', estimate:'हाथ में मिलने का अनुमान', forLoad:'{load} क्विंटल पर', afterCosts:'भाड़ा और मंडी शुल्क घटाकर', q:'क्विंटल', unitHelp:'1 क्विंटल = 100 किलो',
+    more:'सबसे पास की शामिल मंडी, {name} से {money} ज़्यादा', equal:'सबसे पास की शामिल मंडी, {name} के बराबर अनुमान', less:'सबसे पास की शामिल मंडी, {name} में ज़्यादा मिलने का अनुमान', nearestLeads:'{name} ही सबसे पास की शामिल मंडी है',
+    oldBody:'अनुमान इसी तारीख़ के भाव पर है। निकलने से पहले नया भाव पूछें।', offlineBody:'ये इस फ़ोन में सहेजे गए आख़िरी पूरे भाव हैं।', loneBody:'तुलना के लिए इसी फसल, किस्म और दर्जे का एक और भाव चाहिए।',
+    costs:'फेरे का खर्च', calculation:'पूरा हिसाब', lot:'फसल का ब्योरा', nearby:'पास की मंडियाँ', afterRank:'हाथ में मिलने वाली रकम के क्रम में', ranked:'पास की मंडियों की तुलना', all:'पूरी तुलना देखें', nearest:'सबसे पास की शामिल मंडी', distance:'एक तरफ़ {km} किमी', length:'{origin} से दूरी', exampleDistance:'मंडी के कस्बे तक की उदाहरण दूरी', exampleCosts:'फेरे का उदाहरण खर्च', verify:'निकलने से पहले भाव, मंडी में फसल की स्वीकृति और अपना खर्च पूछ लें।', source:'एगमार्कनेट के प्रारूप में नमूना', captured:'भाव जुटाने का समय', captureTime:'15:15 IST', oldCapture:'21:15 IST',
+    market:['बड़नगर मंडी','नागदा मंडी','उज्जैन मंडी'],
+    detail:'मंडी का ब्योरा', history:'पिछले भाव', marketPrice:'सबसे आम भाव', min:'कम', max:'ज़्यादा', days30:'30 दिन', days7:'7 दिन', chartDescription:'रेखा सबसे आम भाव दिखाती है। पट्टी कम से ज़्यादा भाव दिखाती है। जहाँ भाव नहीं मिला, वहाँ जगह खाली है।', legendModal:'सबसे आम भाव', legendRange:'कम से ज़्यादा', dailyTable:'दिनवार भाव देखें', noReport:'भाव नहीं मिला', historyMissing:'इस नमूने में पुराने भाव का इतिहास उपलब्ध नहीं है।', forecast:'रुझान बताने के लिए अभी कम दिनों के भाव हैं।',
+    trip:'फेरे का खर्च बदलें', vehicle:'गाड़ी', tractor:'ट्रैक्टर-ट्रॉली', pickup:'पिकअप', truck:'ट्रक', rate:'भाड़ा (₹ प्रति गाड़ी-किमी)', load:'वज़न (क्विंटल)', roundTrip:'भाड़े में आना और जाना दोनों शामिल हैं।', perMandi:'हर मंडी की दूरी और शुल्क', oneWay:'एक तरफ़ (किमी)', feePct:'बिक्री पर शुल्क (%)', fromTrip:'गाड़ी · {vehicle}', sale:'दर्ज भाव पर बिक्री', freight:'आने-जाने का भाड़ा', fee:'मंडी शुल्क', net:'हाथ में मिलने का अनुमान', save:'खर्च सहेजें', reset:'उदाहरण खर्च वापस लाएँ', cancel:'रद्द करें', saved:'फेरे का खर्च सहेज लिया।', editorPreview:'{name} का नया अनुमान',
+    cropDetail:'आपकी फसल का ब्योरा', variety:'किस्म', grade:'दर्जा', varietyValue:'पीली सोयाबीन', gradeValue:'FAQ', gradeHelp:'भाव की रिपोर्ट में दर्जे का नाम FAQ है। मंडी से पूछें कि वह इस दर्जे की फसल लेती है या नहीं।', lotHelp:'यहाँ सभी भाव एक ही किस्म और दर्जे के हैं।', lotAction:'किस्म और दर्जा देखें',
+    mapTitle:'उज्जैन के पास की मंडियाँ', mapHelp:'दूरी और जगह उज्जैन ज़िला केंद्र से उदाहरण के लिए हैं। निकलने से पहले सड़क और मंडी का गेट पूछ लें।', mapPins:'मंडियों की जगह', schematic:'समझने के लिए नक्शा', yourStart:'उज्जैन ज़िला केंद्र', mapIllustration:'ज़िला केंद्र के आस-पास की मंडियों की जगह का चित्र।',
+    alertsTitle:'भाव के अलर्ट', alertsBody:'इस फसल और फेरे के लिए संदेश का नमूना देखें। टेलीग्राम पर भेजने की सुविधा बाद में आएगी।', threshold:'एक फेरे में कम से कम कितने रुपये ज़्यादा (₹)', alertContext:'फसल और फेरा', message:'संदेश का नमूना', alertExample:'अगर सबसे पास की शामिल मंडी से कम से कम {amount} ज़्यादा मिलने का अनुमान हो, तो संदेश में मंडी, भाव की तारीख़ और खर्च दिखेंगे।', consent:'सुविधा आने पर टेलीग्राम खोलने से पहले फसल और खर्च जाँचें। बॉट अलर्ट चालू होने की जानकारी देगा। बंद करने के लिए /stop भेजें।', alertRefresh:'नया नमूना देखें', alertUpdated:'संदेश का नमूना बदल गया।',
+    dataTitle:'भाव की जानकारी', dataBody:'देखें भाव कब जुटाए गए और कहाँ से रिपोर्ट मिली।', exampleReport:'रिपोर्ट का नमूना', attempt:'आख़िरी जाँच', complete:'आख़िरी बार पूरे भाव मिले', sourceUpdate:'स्रोत पर भाव बदले', checkResult:'पूरी हुई', counts:'इस नमूने में कवरेज', reporting:'भाव देने वाली मंडियाँ', gradeCount:'एक ही फसल और दर्जे के भाव', withheld:'हटाई गई भाव की पंक्तियाँ', unavailable:'मालूम नहीं', reasons:'भाव क्यों नहीं मिलते?', reasonBody:'मंडी ने उस दिन फसल का भाव नहीं भेजा होगा, या भाव की इकाई जाँचना बाकी हो सकता है। पुराने भाव अपनी तारीख़ के साथ दिखते हैं।',
+    voiceTitle:'बोलकर पूछें', voiceBody:'जैसे मंडी में पूछते हैं, वैसे ही अपनी फसल का नाम बोलें।', voiceSample:'सोयाबीन किस मंडी में बेचूँ?', voiceReady:'सुनी हुई बात का उदाहरण', micAction:'बोलकर देखें', micHelp:'इस नमूने में पहले से लिखी बात इस्तेमाल होती है। माइक बंद रहता है।', voiceConfirm:'सोयाबीन के भाव देखें', chooseCrop:'फसल चुनें',
+    errorTitle:'भाव लोड नहीं हुए', errorBody:'भाव की फ़ाइलें पूरी नहीं आईं। उन्हें फिर से लोड करें।', errorNoSaved:'इस चुनाव के लिए फ़ोन में कोई भाव सहेजा नहीं है।', retry:'फिर कोशिश करें', loading:'मंडी के भाव लोड हो रहे हैं', loadingBody:'आपकी फसल के भाव की फ़ाइलें जाँच रहे हैं।', resume:'उदाहरण के भाव देखें', emptyBody:'इस नमूने में उज्जैन के पास सोयाबीन का कोई भाव तुलना के लिए उपलब्ध नहीं है।', emptyAction:'जगह या फसल बदलें',
+    display:'दिखावट', themeBody:'चुनें कि इस फ़ोन पर मंडी पल्स कैसी दिखे।', light:'हल्की', dark:'गहरी', system:'फ़ोन जैसी', back:'पीछे', close:'बंद करें',
+  },
+}
+
+const pages = ['welcome','setup','today','stale','ranked','detail','trip','map','alerts','health','voice',
+  'offline','error','loading','empty','settings','lone','calculation','lot']
+const app = document.querySelector('#app')
+const root = document.documentElement
+const phoneTheme = matchMedia('(prefers-color-scheme: dark)')
+const wideLayout = matchMedia('(min-width: 880px)')
+const readPreference = key => {
+  try { return localStorage.getItem('mandi-pulse-v10-' + key) } catch { return null }
+}
+const writePreference = (key, value) => {
+  try { localStorage.setItem('mandi-pulse-v10-' + key, value) } catch { /* current tab still works */ }
+}
+function readRoute() {
+  const params = new URLSearchParams(location.search)
+  const hash = new URLSearchParams(location.hash.slice(1))
+  for (const [key,value] of hash) params.set(key,value)
+  const allow = (key, choices, fallback) => choices.includes(params.get(key)) ? params.get(key) : fallback
+  const langPreference = readPreference('language') === 'en' ? 'en' : 'hi'
+  const themeChoices = ['light','dark','system']
+  const themePreference = themeChoices.includes(readPreference('theme')) ? readPreference('theme') : 'light'
+  const entry = readPreference('entry') === 'soybean' ? 'today' : 'welcome'
+  const crop = allow('crop',Object.keys(cropNames),'soybean')
+  let view = allow('screen',pages,entry)
+  if (crop !== 'soybean' && !['welcome','setup','empty','health','settings'].includes(view)) view = 'empty'
+  const dated = ['stale','offline','lone']
+  return {
+    view, crop, lang:allow('lang',['en','hi'],langPreference), theme:allow('theme',themeChoices,themePreference),
+    quote:dated.includes(view) ? view : allow('quote',dated,'today'),
+    market:Number(allow('market',['0','1','2'],'0')),
+  }
+}
+const initial = readRoute()
+let language = initial.lang
+let theme = initial.theme
+let current = initial.view
+let cropId = initial.crop
+let quoteView = initial.quote
+let marketId = initial.market
+let returnTo = current === 'setup' ? 'welcome' : 'today'
+let days = 30
+let voiceStep = 'idle'
+let alertMinimum = 1500
+let selectedPin = null
+let revealHero = current === 'today'
+let seenHero = false
+let observedURL = location.href
+let sheetTrigger = null
+const exampleTrip = () => ({load:20, rate:22, vehicle:'tractor', override:false, km:[32,44,12], fee:[0,0,0]})
+let trip = exampleTrip()
+const priceFixtures = {
+  fresh:[{low:4480,price:4650,high:4780},{low:4420,price:4600,high:4720},{low:4350,price:4500,high:4640}],
+  older:[{low:4270,price:4500,high:4620},{low:4200,price:4450,high:4590},{low:4180,price:4380,high:4510}],
+}
+const t = key => copy[language][key]
+const fill = (key, values) => t(key).replace(/\{(\w+)\}/g, (_, name) => values[name])
+const text = (en, hi) => language === 'hi' ? hi : en
+const number = (value, decimals = 0) => new Intl.NumberFormat(language === 'hi' ? 'hi-IN' : 'en-IN', {maximumFractionDigits:decimals}).format(value)
+const rupees = (value, decimals = 0) => (value < 0 ? '−' : '') + '₹' + number(Math.abs(value), decimals)
+const breakableRupees = value => rupees(value).replaceAll(',', ',<wbr>')
+const money = (value, decimals = 0) => '<b class="money">' + rupees(value, decimals) + '</b>'
+const icon = name => '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + glyphs[name] + '</svg>'
+/* mark:start */
+const mark = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" aria-hidden="true" class="mark"><defs><linearGradient id="brand-tile-fill" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffad6b"/><stop offset=".53" stop-color="#ffd758"/><stop offset="1" stop-color="#a7b75a"/></linearGradient></defs><rect width="48" height="48" rx="11" fill="url(#brand-tile-fill)"/><rect x="1" y="1" width="46" height="46" rx="10" fill="none" stroke="#fff4ca" stroke-opacity=".57"/><g fill="#482a23"><path d="M5 19c7 0 13 3 17 9l2 3 2-3c4-6 10-9 17-9l-1 8c-1 8-7 13-18 16C13 40 7 35 6 27z"/><path d="M24 24c-4-2-7-6-6-10 1-4 5-8 12-10 2 8 0 15-6 20z"/></g></svg>'
+const dawn = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 64" aria-hidden="true" class="tiny-dawn">
+  <path fill="#ffc968" d="M49 32a15 15 0 0 1 30 0z"/>
+  <path fill="#a1a46f" d="M0 39q25-16 52-3 20-9 44-5v15H0z"/>
+  <path fill="#b65c3c" d="M0 42q31-9 59 3 20 7 37-2v21H0z"/>
+  <path fill="none" stroke="#ffe2a8" stroke-width="1.7" stroke-linecap="round" d="M7 61q23-17 50-15m-27 16q19-13 43-13m-18 13q15-8 34-11"/>
+</svg>`
+const button = (label, {view, action, glyph, tail, style = '', attrs = '', type = 'button'} = {}) =>
+  '<button class="btn ' + style + '" type="' + type + '"' + (view ? ' data-view="' + view + '"' : '') +
+  (action ? ' data-action="' + action + '"' : '') + ' ' + attrs + '>' +
+  (glyph ? icon(glyph) : '') + (label ? '<span>' + label + '</span>' : '') + (tail ? icon(tail) : '') + '</button>'
+const link = (view, label, glyph, tail, style = '') =>
+  '<a class="btn ' + style + '" href="' + viewURL(view) + '" data-view="' + view + '">' +
+  (glyph ? icon(glyph) : '') + '<span>' + label + '</span>' + (tail ? icon(tail) : '') + '</a>'
+const back = view => link(view, t('back'), 'back', null, 'minor')
+const rows = pairs => '<dl class="definition">' + pairs.map(([label,value,total]) =>
+  '<dt' + (total ? ' class="total"' : '') + '>' + label + '</dt><dd' + (total ? ' class="total"' : '') + '>' + value + '</dd>').join('') + '</dl>'
+const head = (title, help = '', extra = '') => '<header class="head ' + extra + '"><h1 id="page-title" tabindex="-1">' +
+  title + '</h1>' + (help ? '<p class="muted">' + help + '</p>' : '') + '</header>'
+const container = (content, size = '') => '<div class="shell ' + size + '">' + content + '</div>'
+const notice = (glyph, title, detail = '', style = '') => '<div class="notice ' + style + '"' + (style === 'error' ? ' role="alert"' : '') + '>' +
+  icon(glyph) + '<div><strong>' + title + '</strong>' + (detail ? '<p>' + detail + '</p>' : '') + '</div></div>'
+const example = () => '<p class="meta">' + t('demo') + '</p>'
+
+function activeDate() {
+  return quoteView === 'stale' || quoteView === 'offline'
+    ? {old:true, iso:'2026-11-30', shown:t('oldDate'), short:t('oldShort'), time:t('oldCapture')}
+    : {old:false, iso:'2026-12-07', shown:t('freshDate'), short:t('freshShort'), time:t('captureTime')}
+}
+const dateMarkup = (date, short = false) => '<time datetime="' + date.iso + '">' + (short ? date.short : date.shown) + '</time>'
+function quoteLine(date) {
+  return '<div class="quote-strip' + (date.old ? ' old' : '') + '">' +
+    icon(date.old ? 'clock' : 'calendar') + '<span>' + (date.old ? t('olderQuote') : text('Sample price','नमूने का भाव')) +
+    '</span>' + dateMarkup(date) + '</div>'
+}
+function captureStamp(date) {
+  const day = date.old ? '2026-12-01' : date.iso
+  const label = date.old ? text('1 Dec 2026','1 दिसंबर 2026') : date.shown
+  return '<time datetime="' + day + 'T' + date.time.slice(0,5) + ':00+05:30">' +
+    label + ' · ' + date.time + '</time>'
+}
+const capture = date => t('captured') + ' · ' + captureStamp(date)
+function comparison(inputs = trip, date = activeDate()) {
+  const prices = priceFixtures[date.old ? 'older' : 'fresh']
+  const markets = prices.map((quote,id) => {
+    const {load, rate, km, fee} = inputs
+    const gross = quote.price * load
+    const freight = km[id] * 2 * rate
+    const feeAmount = gross * fee[id] / 100
+    return {...quote,id,name:t('market')[id],km:km[id],fee:fee[id],gross,freight,feeAmount,
+      net:gross - freight - feeAmount,netQ:(gross - freight - feeAmount) / load}
+  })
+  const nearest = [...markets].sort((a,b) => a.km - b.km || a.id - b.id)[0]
+  const ranked = [...markets].sort((a,b) => b.net - a.net || a.km - b.km || a.id - b.id)
+  return {markets,nearest,ranked}
+}
+function deltaLine(result, nearest) {
+  const gain = result.net - nearest.net
+  if (result.id === nearest.id) return fill('nearestLeads',{name:nearest.name})
+  return fill(gain > 0 ? 'more' : gain === 0 ? 'equal' : 'less',{money:money(gain),name:nearest.name})
+}
+/* home:start */
+function marketRows(list, nearest, date, winningId, expanded = false, pins = false) {
+  return '<ol class="rows">' + list.map((market, i) => {
+    const isNearest = market.id === nearest.id
+    const labeled = winningId === market.id
+    const marker = pins ? market.id + 1 : i + 1
+    const meta = isNearest ? t('nearest') : labeled ? text('Highest estimate','सबसे ज़्यादा अनुमान') : fill('distance',{km:number(market.km,2)})
+    const net = '<b class="money row-net">' + rupees(market.net) + '</b>'
+    return '<li' + (labeled ? ' class="win"' : '') + '><a class="row-btn with-value" href="' + viewURL('detail',market.id) +
+      '" data-view="detail" data-market="' + market.id + '"><span class="rank"><span class="sr">' +
+      (pins ? text('Map marker ','नक्शे पर ') : text('Rank ','क्रम ')) + '</span>' + marker +
+      '</span><span><strong class="row-name">' + market.name + '</strong><small>' + meta +
+      '</small></span><span class="trail">' + net + '<small>' + dateMarkup(date,true) + '</small></span>' + icon('chevron') + '</a>' +
+      (expanded ? '<p class="meta">' + fill('distance',{km:number(market.km,2)}) + ' · ' + t('freight') + ' ' + rupees(market.freight) +
+       ' · ' + rupees(market.netQ,2) + '/' + t('q') + (isNearest ? '' : '<br>' + deltaLine(market,nearest)) + '</p>' : '') + '</li>'
+  }).join('') + '</ol>'
+}
+/* comparison:start */
+function context() {
+  return '<div class="context">' + button(t('district') + ' · ' + cropName(), {view:'setup', glyph:'pin',tail:'down',
+    style:'context-action',attrs:'aria-label="' + t('emptyAction') + ' · ' + t('district') + ', ' + cropName() + '"'}) +
+    '</div>'
+}
+const greetings = {
+  morning:['Good morning','राम राम, सुप्रभात'],
+  afternoon:['Good afternoon','नमस्कार, शुभ दोपहर'],
+  evening:['Good evening','राम राम, शुभ संध्या'],
+  night:['Hello, welcome','नमस्ते, आपका स्वागत है'],
+}
+const greetingClock = new Intl.DateTimeFormat('en-IN',{hour:'numeric',hourCycle:'h23',timeZone:'Asia/Kolkata'})
+function greetingPeriod(hour) {
+  if (hour < 4 || hour >= 21) return 'night'
+  if (hour < 12) return 'morning'
+  return hour < 17 ? 'afternoon' : 'evening'
+}
+const greetingOverride = new URLSearchParams(location.hash.slice(1)).get('greeting')
+function greeting() {
+  const hour = Number(greetingClock.formatToParts(new Date()).find(part => part.type === 'hour').value)
+  const period = Object.hasOwn(greetings,greetingOverride) ? greetingOverride : greetingPeriod(hour)
+  return text(...greetings[period])
+}
+function comparisonHeader(title, mode = '') {
+  return '<div class="summary-head">' + head(title,'',mode) + context() + '</div>'
+}
+function freshHeader() {
+  return '<div class="summary-head greeting-head"><header class="head"><h1 class="editorial" id="page-title" tabindex="-1" data-greeting>' +
+    greeting() + '</h1></header><div class="header-actions">' + context() +
+    link('voice',text('Ask by voice','बोलकर पूछें'),'mic',null,'voice-invite') + '</div></div>'
+}
+function sourceLine(date) {
+  return '<div class="source"><p class="meta">' + t('demo') + ' · ' + t('source') + ' · ' + capture(date) + '</p>' +
+    link('health',t('dataTitle'),'data','chevron','minor') + '</div>'
+}
+function costsLine() {
+  return '<div class="notice">' + icon('info') + '<div><strong>' +
+    (trip.override ? text('Edited trip costs · sample prices','बदला गया खर्च · उदाहरण के भाव') : t('exampleCosts')) +
+    '</strong><p>' + t('verify') + '</p></div></div>'
+}
+function heroBand(date) {
+  return '<div class="hero-band' + (date.old ? ' old' : '') + '" data-quote-date="' + date.iso + '"><span>' +
+    icon(date.old ? 'clock' : 'calendar') + (date.old ? t('olderQuote') : text('Sample price','नमूने का भाव')) +
+    '</span>' + dateMarkup(date) + '</div>'
+}
+function baselineName(nearest) {
+  return text('Compared with {name}, the nearest covered mandi.', 'तुलना {name} से है, जो सबसे पास की शामिल मंडी है।')
+    .replace('{name}',nearest.name)
+}
+function tradeComparison(lead, nearest, lone, winner) {
+  if (lone) return '<div class="comparison-inset"><p>' + t('loneBody') + '</p></div>'
+  const delta = lead.net - nearest.net
+  if (lead.id === nearest.id) return '<div class="comparison-inset"><p>' + deltaLine(lead,nearest) + '</p></div>'
+  const canDrawBars = nearest.net >= 0 && lead.net > 0
+  const tracks = [lead,nearest].map(market => '<div class="track-row"><span>' + market.name +
+    '</span><span class="compare-track" aria-hidden="true">' +
+    (canDrawBars ? '<span style="--fill:' + (Math.max(0, market.net) / lead.net * 100).toFixed(2) + '%"></span>' : '') +
+    '</span>' + money(market.net) + '</div>').join('')
+  const celebrates = winner && delta > 0
+  const gains = celebrates
+    ? '<div class="harvest-note"><div><strong>' +
+      text(money(delta) + ' more for your harvest','आपकी फसल पर ' + money(delta) + ' ज़्यादा') +
+      '</strong><p>' + text('Estimated for this load','इस खेप का अनुमान') + '</p></div>' + artSlot('grain-in-hands','harvest-art') + '</div>'
+    : '<p>' + deltaLine(lead,nearest) + '</p>'
+  return '<div class="comparison-inset">' + gains + (celebrates ? '<p class="baseline">' + baselineName(nearest) + '</p>' : '') +
+    '<div class="stack tight">' + tracks + '</div></div>'
+}
+function today() {
+  const date = activeDate()
+  const lone = quoteView === 'lone'
+  const saved = quoteView === 'offline'
+  const {markets,nearest,ranked} = comparison()
+  const lead = lone ? markets[0] : ranked[0]
+  const winner = !date.old && !lone && lead.net > ranked[1].net
+  const heading = saved ? t('offlineHeading') : date.old ? t('oldHeading') : t('loneHeading')
+  const actions = '<div class="hero-footer">' +
+    button(t('calculation'),{view:'calculation',glyph:'receipt',style:'primary',attrs:'data-sheet="calculation" data-market="' + lead.id + '"'}) +
+    button(t('costs'),{view:'trip',glyph:'edit',attrs:'data-sheet="trip"'}) + '</div>'
+  const sigil = winner ? dawn : ''
+  const hero = '<article class="panel answer hero-surface' + (winner ? ' best signature' : '') +
+    '" aria-labelledby="lead-mandi" data-reveal="' + (revealHero && winner) + '">' +
+    heroBand(date) + '<div class="hero-content"><div class="hero-summary"><div class="stack">' +
+    '<p class="' + (winner ? 'best-label' : 'meta hero-estimate') + '">' +
+    (winner ? icon('trend') + t('best') : t('estimate')) + '</p>' +
+    '<h2 class="hero-name" id="lead-mandi">' + lead.name + '</h2></div>' + sigil +
+    '</div><div class="hero-money"><strong class="amount money">' + breakableRupees(lead.net) +
+    '</strong><p class="load-copy">' + fill('forLoad',{load:number(trip.load,3)}) + ' · ' + t('afterCosts') +
+    '</p><p class="meta"><b class="money">' + rupees(lead.netQ,2) + '</b><span>/ ' + t('q') + '</span></p></div>' +
+    tradeComparison(lead,nearest,lone,winner) + '<p class="meta distance-line">' + icon('pin') + '<span>' +
+    fill('distance',{km:number(lead.km,2)}) + ' · ' + fill('length',{origin:t('origin')}) + '</span></p>' +
+    (date.old ? '<p>' + t('oldBody') + '</p>' : '') + '</div>' + actions + '</article>'
+  const side = lone ? '' : '<aside class="rail"><div class="panel side"><div class="stack tight"><h2>' +
+    t('nearby') + '</h2><p class="muted meta">' + fill('forLoad',{load:number(trip.load,3)}) + ' · ' + t('afterCosts') + '</p></div>' +
+    marketRows(ranked,nearest,date,winner ? lead.id : null) + '<div class="actions">' +
+    link('ranked',t('all'),null,'chevron','nearby-link') + link('map',t('map'),'map') + '</div></div>' +
+    (current === 'today' && wideLayout.matches ? artSlot('road-to-mandi','scene returning-art') : '') + '</aside>'
+  const savedStatus = saved ? '<div class="offline-intro">' +
+    notice('offline',t('offlineBody'),capture(date)) + artSlot('mandi-yard','scene offline-art') + '</div>' : ''
+  return (!date.old && !lone && current === 'today' ? freshHeader() : comparisonHeader(heading,date.old ? 'last' : '')) +
+    savedStatus + '<div class="today-grid">' + hero + side + '<section class="secondary" aria-label="' + t('source') + '">' +
+    costsLine() + sourceLine(date) + '</section></div>'
+}
+/* comparison:end */
+function ranked() {
+  if (quoteView === 'lone') return today()
+  const date = activeDate(), result = comparison()
+  const leader = result.ranked[0]
+  const winner = !date.old && leader.net > result.ranked[1].net
+  return container(head(t('ranked'),t('afterRank') + ' · ' + fill('forLoad',{load:number(trip.load,3)})) +
+    '<div class="stack"><div class="panel stack">' + quoteLine(date) +
+    '<p class="muted">' + fill('length',{origin:t('origin')}) + ' · ' + t('exampleDistance') + '</p>' +
+    marketRows(result.ranked,result.nearest,date,winner ? leader.id : null,true) + '</div>' +
+    costsLine() + sourceLine(date) + '</div>')
+}
+function languageChoice() {
+  return '<fieldset class="choice-group"><legend>' + t('chooseLanguage') + '</legend><div class="form-pair">' +
+    [['hi','हिन्दी'],['en','English']].map(([code,name]) => '<label class="choice" lang="' + code + '"><input type="radio" name="language" value="' +
+      code + '"' + (code === language ? ' checked' : '') + '> ' + name + '</label>').join('') + '</div></fieldset>'
+}
+/* landing:start */
+function coverageGlance(date) {
+  const facts = [
+    ['data',text('Price source','भाव का स्रोत'),text('Agmarknet format · sample data','एगमार्कनेट का प्रारूप · नमूने के भाव')],
+    ['clock',text('Sample captured','नमूने का समय'),captureStamp(date)],
+    ['pin',text('Example coverage','नमूने में शामिल'),text('Ujjain area · 3 mandis · soybean','उज्जैन के पास · 3 मंडियाँ · सोयाबीन')],
+  ]
+  return '<dl class="landing-facts">' + facts.map(([glyph,name,value]) =>
+    '<div class="fact">' + icon(glyph) + '<div><dt>' + name + '</dt><dd>' + value + '</dd></div></div>'
+  ).join('') + '</dl>'
+}
+function landingPrice(date) {
+  const inputs = exampleTrip()
+  const {nearest,ranked} = comparison(inputs,date)
+  const lead = ranked[0]
+  return '<article class="panel signature landing-price" aria-labelledby="sample-market"><div class="hero-band"><span>' + icon('calendar') +
+    text('Sample comparison','तुलना का नमूना') + '</span>' + dateMarkup(date) +
+    '</div><div class="hero-content"><div class="hero-summary"><div class="stack tight"><p class="meta">' +
+    t('crop') + ' · ' + t('district') + '</p><h2 class="hero-name" id="sample-market">' + lead.name +
+    '</h2></div>' + dawn + '</div><div class="hero-money"><strong class="amount money">' + breakableRupees(lead.net) +
+    '</strong><p class="load-copy">' + fill('forLoad',{load:number(inputs.load)}) + ' · ' + t('afterCosts') +
+    '</p></div><p class="baseline">' + deltaLine(lead,nearest) + '</p></div></article>'
+}
+function welcome() {
+  const date = {old:false,iso:'2026-12-07',shown:t('freshDate'),short:t('freshShort'),time:t('captureTime')}
+  const heading = text('Your harvest. A fair price.', 'आपकी फसल, आपकी मेहनत का दाम।')
+  const lede = text('Before you set out, compare what you could bring home after freight and fees.',
+    'निकलने से पहले देख लें, भाड़ा और मंडी शुल्क कटने पर किस मंडी से कितने रुपये घर ला सकते हैं।')
+  const introduction = '<section class="welcome-hero"><p class="landing-greeting" data-greeting>' + greeting() +
+    '</p><h1 class="landing-h1 editorial" id="page-title" tabindex="-1">' + heading +
+    '</h1><p class="landing-note">' + lede + '</p></section>'
+  return '<div class="stack welcome"><div class="landing-grid">' + introduction + landingPrice(date) +
+    '<div class="landing-mobile-action">' + languageChoice() +
+    link('setup',t('start'),'pin','chevron','primary block') + '</div>' +
+    artSlot('road-to-mandi','scene journey-hero') + '</div>' +
+    '<form class="panel landing-form" id="landing-form"><div class="landing-form-title"><h2>' + t('start') +
+    '</h2><p class="meta">' + t('setupNote') + '</p></div><div class="desktop-fields">' + selectorFields(false) +
+    button(t('see'),{glyph:'leaf',tail:'chevron',style:'primary block',type:'submit'}) + '</div></form>' +
+    coverageGlance(date) + '<div class="actions">' + link('health',t('dataTitle'),'data','chevron','minor') + '</div></div>'
+}
+function singleSelect(label, field, value) {
+  return '<label class="field">' + t(label) + '<select name="' + field + '" required><option value="' +
+    value + '">' + t(value) + '</option></select></label>'
+}
+function selectorFields(artwork) {
+  const cropControl = artwork
+    ? '<fieldset class="choice-group"><legend>' + t('cropLabel') + '</legend><div class="crop-picker">' +
+      Object.keys(cropNames).map(crop => '<label class="choice crop-choice"><input type="radio" name="crop" value="' +
+        crop + '"' + (crop === cropId ? ' checked' : '') + '>' + cropArt(crop) + '<span>' + cropName(crop) + '</span></label>').join('') +
+      '</div></fieldset>'
+    : '<label class="field">' + t('cropLabel') + '<select name="crop">' + Object.keys(cropNames).map(crop => '<option value="' +
+      crop + '"' + (crop === cropId ? ' selected' : '') + '>' + cropName(crop) + '</option>').join('') + '</select></label>'
+  return '<div class="form-pair">' + singleSelect('stateLabel','state','state') + singleSelect('districtLabel','district','district') +
+    '</div>' + cropControl
+}
+function setup() {
+  return container(back(returnTo === 'welcome' ? 'welcome' : activeRoute()) + head(t('chooseSetup'),t('setupBody')) +
+    '<form id="setup-form" class="panel stack">' + selectorFields(true) +
+    '<p class="meta">' + t('setupNote') + '</p>' +
+    button(t('see'),{glyph:'leaf',tail:'chevron',style:'primary block',type:'submit'}) + '</form>','compact')
+}
+/* landing:end */
+
+function lotPanel() {
+  return '<section class="panel stack"><h2>' + t('lot') + '</h2>' +
+    rows([[t('cropLabel'),t('crop')],[t('variety'),t('varietyValue')],[t('grade'),'<span lang="en">' + t('gradeValue') + '</span>']]) +
+    '<p>' + t('gradeHelp') + '</p><p class="meta">' + t('lotHelp') + '</p></section>'
+}
+function equation(market) {
+  return rows([[t('sale'),money(market.gross)],[t('freight'),money(market.freight)],
+    [t('fee') + ' (' + number(market.fee,2) + '%)',money(market.feeAmount)],[t('net'),money(market.net),true]])
+}
+function calculation() {
+  const date = activeDate(), {markets, nearest} = comparison(), market = markets[marketId]
+  return container(back(returnTo === 'detail' ? 'detail' : activeRoute()) + head(t('calculation'),market.name) +
+    '<div class="stack"><div class="panel stack">' + quoteLine(date) + equation(market) +
+    '<p>' + money(market.netQ,2) + ' / ' + t('q') + ' · ' + fill('forLoad',{load:number(trip.load,3)}) + '</p>' +
+    '<p>' + fill('length',{origin:t('origin')}) + ' · ' + fill('distance',{km:number(market.km,2)}) + '</p>' +
+    '<p class="meta">' + t('exampleDistance') + ' · ' + t('unitHelp') + '</p>' +
+    '<p>' + text('Freight is ' + number(market.km,2) + ' km each way × 2 × ' + rupees(trip.rate,2) + ' per vehicle-km.',
+      'भाड़ा = एक तरफ़ ' + number(market.km,2) + ' किमी × 2 × ' + rupees(trip.rate,2) + ' प्रति गाड़ी-किमी।') + '</p>' +
+    '<div class="notice"><div><strong>' + t('nearest') + '</strong><p>' + nearest.name +
+    (quoteView === 'lone' ? '' : ' · ' + money(nearest.net)) + '</p></div></div>' +
+    link('trip',t('trip'),'edit',null,'block') + '</div>' + lotPanel() + costsLine() + sourceLine(date) + '</div>')
+}
+const observations = [4290,null,null,4330,4380,4390,null,4390,4450,4430,null,null,4480,4450,4480,4490,4530,
+  4510,4520,4520,null,4520,4510,4530,4550,null,4580,4610,4590,4650]
+function historyValues(last) {
+  const offsets = observations.slice(-days)
+  const start = Date.UTC(2026,11,7) - (days - 1) * 864e5
+  return offsets.map((fixture, index) => {
+    const date = new Date(start + index * 864e5)
+    const modal = fixture === null ? null : fixture - (4650 - last.price)
+    return {date,modal, low:modal === null ? null : modal - (last.price - last.low), high:modal === null ? null : modal + (last.high - last.price)}
+  })
+}
+function chartBlock(market) {
+  if (activeDate().old) return '<p>' + t('historyMissing') + '</p>'
+  const points = historyValues(market)
+  const px = i => 55 + i / (days - 1) * 262
+  const min = 3900, max = 5000
+  const py = price => 144 - (price - min) / (max - min) * 126
+  let segments = [[]]
+  for (const [i, point] of points.entries()) {
+    if (point.modal === null) {
+      if (segments.at(-1).length) segments.push([])
+    } else segments.at(-1).push({...point,x:px(i)})
+  }
+  const coords = (point, key) => point.x.toFixed(1) + ',' + py(point[key]).toFixed(1)
+  const formattedDay = date => new Intl.DateTimeFormat(language === 'hi' ? 'hi-IN' : 'en-IN',{day:'numeric',month:'short',timeZone:'UTC'}).format(date)
+  const axis = [4000,4400,4800].map(p => '<path class="axis" d="M54 ' + py(p) + 'H318"/><text x="6" y="' + (py(p) + 4) + '">' + rupees(p) + '</text>').join('')
+  const plot = segments.filter(segment => segment.length).map(segment => '<polygon class="chart-range" points="' +
+    [...segment.map(p => coords(p,'low')),...[...segment].reverse().map(p => coords(p,'high'))].join(' ') +
+    '"/><polyline class="modal-line" points="' + segment.map(p => coords(p,'modal')).join(' ') + '"/>' +
+    segment.map(p => '<circle class="chart-dot" cx="' + p.x + '" cy="' + py(p.modal) + '" r="2.6"/>').join('')).join('')
+  const table = '<table id="daily-price-table"><caption class="sr">' + t('dailyTable') + '</caption><thead><tr><th scope="col">' + t('priceDate') + '</th><th scope="col">' +
+    t('min') + '</th><th scope="col">' + t('marketPrice') + '</th><th scope="col">' + t('max') + '</th></tr></thead><tbody>' +
+    [...points].reverse().map(p => '<tr><th scope="row">' + formattedDay(p.date) + '</th>' + (p.modal === null ? '<td colspan="3">' +
+      t('noReport') + '</td>' : [p.low,p.modal,p.high].map(price => '<td class="money">' + rupees(price) + '</td>').join('')) + '</tr>').join('') +
+    '</tbody></table>'
+  return '<div class="actions">' + [30,7].map(period => button(t('days' + period),{action:'days',attrs:'data-days="' + period +
+    '" aria-pressed="' + (period === days) + '"'})).join('') + '</div>' +
+    '<svg class="chart" viewBox="0 0 328 155" role="img" aria-labelledby="chart-title"><title id="chart-title">' +
+    t('chartDescription') + '</title><defs><pattern id="range-stripes" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><path d="M0 0v6" stroke="var(--outline)" stroke-width="1.5"/></pattern></defs>' + axis + plot + '</svg><div class="chart-date"><span>' +
+    formattedDay(points[0].date) + '</span><span>' + formattedDay(points.at(-1).date) + '</span></div>' +
+    '<div class="legend meta"><span class="chart-key"><span class="key-line"></span>' + t('legendModal') +
+    '</span><span class="chart-key"><span class="key-range"></span>' + t('legendRange') + '</span></div>' +
+    '<p class="meta">' + t('chartDescription') + '</p><details id="daily-prices"><summary>' + t('dailyTable') + '</summary>' +
+    '<div class="table-scroll" role="region" aria-label="' + t('dailyTable') + '" tabindex="0">' + table + '</div></details>'
+}
+function detail() {
+  const date = activeDate(), market = comparison().markets[marketId]
+  const backTarget = ['ranked','map'].includes(returnTo) ? returnTo : activeRoute()
+  return container(back(backTarget) + head(market.name,fill('length',{origin:t('origin')})) +
+    '<div class="stack"><section class="panel stack tight">' + quoteLine(date) + '<div><strong class="large money">' +
+    rupees(market.price) + '</strong><p>' + t('marketPrice') + ' / ' + t('q') + '</p></div>' +
+    rows([[t('min'),money(market.low)],[t('max'),money(market.high)]]) + '</section><section class="panel stack tight"><h2>' +
+    t('history') + '</h2>' + chartBlock(market) + '</section><section class="panel stack tight"><h2>' + t('net') + '</h2><p>' +
+    money(market.net) + ' · ' + fill('forLoad',{load:number(trip.load,3)}) + '</p>' +
+    button(t('calculation'),{view:'calculation',glyph:'receipt',tail:'chevron',style:'block'}) +
+    link('lot',t('lotAction'),'leaf','chevron','block') + '</section>' + sourceLine(date) + '</div>')
+}
+function numericField(label,name,value,min,max,step) {
+  return '<label class="field">' + label + '<input type="number" inputmode="' + (step === '1' ? 'numeric' : 'decimal') +
+    '" required name="' + name + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + value + '"></label>'
+}
+function editor(inputs = trip) {
+  const date = activeDate(), {ranked,markets} = comparison(inputs)
+  const lead = quoteView === 'lone' ? markets[0] : ranked[0]
+  return container(back(activeRoute()) + head(t('trip'),t('roundTrip')) + '<form class="panel stack" id="trip-form">' +
+    '<label class="field">' + t('vehicle') + '<select name="vehicle">' + ['tractor','pickup','truck'].map(v =>
+      '<option value="' + v + '"' + (v === inputs.vehicle ? ' selected' : '') + '>' + t(v) + '</option>').join('') + '</select></label>' +
+    '<div class="form-pair">' + numericField(t('load'),'load',inputs.load,.001,500,'any') +
+    numericField(t('rate'),'rate',inputs.rate,0,500,'any') + '</div><p class="meta">' + t('unitHelp') + ' · ' + (inputs.override ? text('Saved inputs','सहेजा गया खर्च') : t('exampleCosts')) + '</p>' +
+    '<details><summary>' + t('perMandi') + '</summary><div class="stack"><p class="meta">' + fill('length',{origin:t('origin')}) +
+    ' · ' + t('exampleDistance') + '</p>' + markets.map(m => '<fieldset class="choice-group"><legend>' + m.name +
+      '</legend><div class="form-pair">' + numericField(t('oneWay'),'km' + m.id,m.km,0,500,'any') +
+      numericField(t('feePct'),'fee' + m.id,m.fee,0,100,'any') + '</div></fieldset>').join('') +
+    '</div></details><div class="preview stack tight"><p id="preview-label">' + fill('editorPreview',{name:lead.name}) +
+    '</p><div id="preview-values">' + equation(lead) + '</div><p class="meta">' + dateMarkup(date) + '</p></div>' +
+    button(t('save'),{glyph:'check',style:'primary block',type:'submit'}) +
+    button(t('reset'),{action:'reset-trip',glyph:'retry',style:'minor block'}) + '</form>','compact')
+}
+function map() {
+  const date = activeDate(), result = comparison(), list = quoteView === 'lone' ? [result.markets[0]] : result.markets
+  const pinPositions = [[21,51],[58,20],[71,69]]
+  const best = !date.old && quoteView !== 'lone' && result.ranked[0].net > result.ranked[1].net ? result.ranked[0].id : null
+  const graph = '<svg class="schematic" viewBox="0 0 360 278" role="img" aria-label="' + t('mapIllustration') + '">' +
+    '<g fill="none" stroke="var(--outline)" stroke-width="1" opacity=".28"><path d="M-20 62Q80 51 117 87T235 130 378 104M-20 77Q80 67 117 102T235 145 378 119M-20 92Q80 82 117 117T235 160 378 134M-20 107Q80 97 117 132T235 175 378 149M-20 122Q80 112 117 147T235 190 378 164M-20 137Q80 127 117 162T235 205 378 179M-20 152Q80 142 117 177T235 220 378 194M-20 167Q80 157 117 192T235 235 378 209"/></g>' +
+    '<g fill="none" stroke="var(--outline)" stroke-width="1.5" stroke-dasharray="4 5"><circle cx="173" cy="158" r="52"/><circle cx="173" cy="158" r="96"/><path d="M173 158 76 142m97 16 36-102m-36 102 83 34"/></g><circle class="map-origin" cx="173" cy="158" r="8"/></svg>'
+  return container(head(t('mapTitle'),t('mapHelp')) + '<div class="stack"><div class="panel stack tight"><p class="meta">' +
+    t('schematic') + '</p><div class="map-wrap">' + graph + list.map(m => '<button class="btn map-pin ' + (m.id === best ? 'best' : '') +
+    '" style="left:' + pinPositions[m.id][0] + '%;top:' + pinPositions[m.id][1] + '%" data-action="pin" data-market="' + m.id +
+    '" aria-label="' + m.name + ', ' + fill('distance',{km:number(m.km,2)}) + '" aria-pressed="' + (selectedPin === m.id) + '">' + (m.id + 1) +
+    '</button>').join('') + '</div><p class="legend meta"><span class="dot"></span>' + t('yourStart') + '</p>' +
+    (selectedPin !== null && list.some(m => m.id === selectedPin) ? button(t('market')[selectedPin],{view:'detail',glyph:'shop',tail:'chevron',
+      attrs:'data-market="' + selectedPin + '"'}) : '') + '</div><section class="panel stack tight"><h2>' + t('mapPins') + '</h2>' +
+    marketRows(list,result.nearest,date,best,false,true) + '</section>' + sourceLine(date) + '</div>')
+}
+function alerts() {
+  const date = activeDate(), result = comparison()
+  const lead = quoteView === 'lone' ? result.markets[0] : result.ranked[0]
+  const hasExample = !date.old && quoteView !== 'lone' && lead.net - result.nearest.net >= alertMinimum && lead.id !== result.nearest.id
+  return container(head(t('alertsTitle'),t('alertsBody')) + '<form class="panel stack" id="alert-form">' +
+    numericField(t('threshold'),'minimum',alertMinimum,0,100000,'1') + '<div><h2>' + t('alertContext') + '</h2><p>' +
+    t('district') + ' · ' + t('crop') + ' · ' + fill('forLoad',{load:number(trip.load,3)}) + '</p></div>' +
+    '<div class="preview stack tight"><h2>' + t('message') + '</h2><p>' +
+    (hasExample ? lead.name + ' · ' + money(lead.net) + '. ' + deltaLine(lead,result.nearest) + '.' : fill('alertExample',{amount:money(alertMinimum)})) +
+    '</p><p class="meta">' + dateMarkup(date) + ' · ' + t('exampleCosts') + '</p></div>' +
+    '<p class="meta">' + t('consent') + '</p>' + button(t('alertRefresh'),{glyph:'retry',style:'block',type:'submit'}) +
+    '</form>','compact')
+}
+function health() {
+  const date = activeDate()
+  const currentSource = quoteView === 'offline' ? t('unavailable') : captureStamp(date)
+  return container(head(t('dataTitle'),t('dataBody')) + '<div class="stack"><section class="panel stack tight"><h2>' +
+    t('exampleReport') + '</h2>' + rows([[t('priceDate'),dateMarkup(date)],[t('attempt'),currentSource],
+    [t('complete'),captureStamp(date)],[t('sourceUpdate'),t('unavailable')]]) + '</section>' +
+    '<section class="panel stack tight"><h2>' + t('counts') + '</h2><p class="muted">' + t('state') + ' · ' + t('district') + ' · ' + t('crop') + '</p>' +
+    rows([[t('reporting'),quoteView === 'lone' ? '1' : '3'],[t('gradeCount'),quoteView === 'lone' ? '1' : '3'],[t('withheld'),t('unavailable')]]) +
+    '<details><summary>' + t('reasons') + '</summary><p>' + t('reasonBody') + '</p></details></section>' + example() + '</div>')
+}
+/* status-start */
+function voice() {
+  const wave = '<svg class="voice-wave" viewBox="0 0 128 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 14v4m8-7v10m8-15v20m8-12v4m8-9v14m8-20v26m8-23v20m8-23v26m8-17v8m8-15v22m8-17v12m8-9v6m8-12v18m8-13v8m8-6v4"/></svg>'
+  const listening = voiceStep === 'listening'
+  let next = button(t('micAction'),{action:'voice',glyph:'mic',style:'primary block'})
+  if (listening) next = '<p class="listening-label" role="status">' +
+    text('Go ahead, I’m listening · practice','जी, बोलिए · सुनने का अभ्यास') + '</p>' +
+    button(text('Show sample phrase','नमूने का सवाल देखें'),{action:'voice-result',glyph:'chevron',style:'primary block'}) +
+    button(t('cancel'),{action:'voice-cancel',style:'block'})
+  if (voiceStep === 'result') next = '<div class="preview stack tight"><p class="meta">' + t('voiceReady') +
+    '</p><h2>“' + t('voiceSample') + '”</h2></div>' +
+    link(activeRoute(),t('voiceConfirm'),'check','chevron','primary block')
+  return container(head(t('voiceTitle'),t('voiceBody')) + '<div class="panel stack voice-center voice-panel' +
+    (listening ? '" data-listening' : '"') + '><span class="listen-orb">' +
+    icon('mic') + '</span>' + wave + next +
+    '<p class="meta">' + t('micHelp') + '</p>' + link('setup',t('chooseCrop'),'leaf',null,'block') + '</div>','compact')
+}
+function skeleton() {
+  const line = width => '<span class="skeleton-line" style="width:' + width + '%"></span>'
+  return comparisonHeader(t('loading')) + '<p class="sr" role="status">' + t('loadingBody') + '</p><div class="today-grid">' +
+    '<article class="panel answer hero-surface skeleton" aria-busy="true" aria-label="' + t('loading') + '">' +
+    '<div class="hero-band" aria-hidden="true">' + line(42) + '</div>' +
+    '<div class="hero-content" aria-hidden="true"><div class="hero-summary"><div class="stack tight" style="width:64%">' +
+    line(64) + line(92) + '</div><span class="crop-seal"></span></div><div class="hero-money">' +
+    '<span class="skeleton-line tall" style="width:67%"></span>' + line(80) + line(37) +
+    '</div><div class="comparison-inset">' + line(72) + line(92) + line(83) + '</div>' + line(92) +
+    '</div><div class="hero-footer" aria-hidden="true">' + line(100) + line(100) + '</div></article>' +
+    '<div class="panel side skeleton-side" aria-hidden="true">' + line(45) + line(76) +
+    [91,80,74].map(width => '<div class="row-skeleton">' + line(width) + '</div>').join('') +
+    '</div></div>' +
+    '<div class="actions">' + link('today',t('resume'),'check',null,'minor') + '</div>'
+}
+function stateScreen(key) {
+  if (key === 'loading') return skeleton()
+  const missing = key === 'empty'
+  const noQuote = text('No comparable {crop} quote is available around Ujjain in this preview.',
+    'इस नमूने में उज्जैन के पास {crop} का कोई भाव तुलना के लिए उपलब्ध नहीं है।').replace('{crop}',cropName())
+  return container('<div class="panel art-state">' +
+    head(t(missing ? 'fadedHeading' : 'errorTitle')) +
+    (missing ? '<p>' + noQuote + '</p>' : notice('warn',t('errorBody'),t('errorNoSaved'),'error')) +
+    '<div class="actions">' + link(missing ? 'setup' : 'loading',t(missing ? 'emptyAction' : 'retry'),missing ? 'leaf' : 'retry',null,'primary') +
+    link('health',t('dataTitle'),'data','chevron','minor') + '</div>' +
+    (missing ? artSlot('crop-growing','scene empty-scene') : '') + example() + '</div>','compact')
+}
+/* status-end */
+
+function settings() {
+  const examples = [
+    ['today',t('freshHeading')],['stale',t('oldHeading')],['lone',t('loneHeading')],['offline',t('offlineHeading')],
+    ['empty',t('fadedHeading')],['error',t('errorTitle')],['loading',t('loading')],['welcome',text('First visit','पहली बार')],
+  ]
+  return container(head(t('settings')) + '<div class="stack"><section class="panel stack tight"><h2>' + t('display') + '</h2><p>' +
+    t('themeBody') + '</p><div class="actions">' + ['light','dark','system'].map(value =>
+    button(t(value),{action:'theme',attrs:'data-theme-value="' + value + '" aria-pressed="' + (value === theme) + '"'})).join('') +
+    '</div></section><section class="panel">' + languageChoice() + '</section><section class="panel stack tight"><h2>' +
+    text('Preview other states','बाकी स्क्रीन का नमूना') + '</h2>' + examples.map(([view,label]) => link(view,label,null,'chevron','block')).join('') +
+    '</section></div>','compact')
+}
+
+function activeRoute() { return quoteView === 'today' ? 'today' : quoteView }
+function viewURL(view, id = marketId) {
+  const url = new URLSearchParams({screen:view,lang:language,theme})
+  if (['stale','offline','lone'].includes(quoteView) && view !== 'today') url.set('quote',quoteView)
+  if (['detail','calculation','lot'].includes(view)) url.set('market',String(id))
+  if (cropId !== 'soybean' && view !== 'today') url.set('crop',cropId)
+  return '#' + url.toString()
+}
+function setLocation(replace = false) {
+  const state = {from:returnTo}
+  try {
+    history[replace ? 'replaceState' : 'pushState'](state,'',viewURL(current))
+  } catch {
+    // Some engines disallow History API rewriting for local files.
+    if (replace) location.replace(viewURL(current))
+    else location.hash = viewURL(current)
+  }
+  observedURL = location.href
+}
+function announce(message) { document.querySelector('#announce').textContent = message }
+function go(view, id) {
+  if (view === 'today') cropId = 'soybean'
+  revealHero = view === 'today' && !seenHero
+  if (id !== undefined) marketId = id
+  if (['today','stale','offline','lone'].includes(view)) quoteView = view
+  if (view === 'voice') voiceStep = 'idle'
+  if (view === 'detail') days = 30
+  returnTo = current
+  current = view
+  setLocation()
+  render(true)
+}
+function applyTheme() {
+  root.dataset.theme = theme === 'system' ? (phoneTheme.matches ? 'dark' : 'light') : theme
+}
+function appHeader() {
+  const hasNav = showNavigation()
+  return '<a class="btn skip" data-action="skip" href="#page-title">' + t('skip') + '</a><header class="top" data-scrolled="' + (window.scrollY > 3) + '"><div class="top-inner">' +
+    '<a class="brand" href="' + viewURL(hasNav ? activeRoute() : 'welcome') + '" data-view="' + (hasNav ? activeRoute() : 'welcome') + '">' +
+    '<span class="brand-tile">' + mark + '</span><span>' + t('brand') + '</span></a>' + (hasNav ? navigation('desktop') : '') + '<div class="top-tools">' +
+    button(t('other'),{action:'language',attrs:'lang="' + (language === 'hi' ? 'en' : 'hi') +
+      '" aria-label="' + t('language') + ': ' + t('other') + '"'}) +
+    button('',{view:'settings',glyph:'settings',style:'icon',attrs:'aria-label="' + t('settings') + '"'}) + '</div></div></header>'
+}
+function showNavigation() { return !['welcome','setup'].includes(current) }
+function navigation(placement) {
+  const active = ['stale','offline','empty','lone','loading','error','ranked','detail','calculation','lot','trip'].includes(current)
+    ? 'today' : current
+  return '<nav class="nav ' + placement + '" aria-label="' + text('Main navigation','मुख्य विकल्प') + '">' +
+      [['today','home'],['map','map'],['voice','mic'],['alerts','bell'],['health','data']].map(([view,glyph]) =>
+        '<a href="' + viewURL(view === 'today' ? activeRoute() : view) + '" data-view="' + (view === 'today' ? activeRoute() : view) +
+        '" class="nav-item ' + (view === 'voice' ? 'voice' : '') + '"' + (active === view ? ' aria-current="page"' : '') + '><span class="nav-symbol">' + icon(glyph) + '</span>' +
+        '<span>' + t(view) + '</span></a>').join('') + '</nav>'
+}
+const views = {welcome,setup,today,stale:today,offline:today,lone:today,ranked,detail,trip:editor,map,alerts,health,voice,settings,calculation,
+  lot:() => container(back('detail') + head(t('cropDetail')) + lotPanel()),
+  error:() => stateScreen('error'),empty:() => stateScreen('empty'),loading:() => stateScreen('loading')}
+/* delayed scenes:start */
+function artSlot(name, classes) {
+  return '<div class="illustration ' + classes + '" data-illustration="' + name + '" aria-hidden="true"></div>'
+}
+let artObserver
+function deferIllustrations() {
+  artObserver?.disconnect()
+  const view = app.querySelector('main')
+  const slots = [...view.querySelectorAll('[data-illustration]')]
+  if (!slots.length) return
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!view.isConnected) return
+    function mount(slot) {
+      slot.innerHTML = document.getElementById('art-' + slot.dataset.illustration).textContent
+      slot.dataset.illustrated = ''
+    }
+    if ('IntersectionObserver' in window) {
+      artObserver = new IntersectionObserver((entries, observer) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting || !entry.target.isConnected) continue
+          mount(entry.target)
+          observer.unobserve(entry.target)
+        }
+      },{rootMargin:'96px'})
+      slots.forEach(slot => artObserver.observe(slot))
+    } else {
+      slots.forEach(mount)
+    }
+  }))
+}
+/* delayed scenes:end */
+function render(focus = false) {
+  root.lang = language
+  root.dataset.screen = current
+  applyTheme()
+  app.innerHTML = appHeader() + '<main id="screen" class="wrap">' + views[current]() + '</main>' + (showNavigation() ? navigation('mobile') : '')
+  deferIllustrations()
+  document.title = document.querySelector('#page-title').textContent + ' · ' + t('brand')
+  if (current === 'today') {
+    seenHero = true
+    revealHero = false
+  }
+  if (focus) {
+    window.scrollTo(0,0)
+    document.querySelector('#page-title').focus({preventScroll:true})
+  }
+}
+function displaySame(selector) {
+  render()
+  document.querySelector(selector)?.focus({preventScroll:true})
+}
+/* sheet:start */
+function openSheet(view, trigger) {
+  if (app.querySelector('.sheet')) return
+  sheetTrigger = trigger
+  const dialog = document.createElement('dialog')
+  dialog.className = 'sheet'
+  dialog.setAttribute('aria-labelledby','sheet-title')
+  const content = views[view]().replace('id="page-title"','id="sheet-title"')
+  dialog.innerHTML = '<div class="sheet-top">' + button(t('close'),{action:'close-sheet',style:'minor',attrs:'autofocus'}) +
+    '</div><div class="sheet-inner">' + content + '</div>'
+  dialog.querySelector('.shell > a')?.remove()
+  app.append(dialog)
+  dialog.addEventListener('close',() => {
+    dialog.remove()
+    sheetTrigger?.focus({preventScroll:true})
+    sheetTrigger = null
+  },{once:true})
+  dialog.showModal()
+}
+function saveSheetTrip() {
+  const dialog = app.querySelector('.sheet')
+  if (!dialog) return false
+  dialog.remove()
+  sheetTrigger = null
+  displaySame('#app .hero-footer [data-sheet="trip"]')
+  return true
+}
+/* sheet:end */
+
+function draft(form) {
+  const fields = new FormData(form)
+  const read = name => Number(fields.get(name))
+  const selectedVehicle = fields.get('vehicle')
+  const rate = read('rate')
+  const load = read('load')
+  const changed = selectedVehicle !== 'tractor' || load !== 20 || rate !== 22 ||
+    trip.km.some((_,id) => read('km' + id) !== exampleTrip().km[id] || read('fee' + id) !== 0)
+  return {vehicle:selectedVehicle,load,rate,override:changed,
+    km:trip.km.map((_,id) => read('km' + id)),fee:trip.fee.map((_,id) => read('fee' + id))}
+}
+app.addEventListener('click', event => {
+  const target = event.target.closest('[data-view],[data-action]')
+  if (!target || !app.contains(target) || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  if (target.dataset.view) {
+    event.preventDefault()
+    const id = target.hasAttribute('data-market') ? Number(target.dataset.market) : undefined
+    if (target.dataset.sheet && typeof HTMLDialogElement.prototype.showModal === 'function') {
+      if (id !== undefined) marketId = id
+      openSheet(target.dataset.sheet,target)
+      return
+    }
+    go(target.dataset.view,id)
+    return
+  }
+  const {action,themeValue,market,days:period} = target.dataset
+  if (action === 'skip') {
+    event.preventDefault()
+    document.querySelector('#page-title').focus()
+  }
+  if (action === 'close-sheet') target.closest('dialog').close()
+  if (action === 'language') {
+    language = language === 'en' ? 'hi' : 'en'
+    writePreference('language',language)
+    setLocation(true)
+    displaySame('[data-action=language]')
+  }
+  if (action === 'theme') {
+    theme = themeValue
+    writePreference('theme',theme)
+    setLocation(true)
+    displaySame('[data-theme-value=' + theme + ']')
+  }
+  if (action === 'days') { days = Number(period); displaySame('[data-days="' + period + '"]') }
+  if (action === 'pin') {
+    selectedPin = selectedPin === Number(market) ? null : Number(market)
+    displaySame('[data-action=pin][data-market="' + market + '"]')
+  }
+  if (action === 'voice') {
+    voiceStep = 'listening'
+    displaySame('[data-action=voice-result]')
+    announce(text('Listening practice. Microphone is off.','सुनने का अभ्यास। माइक बंद है।'))
+  }
+  if (action === 'voice-result') {
+    voiceStep = 'result'
+    displaySame('.voice-center .primary')
+    announce(t('voiceSample'))
+  }
+  if (action === 'voice-cancel') {
+    voiceStep = 'idle'
+    displaySame('[data-action=voice]')
+    announce(text('Listening ended','सुनना बंद हुआ'))
+  }
+  if (action === 'reset-trip') {
+    const layer = target.closest('dialog')
+    if (layer) {
+      layer.querySelector('.sheet-inner').innerHTML = editor(exampleTrip()).replace('id="page-title"','id="sheet-title"')
+      layer.querySelector('.shell > a')?.remove()
+    } else {
+      app.querySelector('main').innerHTML = editor(exampleTrip())
+    }
+    app.querySelector('[data-action=reset-trip]').focus()
+  }
+})
+app.addEventListener('change', event => {
+  if (event.target.name === 'language') {
+    language = event.target.value
+    writePreference('language',language)
+    setLocation(true)
+    const scope = event.target.closest('#landing-form') ? '#landing-form' :
+      current === 'welcome' ? '.landing-mobile-action' : 'main'
+    displaySame(scope + ' input[name=language]:checked')
+  }
+})
+app.addEventListener('input', event => {
+  const form = event.target.closest('#trip-form')
+  if (!form) return
+  if (event.target.name === 'vehicle') form.elements.rate.value = {tractor:22,pickup:18,truck:30}[event.target.value]
+  if (![...form.elements].every(field => field.validity?.valid !== false)) return
+  const {ranked,markets} = comparison(draft(form))
+  const lead = quoteView === 'lone' ? markets[0] : ranked[0]
+  document.querySelector('#preview-label').textContent = fill('editorPreview',{name:lead.name})
+  document.querySelector('#preview-values').innerHTML = equation(lead)
+})
+app.addEventListener('submit', event => {
+  const form = event.target
+  event.preventDefault()
+  if (form.id === 'setup-form' || form.id === 'landing-form') {
+    const crop = new FormData(form).get('crop')
+    if (!Object.hasOwn(cropNames,crop)) return
+    cropId = crop
+    if (crop === 'soybean') writePreference('entry','soybean')
+    go(crop === 'soybean' ? 'today' : 'empty')
+  }
+  if (form.id === 'trip-form') {
+    trip = draft(form)
+    if (!saveSheetTrip()) {
+      go(activeRoute())
+      app.querySelector('.hero-footer [data-view=trip]')?.focus()
+    }
+    announce(t('saved'))
+  }
+  if (form.id === 'alert-form') {
+    alertMinimum = Number(form.elements.minimum.value)
+    displaySame('#alert-form [type=submit]')
+    announce(t('alertUpdated'))
+  }
+})
+function restoreFromURL(event) {
+  if (location.href === observedURL) return
+  observedURL = location.href
+  const route = readRoute()
+  returnTo = event.state?.from ?? current
+  current = route.view
+  quoteView = route.quote
+  cropId = route.crop
+  language = route.lang
+  theme = route.theme
+  marketId = route.market
+  days = 30
+  voiceStep = 'idle'
+  revealHero = current === 'today' && !seenHero
+  render(true)
+}
+window.addEventListener('popstate',restoreFromURL)
+window.addEventListener('hashchange',restoreFromURL)
+window.addEventListener('scroll',() => {
+  const header = app.querySelector('.top')
+  if (!header) return
+  const scrolled = String(window.scrollY > 3)
+  if (header.dataset.scrolled !== scrolled) header.dataset.scrolled = scrolled
+},{passive:true})
+wideLayout.addEventListener('change',() => {
+  if (['today','welcome'].includes(current) && !app.querySelector('dialog[open]')) render()
+})
+phoneTheme.addEventListener('change',applyTheme)
+function refreshGreeting() {
+  const label = app.querySelector('[data-greeting]')
+  if (label) {
+    const message = greeting()
+    if (label.textContent !== message) {
+      label.textContent = message
+      if (label.id === 'page-title') document.title = message + ' · ' + t('brand')
+    }
+  }
+}
+document.addEventListener('visibilitychange',() => {
+  if (!document.hidden) refreshGreeting()
+})
+setInterval(refreshGreeting,60000)
+
+render()
+</script>
+<script type="text/plain" id="art-road-to-mandi">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="road-sky" x2="0" y2="1"><stop stop-color="#9cb7ba"/><stop offset=".58" stop-color="#f5c39a"/><stop offset="1" stop-color="#ffdc92"/></linearGradient>
+    <linearGradient id="road-earth" x2="0" y2="1"><stop stop-color="#748054"/><stop offset="1" stop-color="#3c4a35"/></linearGradient>
+    <linearGradient id="road-dust" x2="0" y2="1"><stop stop-color="#e3ae76"/><stop offset="1" stop-color="#f3ca94"/></linearGradient>
+  </defs>
+  <path fill="url(#road-sky)" d="M0 0h680v360H0z"/>
+  <circle cx="501" cy="105" r="69" fill="#ffd679" opacity=".30"/>
+  <circle cx="501" cy="105" r="46" fill="#ffdf96"/>
+  <g fill="none" stroke="#fce2bd" stroke-linecap="round" opacity=".78">
+    <path stroke-width="2" d="M37 64q28-5 63-3m-44 8 82-2m429 11 57 1m-30 6 54 2M196 94q53-7 102-2m-75 7h98"/>
+    <path d="M96 111h46m257-43 25-1"/>
+  </g>
+  <path fill="#bd9373" d="M0 171q48-38 101-39 59 0 124 33 38-22 91-24 71-4 146 24 79-51 218-18v70H0z"/>
+  <path fill="#9c9670" d="M0 185q80-38 169-11 48 16 106-3 81-27 161-6 96 24 244-6v61H0z"/>
+  <path fill="url(#road-earth)" d="M0 192q81-28 174-4 71 17 142 5 158-29 364-28v195H0z"/>
+  <path fill="#9c593e" d="M0 243q101-32 200-29 67 2 153-14l81-8q-47 18-42 34 21 34-4 56-38 32-107 78H0z"/>
+  <path fill="#7e8a54" d="M680 183q-247-4-270 24-16 17 43 32 99 24 227 77z"/>
+  <path fill="url(#road-dust)" d="M478 178q-130 18-73 45 27 13 40 26 25 31-101 111H157q93-55 176-88 81-32 76-40-5-8-23-17-35-20 85-37z"/>
+  <g fill="none" stroke-linecap="round">
+    <path stroke="#cd8e5f" stroke-width="2" d="M-22 274q99-35 265-45m-254 64q78-36 213-57M-2 316q65-37 175-68M0 340q54-39 144-78M12 359q58-48 111-70"/>
+    <path stroke="#bec084" opacity=".65" stroke-width="2" d="M682 194q-152 0-234 8m234 5q-141 0-216 2m217 14q-86-7-195-8m195 24q-78-14-167-17m169 37q-65-12-121-26m121 50q-52-14-92-37m87 68q-25-8-54-26"/>
+    <path stroke="#ba7e58" opacity=".75" stroke-width="1.5" d="M406 223q32 16 25 31-12 25-146 98m125-109q20 10-14 31-29 19-158 79"/>
+    <path stroke="#f5d59d" opacity=".72" stroke-width="2" d="M215 347q51-30 93-49m43-21 22-11"/>
+  </g>
+  <g fill="#546044">
+    <path d="M542 174v-19h4v19zm-12-20q-7-6 2-10-1-8 9-8 8-8 14 2 10 0 9 9 6 7-4 10h-23z"/>
+    <path d="M586 173v-14h3v14zm-9-16q-4-6 4-8 2-9 10-4 10 1 8 8 4 6-7 7z"/>
+    <path d="M70 188v-19h4v19zm-16-19q-6-7 6-12 3-9 13-5 9-3 14 6 9 5 3 11-10 4-36 0z"/>
+  </g>
+  <g stroke="#4b3b27" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#70533b" stroke="none" opacity=".28" d="M168 272q142-14 293-6 46 5 7 12-111 17-282 13-46-5-18-19z"/>
+    <path fill="#8c7650" d="m275 250 78 5v6l-82 2z"/>
+    <path fill="#c2995d" d="M174 232q-6-8-3-17 2-7 10-11l-1-5 11-1 2 6q17 6 16 24l-5 9z"/>
+    <path fill="#e0b272" d="M201 231q-10-12-4-22 5-8 11-11l-2-6 14-2 2 7q13 6 14 20l-3 16z"/>
+    <path fill="#c99d5e" d="M229 230q-4-16 8-24l-1-6 11 1 1 5q15 7 15 25z"/>
+    <path fill="#e9ba78" d="M249 231q-4-8 3-17l10-6-1-5 10 1 2 5q8 6 9 19z"/>
+    <path fill="none" stroke="#9d714c" stroke-width="1.3" d="M182 207q-5 8-4 13m32-19q-6 7-6 15m39-8q-6 6-7 14m32-11q-6 5-7 11"/>
+    <path fill="#ae6244" d="m160 226 130-5-8 34-112 5z"/>
+    <path fill="#733e2e" d="m171 252 112-5-1 8-112 5z"/>
+    <path fill="none" stroke="#e6a369" stroke-width="1.5" d="m167 234 117-5m-114 13 113-5m-95-7 4 20m28-20 1 19m27-21-1 20m26-22-3 21"/>
+    <path fill="#413e32" d="M313 249h125l-2 12-113 3z"/>
+    <path fill="#8e472e" d="m375 221 22-11 45-1q17 2 16 16l-4 21-77 4z"/>
+    <path fill="#d47649" d="m389 221 9-10 43-1q15 1 17 12z"/>
+    <path fill="#e8b674" d="M447 223h9v8h-9z"/>
+    <path fill="#57806c" d="m314 242 10-21 29 1 9 18 21 2v13h-71z"/>
+    <path fill="#3d4e3f" d="M328 222v-45h5v45m-12-41h31l-1-7h-34z"/>
+    <path fill="#d5ac74" d="M406 212v-26h4v26z"/>
+    <path fill="none" d="m373 212 10 4m-5-4-6 14"/>
+    <path fill="#665157" d="m350 208 16 7 7 21 16 1 1 5h-22l-17-20-11-3z"/>
+    <path fill="#c36142" d="M341 187q9-5 15 2 5 10 4 19l-1 7-22-1q-1-13 4-27z"/>
+    <path fill="#a46845" d="m347 190 10 2 8 11 12 5-2 5-17-3-9-7z"/>
+    <path fill="#a46845" d="M343 178q-2-8 6-10 9-2 11 5l4 6-4 2-1 5q-5 4-11 0z"/>
+    <path fill="#e8a960" d="M360 173q-8-3-13 4l1 10-5 8-5-3 3-8q-7-10 1-17 11-7 18 6z"/>
+    <path fill="none" stroke="#7e412b" stroke-width="1.1" d="M344 172q-3 3-2 8m15-2h.5m.5 5h1"/>
+    <path fill="#44604c" d="M312 246q3-24 31-26 24-1 32 19l-4 3q-9-16-29-14-20 0-23 18z"/>
+    <circle cx="342" cy="254" r="24" fill="#44392e"/>
+    <circle cx="342" cy="254" r="13" fill="#c38858"/>
+    <circle cx="342" cy="254" r="5" fill="#e0b278"/>
+    <circle cx="436" cy="255" r="16" fill="#44392e"/>
+    <circle cx="436" cy="255" r="8" fill="#c38858"/>
+    <circle cx="218" cy="265" r="19" fill="#44392e"/>
+    <circle cx="218" cy="265" r="10" fill="#c38858"/>
+    <path fill="none" stroke="#7b6850" stroke-width="1.5" d="m321 251 3-4m-2 13 4-4m2 11 4-4m10 8 2-5m8 1 1-5m59-34h9m-10 4h9"/>
+  </g>
+  <g fill="none" stroke="#e6c17c" stroke-linecap="round" opacity=".83">
+    <path stroke-width="2" d="M38 360q-2-17-10-28m13 28q2-13 10-20m541 20q4-27 17-38m-15 38q12-22 27-25m-30 25q-6-22-18-30m59 30q6-15 20-23m-19 23q-3-14-10-22"/>
+    <path d="M28 333q-9-8-11-16 10 5 11 16zm581-11q-1-10 9-18 0 9-9 18zm12 13q8-8 15-6-6 7-15 6z"/>
+  </g>
+</svg>
+</script>
+<script type="text/plain" id="art-grain-in-hands">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 128" aria-hidden="true">
+  <path fill="#f1c38c" d="M26 98C12 75 30 46 53 35c15-8 27-2 43-12 22-16 59-22 84-7 22 14 32 55 18 76-28 38-144 38-172 6z"/>
+  <path fill="#ffdb93" d="M60 90c0-32 29-61 65-62 34 0 61 24 61 56-23-14-98-17-126 6z"/>
+  <g fill="#6a7654"><path d="M13 123q3-22 24-38-1 22-24 38zm212 0q-3-22-24-38 1 22 24 38z"/><path fill="#8a9563" d="M21 124q17-20 40-17-13 17-40 17zm198 0q-17-20-40-17 13 17 40 17z"/></g>
+  <g stroke="#663f31" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#ad6747" d="m38 111 15-11q13-8 5-22l-7-17c-3-7 1-10 6-5l13 17 6 3-7-23c-3-8 3-10 7-3l10 18 5 3-5-20c-1-6 4-8 7-1l9 19q17 7 18 19l1 21-14 13H53z"/>
+    <path fill="#c8855c" d="m203 111-17-11q-13-8-5-22l7-17c3-7-1-10-6-5l-13 17-6 3 7-23c3-8-3-10-7-3l-10 18-5 3 5-20c1-6-4-8-7-1l-9 19q-17 7-18 19l-1 21 14 13h54z"/>
+    <path fill="#ad6747" d="M84 102q-6-7-7-19 0-6 5-4l9 8q14 1 20 13"/>
+    <path fill="#c8855c" d="M154 102q6-7 7-19 0-6-5-4l-9 8q-14 1-20 13"/>
+    <path fill="#5c735f" d="m39 102 25 22H22l-4-9z"/>
+    <path fill="#a85a45" d="m201 102-25 22h42l4-9z"/>
+    <path fill="none" stroke="#e7a96e" d="m24 115 19-9m174 9-19-9M96 109l7 3m41-3-7 3"/>
+  </g>
+  <g fill="#af7040" stroke="#99572f" stroke-width=".7">
+    <path d="M119 48q-9-11 4-22 6 11-4 22zm11 13q0-10 11-13 3 10-11 13zm-19 4q-11-2-10-13 10 1 10 13zm7 16q-9-7-2-17 7 6 2 17zm9 4q0-10 10-11 1 9-10 11z"/>
+  </g>
+  <path fill="none" stroke="#f4b561" stroke-width="1.2" stroke-linecap="round" d="m119 44 2-11m-3 45-1-9m16-11 5-6m-31 9-4-6"/>
+</svg>
+</script>
+<script type="text/plain" id="art-mandi-yard">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 164" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs><linearGradient id="yard-sky" x2="0" y2="1"><stop stop-color="#acc1bb"/><stop offset="1" stop-color="#ffdeaa"/></linearGradient></defs>
+  <path fill="url(#yard-sky)" d="M0 0h400v164H0z"/>
+  <circle cx="310" cy="51" r="31" fill="#ffdb8b"/>
+  <path fill="#90946a" d="M0 78q35-30 75-17 34 9 62 19 101-31 154-5 49-18 109-12v41H0z"/>
+  <path fill="#c79768" d="M0 104q111-18 210-8 140-9 190 3v65H0z"/>
+  <path fill="#e6b982" d="M0 132q108-29 253-28 80 2 147 18v42H0z"/>
+  <g stroke="#634831" stroke-width="1.8" stroke-linejoin="round">
+    <path fill="#d4a878" d="M43 70h222v43H43z"/>
+    <path fill="#75543d" d="M57 82h40v31H57zm52 0h40v31h-40zm52 0h40v31h-40zm52 0h38v31h-38z"/>
+    <path fill="#a35d42" d="m33 74 31-37h171l39 37z"/>
+    <path fill="#cc8360" d="m33 74 31-37h171l-28 35z"/>
+    <path fill="none" stroke="#e4a474" d="m66 42-22 26m47-26-22 26m47-26-22 26m47-26-22 26m47-26-22 26m47-26-22 26m46-26-22 26"/>
+    <path fill="#896e4f" d="M42 110h227v6H42z"/>
+    <path fill="#7b563e" d="M171 139h115v5H171z"/>
+    <g fill="#d3a66c">
+      <path d="M181 137q-8-9 2-16l-1-4 8-1 2 4q10 6 8 17zm24 0q-4-8 5-15l-2-4 9-1v4q10 5 9 16zm25 0q-4-9 4-15l-1-5 8 1v3q12 5 9 16zm26 0q-4-10 7-17l-2-5 8 1 1 4q11 5 9 17z"/>
+      <path fill="#e4b581" d="M194 122q-3-9 7-16l-2-4 8-1 2 4q9 7 8 17zm29 0q-5-9 6-15l-1-5 8 1 1 3q9 6 8 16zm24-1q-4-8 6-16l-1-4h8v4q10 6 9 16z"/>
+    </g>
+    <path fill="none" stroke="#a06b49" stroke-width="1.1" d="M203 110q-4 4-4 9m34-9-4 8m27-9-4 9m-62 6-4 7m29-6-4 8m27-8-4 7m31-9-4 8"/>
+    <path fill="#556852" d="m118 101 10 2 2 20-3 19h-5l-1-18-6 17h-6l3-21z"/>
+    <path fill="#b47851" d="M119 95q-3-7 3-11 7-2 9 4l1 5-3 4-1 3-7-1z"/>
+    <path fill="#d29a5c" d="m115 92 2-8q9-7 15 2l-1 4-10-2-3 6z"/>
+    <path fill="#bc694b" d="M117 100q5-3 11 0l6 12 12 2-1 4h-14l-5-5 1 13h-16z"/>
+  </g>
+  <path fill="none" stroke="#a36f4d" stroke-linecap="round" d="M16 145q39-8 76-7m-46 18 40-5m216-17q34 1 70 10m-60-4 27 4m13 6 28 5"/>
+</svg>
+</script>
+<script type="text/plain" id="art-crop-growing">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 144" aria-hidden="true">
+ <defs><linearGradient id="crop-sky" x2="0" y2="1"><stop stop-color="#a3b9ba"/><stop offset="1" stop-color="#ffdb9c"/></linearGradient></defs>
+ <path fill="url(#crop-sky)" d="M0 0h320v144H0z"/>
+ <circle cx="234" cy="44" r="23" fill="#ffdc8b"/>
+ <path fill="#ada17a" d="M0 64q47-29 103-6 46 17 88 2 59-22 129-4v42H0z"/>
+ <path fill="#809268" d="M0 75q66-11 153 1 68 11 167-10v37H0z"/>
+ <path fill="#a26449" d="M0 91q77-24 175-9 72 8 145-4v66H0z"/>
+ <path fill="#b77350" d="M0 118q72-32 154-31 102 15 166 15v42H0z"/>
+ <path fill="none" stroke="#e2a472" stroke-linecap="round" d="M-3 130q73-36 152-41m-105 55q56-42 128-51m-35 51q16-27 57-48m30 48q-1-21-15-42m93 42q-19-28-71-42"/>
+ <g stroke="#3f5840" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round">
+  <path fill="none" d="M147 120q5-36-6-68m9 39q-6-12-21-17m20 7q8-15 20-20m59 59q-2-17 2-36m-95 36q-10-22-23-27"/>
+  <path fill="#6d8453" d="M143 63q-21-7-20-28 21 7 20 28zm5 15q1-24 25-25-5 21-25 25zm-3 12q-23 0-29-21 24 1 29 21z"/>
+  <path fill="#9a9d61" d="M151 105q9-24 25-22-2 16-25 22zm74-5q-13-4-14-17 16 3 14 17zm4-6q0-10 13-16 1 12-13 16zm-100 19q-18-2-23-16 14 1 23 16z"/>
+ </g>
+ <path fill="none" stroke="#edd298" stroke-width="1.3" stroke-linecap="round" d="m153 72 12-13m-27-2-10-15m10 43-17-12m37 26 12-11"/>
+</svg>
+</script>
+</body>
+</html>
