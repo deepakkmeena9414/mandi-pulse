@@ -685,10 +685,11 @@ function readRoute() {
   const params = new URLSearchParams(location.search)
   const hash = new URLSearchParams(location.hash.slice(1))
   for (const [key,value] of hash) params.set(key,value)
-  const allow = (key, choices, fallback) => choices.includes(params.get(key)) ? params.get(key) : fallback
+  const allow = (key, choices, fallback) => choices.find(choice => choice === params.get(key)) ?? fallback
   const langPreference = readPreference('language') === 'hi' ? 'hi' : 'en'
   const themeChoices = ['light','dark','system']
-  const themePreference = themeChoices.includes(readPreference('theme')) ? readPreference('theme') : 'light'
+  const storedTheme = readPreference('theme')
+  const themePreference = themeChoices.find(choice => choice === storedTheme) ?? 'light'
   const entry = readPreference('entry') === 'soybean' ? 'today' : 'welcome'
   const crop = allow('crop',Object.keys(cropNames),'soybean')
   let view = allow('screen',pages,entry)
@@ -722,10 +723,13 @@ const priceFixtures = {
   fresh:[{low:4480,price:4650,high:4780},{low:4420,price:4600,high:4720},{low:4350,price:4500,high:4640}],
   older:[{low:4270,price:4500,high:4620},{low:4200,price:4450,high:4590},{low:4180,price:4380,high:4510}],
 }
-const t = key => copy[language][key]
+const t = key => (language === 'hi' ? copy.hi : copy.en)[key]
+const escapeHTML = value => String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;')
+  .replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
 const fill = (key, values) => t(key).replace(/\{(\w+)\}/g, (_, name) => values[name])
 const text = (en, hi) => language === 'hi' ? hi : en
-const number = (value, decimals = 0) => new Intl.NumberFormat(language === 'hi' ? 'hi-IN' : 'en-IN', {maximumFractionDigits:decimals}).format(value)
+const number = (value, decimals = 0) => escapeHTML(
+  new Intl.NumberFormat(language === 'hi' ? 'hi-IN' : 'en-IN', {maximumFractionDigits:decimals}).format(value))
 const rupees = (value, decimals = 0) => (value < 0 ? '−' : '') + '₹' + number(Math.abs(value), decimals)
 const breakableRupees = value => rupees(value).replaceAll(',', ',<wbr>')
 const money = (value, decimals = 0) => '<b class="money">' + rupees(value, decimals) + '</b>'
@@ -734,11 +738,11 @@ const icon = name => '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="cu
 const mark = '<svg class="mark" viewBox="0 0 48 48" fill="currentColor" aria-hidden="true"><circle cx="27" cy="14" r="6"/><path d="M8 29c6-5 12-7 19-7 5 0 10 2 13 5v5c-5-4-9-6-14-6-6 0-12 2-18 7zm0 9c7-5 14-8 20-8 4 0 8 2 12 5v5c-5-3-8-5-13-5-6 0-11 2-16 5H8z"/></svg>'
 /* mark:end */
 const button = (label, {view, action, glyph, tail, style = '', attrs = '', type = 'button'} = {}) =>
-  '<button class="btn ' + style + '" type="' + type + '"' + (view ? ' data-view="' + view + '"' : '') +
+  '<button class="btn ' + style + '" type="' + type + '"' + (view ? ' data-view="' + escapeHTML(view) + '"' : '') +
   (action ? ' data-action="' + action + '"' : '') + ' ' + attrs + '>' +
   (glyph ? icon(glyph) : '') + (label ? '<span>' + label + '</span>' : '') + (tail ? icon(tail) : '') + '</button>'
 const link = (view, label, glyph, tail, style = '') =>
-  '<a class="btn ' + style + '" href="' + viewURL(view) + '" data-view="' + view + '">' +
+  '<a class="btn ' + style + '" href="' + escapeHTML(viewURL(view)) + '" data-view="' + escapeHTML(view) + '">' +
   (glyph ? icon(glyph) : '') + '<span>' + label + '</span>' + (tail ? icon(tail) : '') + '</a>'
 const back = view => link(view, t('back'), 'back', null, 'minor')
 const rows = pairs => '<dl class="definition">' + pairs.map(([label,value,total]) =>
@@ -791,7 +795,7 @@ function marketRows(list, nearest, date, winningId, expanded = false, pins = fal
     const marker = pins ? market.id + 1 : i + 1
     const meta = isNearest ? t('nearest') : labeled ? text('Highest estimate','सबसे ज़्यादा अनुमान') : fill('distance',{km:number(market.km,2)})
     const net = '<b class="money row-net">' + rupees(market.net) + '</b>'
-    return '<li' + (labeled ? ' class="win"' : '') + '><a class="row-btn with-value" href="' + viewURL('detail',market.id) +
+    return '<li' + (labeled ? ' class="win"' : '') + '><a class="row-btn with-value" href="' + escapeHTML(viewURL('detail',market.id)) +
       '" data-view="detail" data-market="' + market.id + '"><span class="rank"><span class="sr">' +
       (pins ? text('Map marker ','नक्शे पर ') : text('Rank ','क्रम ')) + '</span>' + marker +
       '</span><span><strong class="row-name">' + market.name + '</strong><small>' + meta +
@@ -1031,7 +1035,7 @@ function detail() {
 }
 function numericField(label,name,value,min,max,step) {
   return '<label class="field">' + label + '<input type="number" inputmode="' + (step === '1' ? 'numeric' : 'decimal') +
-    '" required name="' + name + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + value + '"></label>'
+    '" required name="' + name + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + escapeHTML(value) + '"></label>'
 }
 function editor(inputs = trip) {
   const date = activeDate(), {ranked,markets} = comparison(inputs)
@@ -1140,7 +1144,14 @@ function settings() {
     '</section></div>','compact')
 }
 
-function activeRoute() { return quoteView === 'today' ? 'today' : quoteView }
+function activeRoute() {
+  switch (quoteView) {
+    case 'stale': return 'stale'
+    case 'offline': return 'offline'
+    case 'lone': return 'lone'
+    default: return 'today'
+  }
+}
 function viewURL(view, id = marketId) {
   const url = new URLSearchParams({screen:view,lang:language,theme})
   if (['stale','offline','lone'].includes(quoteView) && view !== 'today') url.set('quote',quoteView)
@@ -1151,7 +1162,8 @@ function viewURL(view, id = marketId) {
 function setLocation(replace = false) {
   const state = {from:returnTo}
   try {
-    history[replace ? 'replaceState' : 'pushState'](state,'',viewURL(current))
+    if (replace) history.replaceState(state,'',viewURL(current))
+    else history.pushState(state,'',viewURL(current))
   } catch {
     // Some engines disallow History API rewriting for local files.
     if (replace) location.replace(viewURL(current))
@@ -1161,6 +1173,7 @@ function setLocation(replace = false) {
 }
 function announce(message) { document.querySelector('#announce').textContent = message }
 function go(view, id) {
+  if (!views.has(view) || (id !== undefined && ![0,1,2].includes(id))) return
   if (view === 'today') cropId = 'soybean'
   revealHero = view === 'today' && !seenHero
   if (id !== undefined) marketId = id
@@ -1178,7 +1191,7 @@ function applyTheme() {
 function appHeader() {
   const hasNav = showNavigation()
   return '<a class="btn skip" data-action="skip" href="#page-title">' + t('skip') + '</a><header class="top" data-scrolled="' + (window.scrollY > 3) + '"><div class="top-inner">' +
-    '<a class="brand" href="' + viewURL(hasNav ? activeRoute() : 'welcome') + '" data-view="' + (hasNav ? activeRoute() : 'welcome') + '">' +
+    '<a class="brand" href="' + escapeHTML(viewURL(hasNav ? activeRoute() : 'welcome')) + '" data-view="' + (hasNav ? activeRoute() : 'welcome') + '">' +
     '<span class="brand-tile">' + mark + '</span><span>' + t('brand') + '</span></a>' + (hasNav ? navigation('desktop') : '') + '<div class="top-tools">' +
     button(t('other'),{action:'language',attrs:'lang="' + (language === 'hi' ? 'en' : 'hi') +
       '" aria-label="' + t('language') + ': ' + t('other') + '"'}) +
@@ -1190,18 +1203,34 @@ function navigation(placement) {
     ? 'today' : current
   return '<nav class="nav ' + placement + '" aria-label="' + text('Main navigation','मुख्य विकल्प') + '">' +
       [['today','home'],['map','map'],['voice','mic'],['alerts','bell'],['health','data']].map(([view,glyph]) =>
-        '<a href="' + viewURL(view === 'today' ? activeRoute() : view) + '" data-view="' + (view === 'today' ? activeRoute() : view) +
+        '<a href="' + escapeHTML(viewURL(view === 'today' ? activeRoute() : view)) + '" data-view="' + (view === 'today' ? activeRoute() : view) +
         '" class="nav-item ' + (view === 'voice' ? 'voice' : '') + '"' + (active === view ? ' aria-current="page"' : '') + '><span class="nav-symbol">' + icon(glyph) + '</span>' +
         '<span>' + t(view) + '</span></a>').join('') + '</nav>'
 }
-const views = {welcome,setup,today,stale:today,offline:today,lone:today,ranked,detail,trip:editor,map,alerts,health,voice,settings,calculation,
-  lot:() => container(back('detail') + head(t('cropDetail')) + lotPanel()),
-  error:() => stateScreen('error'),empty:() => stateScreen('empty'),loading:() => stateScreen('loading')}
+const views = new Map([
+  ['welcome',welcome], ['setup',setup], ['today',today], ['stale',today], ['offline',today], ['lone',today],
+  ['ranked',ranked], ['detail',detail], ['trip',editor], ['map',map], ['alerts',alerts], ['health',health],
+  ['voice',voice], ['settings',settings], ['calculation',calculation],
+  ['lot',() => container(back('detail') + head(t('cropDetail')) + lotPanel())],
+  ['error',() => stateScreen('error')], ['empty',() => stateScreen('empty')], ['loading',() => stateScreen('loading')],
+])
+
+// Compose the prototype's own markup from fixed labels, escaped attributes and formatted numbers.
+function fixtureFragment(markup) {
+  return document.createRange().createContextualFragment(markup)
+}
 function render(focus = false) {
+  const renderView = views.get(current)
+  if (!renderView) return
   root.lang = language
   root.dataset.screen = current
   applyTheme()
-  app.innerHTML = appHeader() + '<main id="screen" class="wrap">' + views[current]() + '</main>' + (showNavigation() ? navigation('mobile') : '')
+  const main = document.createElement('main')
+  main.id = 'screen'
+  main.className = 'wrap'
+  main.append(fixtureFragment(renderView()))
+  app.replaceChildren(fixtureFragment(appHeader()), main)
+  if (showNavigation()) app.append(fixtureFragment(navigation('mobile')))
   document.title = document.querySelector('#page-title').textContent + ' · ' + t('brand')
   if (current === 'today') {
     seenHero = true
@@ -1217,16 +1246,24 @@ function displaySame(selector) {
   document.querySelector(selector)?.focus({preventScroll:true})
 }
 /* sheet:start */
+function renderSheetContent(inner, markup) {
+  inner.replaceChildren(fixtureFragment(markup))
+  inner.querySelector('#page-title').id = 'sheet-title'
+  inner.querySelector('.shell > a')?.remove()
+}
 function openSheet(view, trigger) {
   if (app.querySelector('.sheet')) return
   sheetTrigger = trigger
   const dialog = document.createElement('dialog')
   dialog.className = 'sheet'
   dialog.setAttribute('aria-labelledby','sheet-title')
-  const content = views[view]().replace('id="page-title"','id="sheet-title"')
-  dialog.innerHTML = '<div class="sheet-top">' + button(t('close'),{action:'close-sheet',style:'minor',attrs:'autofocus'}) +
-    '</div><div class="sheet-inner">' + content + '</div>'
-  dialog.querySelector('.shell > a')?.remove()
+  const top = document.createElement('div')
+  top.className = 'sheet-top'
+  top.append(fixtureFragment(button(t('close'),{action:'close-sheet',style:'minor',attrs:'autofocus'})))
+  const inner = document.createElement('div')
+  inner.className = 'sheet-inner'
+  renderSheetContent(inner, view === 'trip' ? editor() : calculation())
+  dialog.append(top, inner)
   app.append(dialog)
   dialog.addEventListener('close',() => {
     dialog.remove()
@@ -1263,6 +1300,7 @@ app.addEventListener('click', event => {
     event.preventDefault()
     const id = target.hasAttribute('data-market') ? Number(target.dataset.market) : undefined
     if (target.dataset.sheet && typeof HTMLDialogElement.prototype.showModal === 'function') {
+      if (!['trip','calculation'].includes(target.dataset.sheet) || (id !== undefined && ![0,1,2].includes(id))) return
       if (id !== undefined) marketId = id
       openSheet(target.dataset.sheet,target)
       return
@@ -1282,14 +1320,17 @@ app.addEventListener('click', event => {
     setLocation(true)
     displaySame('[data-action=language]')
   }
-  if (action === 'theme') {
+  if (action === 'theme' && ['light','dark','system'].includes(themeValue)) {
     theme = themeValue
     writePreference('theme',theme)
     setLocation(true)
     displaySame('[data-theme-value=' + theme + ']')
   }
-  if (action === 'days') { days = Number(period); displaySame('[data-days="' + period + '"]') }
-  if (action === 'pin') {
+  if (action === 'days' && ['7','30'].includes(period)) {
+    days = Number(period)
+    displaySame('[data-days="' + period + '"]')
+  }
+  if (action === 'pin' && ['0','1','2'].includes(market)) {
     selectedPin = selectedPin === Number(market) ? null : Number(market)
     displaySame('[data-action=pin][data-market="' + market + '"]')
   }
@@ -1301,16 +1342,15 @@ app.addEventListener('click', event => {
   if (action === 'reset-trip') {
     const layer = target.closest('dialog')
     if (layer) {
-      layer.querySelector('.sheet-inner').innerHTML = editor(exampleTrip()).replace('id="page-title"','id="sheet-title"')
-      layer.querySelector('.shell > a')?.remove()
+      renderSheetContent(layer.querySelector('.sheet-inner'), editor(exampleTrip()))
     } else {
-      app.querySelector('main').innerHTML = editor(exampleTrip())
+      app.querySelector('main').replaceChildren(fixtureFragment(editor(exampleTrip())))
     }
     app.querySelector('[data-action=reset-trip]').focus()
   }
 })
 app.addEventListener('change', event => {
-  if (event.target.name === 'language') {
+  if (event.target.name === 'language' && ['hi','en'].includes(event.target.value)) {
     language = event.target.value
     writePreference('language',language)
     setLocation(true)
@@ -1326,8 +1366,8 @@ app.addEventListener('input', event => {
   if (![...form.elements].every(field => field.validity?.valid !== false)) return
   const {ranked,markets} = comparison(draft(form))
   const lead = quoteView === 'lone' ? markets[0] : ranked[0]
-  document.querySelector('#preview-label').textContent = fill('editorPreview',{name:lead.name})
-  document.querySelector('#preview-values').innerHTML = equation(lead)
+  form.querySelector('#preview-label').textContent = fill('editorPreview',{name:lead.name})
+  form.querySelector('#preview-values').replaceChildren(fixtureFragment(equation(lead)))
 })
 app.addEventListener('submit', event => {
   const form = event.target
@@ -1357,7 +1397,7 @@ function restoreFromURL(event) {
   if (location.href === observedURL) return
   observedURL = location.href
   const route = readRoute()
-  returnTo = event.state?.from ?? current
+  returnTo = views.has(event.state?.from) ? event.state.from : current
   current = route.view
   quoteView = route.quote
   cropId = route.crop

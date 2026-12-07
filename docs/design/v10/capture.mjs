@@ -268,9 +268,12 @@ async function checkDOM() {
   const art = new JSDOM(html).window
   for (const name of ['road-to-mandi', 'crop-growing', 'mandi-yard', 'grain-in-hands']) {
     const svg = await readFile(new URL(name + '.svg', illustrations), 'utf8')
-    const script = art.document.getElementById('art-' + name)
-    assert.equal(script.textContent.trim(), svg.trim(), 'Embedded illustration matches its SVG source')
-    assert.equal(script.type, 'text/plain')
+    const template = art.document.getElementById('art-' + name)
+    assert(template instanceof art.HTMLTemplateElement)
+    const source = new JSDOM(svg).window
+    assert(template.content.firstElementChild.isEqualNode(source.document.querySelector('svg')),
+      'Embedded illustration matches its SVG source')
+    source.close()
   }
   const dawn = await readFile(new URL('dawn.svg', illustrations), 'utf8')
   assert(html.includes(dawn.trim().replace('aria-hidden="true"', 'aria-hidden="true" class="tiny-dawn"')))
