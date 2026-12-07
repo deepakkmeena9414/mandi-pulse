@@ -10,9 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       bundle:
-        description: Previous Release bundle filename for rollback (blank for current)
+        description: Known-good pages-YYYY-MM-digest.zip to pin until explicitly cleared
         type: string
         required: false
+      clear_pin:
+        description: Resume automatic promotion after verifying the correction
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -71,14 +75,17 @@ jobs:
       (github.event_name != 'workflow_run' || needs.revision.outputs.bundle_saved == 'true')
     outputs:
       attempt: ${{ github.run_attempt }}
+      changed: ${{ steps.prepare.outputs.changed }}
+      incident: ${{ steps.prepare.outcome == 'failure' }}
+      origin: ${{ steps.prepare.outputs.origin }}
+      rollout_by: ${{ steps.prepare.outputs.rollout_by }}
+      base_path: ${{ steps.prepare.outputs.base_path }}
+      base_digest: ${{ steps.prepare.outputs.base_digest }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read
+      contents: write # Save verified shell/data pairs and operator pin decisions in monthly Releases.
       pages: read
-    env:
-      ARCHIVE_DIR: pipeline/.tmp/deploy/archive
-      SITE_DIR: pipeline/.tmp/deploy/site
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,40 +94,83 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Resolve persistent promotion decision
+        id: control
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAIR: ${{ inputs.bundle }}
+          CLEAR: ${{ inputs.clear_pin }}
+        run: |
+          args=(--pair "$PAIR")
+          if [[ "$CLEAR" == true ]]; then args+=(--clear); fi
+          python3 -m scripts.ci.releases promotion-pin "${args[@]}"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.control.outputs.pin == ''
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Restore the published data bundle
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUNDLE: ${{ inputs.bundle }}
-        run: python3 -m scripts.ci.releases get-bundle "$SITE_DIR" --name "$BUNDLE"
-      - name: Seed data and stage the public files
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [[ ! -f "$SITE_DIR/data/v1/latest.json" ]]; then
-            python3 -m pipeline run --date 2026-11-29 --offline data/snapshots/2026-11-29.json \
-              --seed --archive-dir "$ARCHIVE_DIR" --output-dir "$SITE_DIR"
-          fi
-          pages_url=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url)
-          python3 -m scripts.ci.releases prepare-deployment "$SITE_DIR" "$pages_url"
-          test ! -e web/public/data
-          cp -R "$SITE_DIR/data" web/public/data
-      - name: Build the Pages site
+      - name: Build the selected Pages shell
+        if: steps.control.outputs.pin == ''
         working-directory: web
+        env:
+          PROMOTE: ${{ vars.PAGES_PROMOTE_V2 }}
         run: |
           npm ci
-          npm run build
+          if [[ "$PROMOTE" == true ]]; then
+            npm run build -- --mode national
+          else
+            npm run build
+          fi
+          test ! -e dist/data
+      - name: Assemble and gate the complete Pages site
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PIN: ${{ steps.control.outputs.pin }}
+          PROMOTE: ${{ vars.PAGES_PROMOTE_V2 }}
+          FREEZE: ${{ vars.PAGES_FREEZE_V1 }}
+          RETIRE: ${{ vars.PAGES_BRIDGE_REHEARSED }}
+        run: |
+          mkdir -p web/dist
+          args=(--pin "$PIN" --restore-capture)
+          if [[ "$PROMOTE" == true ]]; then args+=(--promote-v2); fi
+          if [[ "$FREEZE" == true ]]; then args+=(--freeze-v1); fi
+          if [[ "$RETIRE" == true ]]; then args+=(--retire-bridge); fi
+          pages_url=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url)
+          echo "origin=$pages_url" >> "$GITHUB_OUTPUT"
+          set -o pipefail
+          python3 -m scripts.ci.releases prepare-deployment web/dist "$pages_url" "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: steps.prepare.outputs.changed == 'true'
         with:
           path: web/dist
 
+  incident:
+    needs: build
+    if: failure() && needs.build.outputs.incident == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      issues: write
+    steps:
+      - name: Record release budget or integrity incident
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh label create release-budget --color b60205 --description "Pages release gate blocked upload" --force
+          existing=$(gh issue list --state open --label release-budget --json number --jq '.[0].number // empty')
+          if [[ -z "$existing" ]]; then
+            printf 'A Pages release failed its restore or promotion gate. The last complete deployment remains served. Inspect the family totals and failure in the [workflow run](%s/%s/actions/runs/%s).\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/incident.md"
+            gh issue create --title "Pages release blocked by budget or integrity gate" --label release-budget \
+              --body-file "$RUNNER_TEMP/incident.md"
+          fi
+
   deploy:
     needs: build
-    if: needs.build.outputs.attempt == github.run_attempt
+    if: needs.build.outputs.attempt == github.run_attempt && needs.build.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -130,6 +180,33 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Confirm Pages still serves the assembly base
+        env:
+          ORIGIN: ${{ needs.build.outputs.origin }}
+          ROLLOUT_BY: ${{ needs.build.outputs.rollout_by }}
+          BASE_PATH: ${{ needs.build.outputs.base_path }}
+          BASE_DIGEST: ${{ needs.build.outputs.base_digest }}
+        run: |
+          if (( $(date +%s) + 15 * 60 > ROLLOUT_BY )); then
+            echo "Assembly expired while queued. Rerun all jobs to refresh the retention dates."
+            exit 1
+          fi
+          for path in data/v1/retention.json data/v1/deployment-files.json data/v1/latest.json; do
+            code=$(curl -sS --retry 2 --max-time 20 -H 'Cache-Control: no-cache' -o "$RUNNER_TEMP/base" \
+              -w '%{http_code}' "${ORIGIN%/}/$path?verify=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+            if [[ "$code" == 404 ]]; then continue; fi
+            if [[ "$code" != 200 || "$path" != "$BASE_PATH" ]]; then
+              echo "Pages changed during staging. Rerun all jobs."
+              exit 1
+            fi
+            actual=$(sha256sum "$RUNNER_TEMP/base" | cut -d' ' -f1)
+            if [[ "$actual" != "$BASE_DIGEST" ]]; then
+              echo "Pages now serves a different inventory. Rerun all jobs."
+              exit 1
+            fi
+            exit 0
+          done
+          [[ "$BASE_DIGEST" == missing ]]
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

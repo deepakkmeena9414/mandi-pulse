@@ -6,30 +6,67 @@ import os
 import re
 import shutil
 import subprocess
+import stat
+import sys
+from collections import defaultdict
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta
 from hashlib import sha256
+from io import BytesIO, SEEK_CUR, SEEK_END, SEEK_SET
+from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
-from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
 
 from pipeline.archive import Archive, Receipt, read_raw, write_json
-from pipeline.codec import IST, ROOT, decode, digest, parse_iso_date, read_json, utc_now
+from pipeline.codec import IST, ROOT, decode, digest, encode, parse_iso_date, parse_timestamp, read_json, timestamp, utc_now
 from pipeline.collect import CaptureError
 from pipeline.coverage import Coverage
 from pipeline.publish import publish, record_failure
+from pipeline.v2 import validation as v2
+from pipeline.v2.comparison import DRAFT_ID
+from pipeline.v2.history import ByteTotals
 
 VERSION = Path("data/v1")
 HASH = r"[0-9a-f]{64}"
 ARCHIVE_ASSET = re.compile(rf"(\d{{4}}-\d{{2}}-\d{{2}})-(?:({HASH})\.json\.gz|capture-({HASH})\.json)")
 BUNDLE_ASSET = re.compile(r"bundle-(\d{4}-\d{2})-\d+-\d+\.zip")
 ARCHIVE_TAG = re.compile(r"data-archive-\d{4}-\d{2}")
-PUBLIC_FILE = re.compile(rf"data/v1/(?:latest\.json|health\.json|r/{HASH}/(?:[\w-]+/)*[\w-]+\.(?:json|geojson))")
+V2 = Path("data/v2")
+ID = r"[a-z0-9][a-z0-9_-]*"
+PILOT_ID = r"[\w-]+"
+V1_SHARD = (
+    r"(?:manifest|catalogue|rules|health|market-crop-reports|quote-observations"
+    rf"|(?:markets|routes)/{PILOT_ID}|quotes/{PILOT_ID}/{PILOT_ID}"
+    rf"|history/{PILOT_ID}/{PILOT_ID}/{PILOT_ID}|comparison/{PILOT_ID}/(?:markets|quotes/{PILOT_ID}))"
+    r"\.json|boundaries\.(?:geo)?json"
+)
+V2_SHARD = (
+    r"(?:manifest|catalogue|health|geography/anchors"
+    rf"|(?:states|districts|health)/{ID}|quotes/{ID}/{ID}"
+    rf"|gross/{ID}/index|(?:history|gross)/{ID}/{ID}/{ID})\.json"
+)
+DATA_FILES = {
+    version: re.compile(rf"data/{version}/(?:latest\.json|health\.json|r/({HASH})/(?:{shard}))")
+    for version, shard in (("v1", V1_SHARD), ("v2", V2_SHARD))
+}
+SHELL_FILE = re.compile(r"(?:index\.html|sw\.js|manifest\.webmanifest|favicon\.svg|icon-(?:192|512|maskable-512)\.png|"
+                       r"font-licenses/(?:anek|noto-sans)-devanagari\.txt|assets/[a-zA-Z0-9_-]+\.(?:js|css|woff2|svg|png))")
+PAIR_ASSET = re.compile(rf"pages-(\d{{4}}-\d{{2}})-({HASH})\.zip")
+# Read the earlier attempt-suffixed names as decisions of the original run.
+PROMOTION_EVENT = re.compile(r"promotion-(\d+)(?:-\d+)?\.json")
+INVENTORY = "bundle-inventory.json"
 DEPLOYMENT_FILES = VERSION / "deployment-files.json"
+RETENTION = VERSION / "retention.json"
+SITE_LIMIT = 600 * 1024 * 1024
+# Build and deployment jobs are each bounded at 15 minutes. The final preflight rejects
+# a delayed environment approval that would put the rollout outside this interval.
+ROLLOUT_WINDOW = timedelta(minutes=30)
 
 
 def gh(*args: str) -> bytes:
@@ -53,6 +90,39 @@ def verify_archive_day(directory: Path, paths: list[Path], receipts: list[Receip
             receipt.validate_records(records)
 
 
+class ReleaseDirectoryReader:
+    """Seekable view used only for the ZIP central directory of a pre-inventory public asset."""
+
+    def __init__(self, url: str, size: int):
+        self.url = url
+        self.size = size
+        self.position = 0
+
+    def tell(self):
+        return self.position
+
+    def seek(self, offset, whence=SEEK_SET):
+        self.position = {SEEK_SET: 0, SEEK_CUR: self.position, SEEK_END: self.size}[whence] + offset
+        if self.position < 0:
+            raise OSError("Invalid ZIP directory offset")
+        return self.position
+
+    def read(self, size=-1):
+        start = self.position
+        end = self.size if size < 0 else min(start + size, self.size)
+        if end <= start:
+            return b""
+        request = Request(self.url, headers={"Range": f"bytes={start}-{end - 1}", "Accept-Encoding": "identity"})
+        with urlopen(request, timeout=20) as response:
+            if response.status != 206 or response.headers.get("Content-Range") != f"bytes {start}-{end - 1}/{self.size}":
+                raise ValueError("Legacy Release ZIP directory range unavailable")
+            data = response.read(end - start + 1)
+        if len(data) != end - start:
+            raise ValueError("Incomplete legacy Release ZIP directory")
+        self.position = end
+        return data
+
+
 class Releases:
     def __init__(self):
         self.repo = os.environ["GITHUB_REPOSITORY"]
@@ -70,11 +140,20 @@ class Releases:
 
     def upload(self, tag: str, files: list[Path]) -> None:
         if tag not in self.releases:
-            gh("release", "create", tag, "--repo", self.repo, "--target", "main", "--latest=false",
-               "--title", f"Mandi Pulse data {tag[-7:]}", "--notes",
-               "Dated capture records, receipts and public Pages bundles for Mandi Pulse.")
-            self.releases[tag] = decode(gh("api", f"{self.endpoint}/tags/{tag}"))["id"]
-            self.asset_lists[tag] = {}
+            try:
+                gh("release", "create", tag, "--repo", self.repo, "--target", "main", "--latest=false",
+                   "--title", f"Mandi Pulse data {tag[-7:]}", "--notes",
+                   "Dated capture records, receipts and public Pages bundles for Mandi Pulse.")
+            except subprocess.CalledProcessError:
+                # Capture and Pages have separate queues. The other writer may have opened the month.
+                current = decode(gh("api", f"{self.endpoint}/tags/{tag}"))
+                if current.get("draft") or current.get("tag_name") != tag:
+                    raise
+                self.releases[tag] = current["id"]
+                self.asset_lists.pop(tag, None)
+            else:
+                self.releases[tag] = decode(gh("api", f"{self.endpoint}/tags/{tag}"))["id"]
+                self.asset_lists[tag] = {}
         existing = self.assets(tag)
         missing = []
         for path in files:
@@ -93,8 +172,14 @@ class Releases:
     def verify_existing(self, asset: dict, path: Path) -> None:
         match = ARCHIVE_ASSET.fullmatch(path.name)
         if not match:
-            if asset.get("digest"):
-                raise ValueError(f"Existing release asset differs: {path.name}")
+            with TemporaryDirectory(dir=path.parent) as directory:
+                stored = Path(directory) / path.name
+                self.download(asset, stored)
+                if PAIR_ASSET.fullmatch(path.name):
+                    # The content address identifies the inventory across ZIP encoder versions.
+                    unpack(stored, Path(directory) / "verified", pair=path.name)
+                elif stored.read_bytes() != path.read_bytes():
+                    raise ValueError(f"Existing release asset differs: {path.name}")
             return
         with TemporaryDirectory(dir=path.parent) as directory:
             existing = Path(directory) / (f"{match[2]}.json.gz" if match[2] else path.name)
@@ -110,6 +195,14 @@ class Releases:
         if (len(content) != asset["size"] or
                 asset.get("digest") not in (None, "sha256:" + sha256(content).hexdigest())):
             raise ValueError(f"Release asset failed verification: {asset['name']}")
+        if asset.get("digest") is None and BUNDLE_ASSET.fullmatch(asset["name"]):
+            # A pre-carry capture has neither a content-addressed ZIP name nor the
+            # receipts needed to verify its historical revision ID from public files.
+            with ZipFile(BytesIO(content)) as archive:
+                names = archive.NameToInfo
+                if any(name.removesuffix("manifest.json") + "quote-observations.json" not in names
+                       for name in names if name.startswith("data/v1/r/") and name.endswith("/manifest.json")):
+                    raise ValueError("Missing Release checksum for pre-carry pilot archive")
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(content)
 
@@ -124,12 +217,51 @@ class Releases:
                        and (not name or filename == name)]
             yield from sorted(bundles, key=lambda asset: (asset["created_at"], asset["id"]), reverse=True)
 
+    def lists_pilot(self, asset: dict, release: str) -> bool:
+        month = BUNDLE_ASSET.fullmatch(asset["name"])[1]
+        url = f"https://github.com/{self.repo}/releases/download/data-archive-{month}/{asset['name']}"
+        with ZipFile(ReleaseDirectoryReader(url, asset["size"])) as directory:
+            return f"data/v1/r/{release}/manifest.json" in directory.NameToInfo
+
     def restore_bundle(self, site: Path, asset: dict) -> None:
         site.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=site.parent) as directory:
             archive = Path(directory) / "bundle.zip"
             self.download(asset, archive)
             unpack(archive, site)
+
+    def promotion_pin(self, requested="", clear=False):
+        """Serialized workflow commands append durable operator decisions before building."""
+        if requested and (clear or not PAIR_ASSET.fullmatch(requested)):
+            raise ValueError("Choose one known-good Pages pair or clear the rollback pin")
+        events = [(int(match[1]), asset["id"], asset) for tag in self.releases
+                  for name, asset in self.assets(tag).items()
+                  if (match := PROMOTION_EVENT.fullmatch(name)) and asset["state"] == "uploaded"]
+        latest = max(events, key=lambda event: event[:2], default=None)
+        if requested or clear:
+            run = os.environ["GITHUB_RUN_ID"]
+            if not run.isdigit():
+                raise ValueError("Invalid deployment run identifier")
+            if latest is None or int(run) > latest[0]:
+                if requested:
+                    tag = f"data-archive-{PAIR_ASSET.fullmatch(requested)[1]}"
+                    if self.assets(tag).get(requested, {}).get("state") != "uploaded":
+                        raise ValueError("Requested Pages pair is unavailable")
+                month = utc_now().astimezone(IST).strftime("%Y-%m")
+                with TemporaryDirectory() as directory:
+                    event = Path(directory) / f"promotion-{run}.json"
+                    write_json(event, {"pin": requested})
+                    self.upload(f"data-archive-{month}", [event])
+                return requested
+        if latest is None:
+            return ""
+        with TemporaryDirectory() as directory:
+            event = Path(directory) / "promotion.json"
+            self.download(latest[2], event)
+            pin = read_json(event)["pin"]
+            if pin != "" and not PAIR_ASSET.fullmatch(pin):
+                raise ValueError("Invalid persisted promotion decision")
+            return pin
 
     def get_bundle(self, site: Path, name: str) -> None:
         selected = next(self.bundles(name), None)
@@ -181,90 +313,30 @@ class Releases:
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 path.replace(destination)
 
-    def prepare_deployment(self, site: Path, pages_url: str) -> None:
-        active = validate(site)
-        releases = site / VERSION / "r"
-        cache_key = uuid4().hex
-
-        def served_file(path: Path | str) -> bytes:
-            request = Request(f"{pages_url.rstrip('/')}/{path}?deployment={cache_key}",
+    def prepare_deployment(self, site: Path, pages_url: str, **options) -> bool:
+        def served(path: Path):
+            request = Request(f"{pages_url.rstrip('/')}/{path}?deployment={uuid4().hex}",
                               headers={"Cache-Control": "no-cache"})
-            with urlopen(request, timeout=20) as response:
-                return response.read()
-
-        def served_json(path: Path) -> dict | None:
             try:
-                return decode(served_file(path))
+                with urlopen(request, timeout=20) as response:
+                    raw = response.read()
+                    return decode(raw) if path.parts[0] == "data" else raw
             except HTTPError as error:
                 error.close()
                 if error.code != 404:
                     raise
                 return None
 
-        deployed = served_json(DEPLOYMENT_FILES)
-        if deployed is not None:
-            live = deployed["releaseId"]
-            indexed = deployed["releases"]
-            if live not in indexed or len(indexed) > 2:
-                raise ValueError("Invalid Pages deployment file index")
-            keep = {active, live} if active != live else set(indexed)
-            for release in keep - {active}:
-                paths = indexed[release]
-                base = f"{VERSION}/r/{release}/"
-                if (not re.fullmatch(HASH, release) or f"{base}manifest.json" not in paths
-                        or any(not path.startswith(base) or not PUBLIC_FILE.fullmatch(path) for path in paths)):
-                    raise ValueError("Invalid immutable shard path in Pages deployment file index")
+        return assemble(self, site, served, **options)
 
-                missing = [path for path in paths if not (site / path).is_file()]
-                if missing:
-                    def restore(path: str) -> None:
-                        data = served_file(path)
-                        if decode(data)["releaseId"] != release:
-                            raise ValueError("Retained shard has the wrong release ID")
-                        destination = site / path
-                        destination.parent.mkdir(parents=True, exist_ok=True)
-                        destination.write_bytes(data)
-
-                    with ThreadPoolExecutor(max_workers=6) as pool:
-                        list(pool.map(restore, missing))
-        else:
-            # Deployments built before the index can still be recovered from stored bundles.
-            manifest = served_json(VERSION / "latest.json")
-            keep = {path.name for path in releases.iterdir()}
-            if manifest is not None and manifest["releaseId"] != active:
-                live = manifest["releaseId"]
-                if not re.fullmatch(HASH, live):
-                    raise ValueError("Invalid served release ID")
-                keep = {active, live}
-                if not (releases / live).is_dir():
-                    with TemporaryDirectory(dir=site.parent) as directory:
-                        for asset in self.bundles():
-                            previous = Path(directory) / "previous"
-                            self.restore_bundle(previous, asset)
-                            retained = previous / VERSION / "r" / live
-                            if retained.is_dir():
-                                shutil.move(retained, releases / live)
-                                break
-                            shutil.rmtree(previous)
-                    if not (releases / live).is_dir():
-                        raise ValueError("Served release unavailable in stored bundles")
-
-        for directory in releases.iterdir():
-            if directory.name not in keep:
-                shutil.rmtree(directory)
-        files = {release: sorted(path.relative_to(site).as_posix()
-                                 for path in (releases / release).rglob("*") if path.is_file())
-                 for release in keep}
-        write_json(site / DEPLOYMENT_FILES, {"releaseId": active, "releases": files})
-
-    def save(self, archive: Path, site: Path, previous: Path, bundle_name: str) -> None:
+    def save(self, archive: Path, site: Path, previous: Path, bundle_name: str, *, v2_stage: Path | None = None) -> None:
         match = BUNDLE_ASSET.fullmatch(bundle_name)
         if not match:
             raise ValueError("Invalid bundle asset name")
         with TemporaryDirectory(dir=site.parent) as directory:
             staging = Path(directory)
             bundle = staging / bundle_name
-            pack(site, previous, bundle)
+            pack(site, previous, bundle, v2_stage=v2_stage)
             by_month: dict[str, tuple[list[Path], list[Path]]] = {}
             for day in sorted(archive.iterdir()):
                 if day.name.startswith(".restore-") or not day.is_dir():
@@ -308,55 +380,781 @@ def recover(archive: Path, site: Path, target: date) -> None:
         publish(stored, site, coverage, receipt.fetched_at, receipt)
 
 
-def validate(site: Path) -> str:
-    manifest = read_json(site / VERSION / "latest.json")
-    health = read_json(site / VERSION / "health.json")
-    release_id = manifest["releaseId"]
-    base = f"{VERSION}/r/{release_id}/"
-    if (manifest["schemaVersion"] != 1 or health["schemaVersion"] != 1
-            or not re.fullmatch(HASH, release_id) or manifest["basePath"] != base
-            or manifest["cataloguePath"] != base + "catalogue.json"
-            or health["lastComplete"]["releaseId"] != release_id
-            or read_json(site / base / "manifest.json") != manifest
-            or read_json(site / base / "health.json")["releaseId"] != release_id
-            or read_json(site / manifest["cataloguePath"])["releaseId"] != release_id):
-        raise ValueError("Public manifest and release disagree")
-    return release_id
+def inventory(root: Path, paths) -> dict[str, str]:
+    return {path.relative_to(root).as_posix(): sha256(path.read_bytes()).hexdigest() for path in paths}
 
 
-def pack(site: Path, previous: Path, bundle: Path) -> None:
-    active = validate(site)
-    prior = read_json(previous / VERSION / "latest.json")["releaseId"]
-    releases = site / VERSION / "r"
-    # When only health changes, keep the preceding release already in the bundle.
-    keep = {active, prior} if active != prior else {path.name for path in (previous / VERSION / "r").iterdir()}
-    if len(keep) > 2 or any(not re.fullmatch(HASH, release) for release in keep):
-        raise ValueError("Expected the active and at most one preceding release")
-    files = [site / VERSION / filename for filename in ("latest.json", "health.json")]
-    for release in sorted(keep):
-        directory = releases / release
-        if not (directory / "manifest.json").is_file():
-            raise ValueError("Missing retained release")
-        files.extend(path for path in sorted(directory.rglob("*")) if path.is_file())
-    with ZipFile(bundle, "w", compression=ZIP_DEFLATED) as output:
-        for path in files:
-            name = path.relative_to(site).as_posix()
-            if not PUBLIC_FILE.fullmatch(name) or path.is_symlink():
-                raise ValueError("Unexpected file in public bundle")
-            output.write(path, name)
+def regular_files(root: Path) -> Iterator[Path]:
+    if root.is_symlink():
+        raise ValueError("Unexpected symlink in public bundle")
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            raise ValueError("Unexpected non-regular public object")
+        if path.is_file():
+            yield path
 
 
-def unpack(bundle: Path, site: Path) -> None:
-    with ZipFile(bundle) as source:
-        names = source.namelist()
-        if len(set(names)) != len(names) or any(not PUBLIC_FILE.fullmatch(name) for name in names):
+def release_ids(site: Path) -> dict[str, str]:
+    data = site / "data"
+    if data.is_symlink() or any(path.name not in DATA_FILES for path in data.iterdir()):
+        raise ValueError("Unexpected data namespace")
+    result = {}
+    for schema in DATA_FILES:
+        base = data / schema
+        if not base.exists():
+            continue
+        entries = {"latest.json", "health.json", "r"}
+        if schema == "v1":
+            entries.update((DEPLOYMENT_FILES.name, RETENTION.name))
+        if base.is_symlink() or any(p.name not in entries or p.is_symlink() for p in base.iterdir()):
             raise ValueError("Unexpected file in public bundle")
-        for name in names:
-            path = site / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with source.open(name) as stream, path.open("wb") as output:
-                shutil.copyfileobj(stream, output)
+        if schema == "v2" and not (base / "latest.json").exists() and (site / RETENTION).is_file():
+            record = read_json(site / RETENTION)
+            withdrawn = {ref["id"] for ref in record.get("withdrawnV2", [])}
+            if (withdrawn and schema not in record["chains"] and not (base / "health.json").exists()
+                    and {p.name for p in (base / "r").iterdir()} == withdrawn):
+                continue
+        result[schema] = read_json(base / "latest.json")["releaseId"]
+    return result
+
+
+def revision_root(site: Path, schema: str, release: str) -> Path:
+    if schema not in DATA_FILES or not re.fullmatch(HASH, release):
+        raise ValueError("Invalid schema or release ID")
+    return site / "data" / schema / "r" / release
+
+
+def check_pilot(site: Path, root: Path, release: str) -> None:
+    pointer = read_json(root / "manifest.json")
+    catalogue = read_json(root / "catalogue.json")
+    health = read_json(root / "health.json")
+    base = root.relative_to(site).as_posix() + "/"
+    if (pointer["basePath"] != base or pointer["cataloguePath"] != base + "catalogue.json"
+            or health["lastComplete"]["releaseId"] != release):
+        raise ValueError("Public manifest and release disagree")
+    boundary = catalogue.get("boundaryPath", "boundaries.geojson")
+    if boundary not in ("boundaries.json", "boundaries.geojson") or catalogue.get("rulesPath", "rules.json") != "rules.json":
+        raise ValueError("Invalid pilot catalogue reference")
+    required = {"rules.json", boundary, "catalogue.json", "health.json", "manifest.json"}
+    for state in catalogue["states"]:
+        required.add(f"markets/{state['id']}.json")
+    for row in health["coverage"]:
+        required.add(f"quotes/{row['stateId']}/{row['cropId']}.json")
+    for district in catalogue["districts"]:
+        key = district["id"]
+        required.add(f"routes/{key}.json")
+        if catalogue.get("districtComparisons"):
+            required.add(f"comparison/{key}/markets.json")
+            required.update(f"comparison/{key}/quotes/{row['cropId']}.json" for row in health["coverage"]
+                            if row["stateId"] == district["stateId"])
+    shards = {}
+    for path in regular_files(root):
+        relative = path.relative_to(root).as_posix()
+        if not DATA_FILES["v1"].fullmatch(base + relative):
+            raise ValueError("Unexpected file in public bundle")
+        body = read_json(path)
+        if type(body["schemaVersion"]) is not int or body["schemaVersion"] != 1 or body["releaseId"] != release:
+            raise ValueError(f"Wrong release ID or schema in {relative}")
+        parts = relative.removesuffix(".json").split("/")
+        fields = {"history": ("stateId", "cropId", "marketId"), "quotes": ("stateId", "cropId"),
+                  "routes": ("districtId",), "comparison": ("districtId",)}.get(parts[0], ())
+        if any(body[field] != value for field, value in zip(fields, parts[1:])) or (
+                parts[0] == "comparison" and len(parts) == 4 and body["cropId"] != parts[3]):
+            raise ValueError(f"Wrong pilot shard scope in {relative}")
+        if relative not in ("health.json", "manifest.json"):
+            shards[relative] = {k: v for k, v in body.items() if k not in ("releaseId", "schemaVersion")}
+        required.discard(relative)
+    if required:
+        raise ValueError(f"Missing pilot object {min(required)}")
+    # Pre-carry IDs also hashed receipt metadata stored outside the public ZIP.
+    # That format relies on archive integrity, shard scopes and immutable provenance
+    # links. A carry-forward health or shard field requires the modern content hash.
+    if ("quote-observations.json" not in shards and "carriedForwardQuotes" not in health
+            and "rankableMandis" not in catalogue.get("defaults", {})
+            and not any("availableCropIds" in body or "carriedQuotes" in body for body in shards.values())
+            and health.get("qualityReleaseId") == health.get("coverageReleaseId") == release
+            and re.fullmatch(HASH, pointer.get("captureSha256", ""))
+            and catalogue.get("configRevision") == pointer["configRevision"]
+            and all(health["lastComplete"].get(k) == pointer.get(k)
+                    for k in ("arrivalDate", "fetchedAt", "captureKind"))):
+        return
+    # Rebuild the pilot writer's content identity. This also detects omitted sparse histories
+    # and recovery objects before a new inventory could bless a partial tree.
+    provenance = {k: v for k, v in pointer.items() if k not in ("schemaVersion", "releaseId", "basePath", "cataloguePath")}
+    complete = {k: v for k, v in health.items() if k not in (
+        "releaseId", "lastComplete", "qualityReleaseId", "coverageReleaseId", "carriedForwardQuotes")}
+    if digest([1, provenance, complete, shards]) != release:
+        raise ValueError("Pilot immutable content differs from release ID")
+
+
+def check_revision(site: Path, schema: str, release: str, active: bool) -> None:
+    root = revision_root(site, schema, release)
+    if not (root / "manifest.json").is_file():
+        raise ValueError(f"Missing retained release {release}")
+    if schema == "v1":
+        check_pilot(site, root, release)
+    else:
+        files = {}
+        for path in regular_files(root):
+            key = path.relative_to(site).as_posix()
+            if not DATA_FILES[schema].fullmatch(key):
+                raise ValueError("Unexpected file in public bundle")
+            files[key] = path.read_bytes()
+        files[v2.LATEST] = (site / v2.LATEST if active else root / "manifest.json").read_bytes()
+        if active:
+            files[v2.HEALTH] = (site / v2.HEALTH).read_bytes()
+        else:
+            # Immutable coverage can exceed the stable-health cap. Reconstruct the small fallback.
+            snapshot = read_json(root / "health.json")
+            files[v2.HEALTH] = encode({k: snapshot[k] for k in (
+                "schemaVersion", "lastComplete", "dueSlot", "feeds", "incidents")})
+        v2.validate_bundle(files)
+        # Invert MP-42's final stamping step. A stable-health update may never rewrite
+        # an immutable object under an already advertised release ID.
+        base = root.relative_to(site).as_posix() + "/"
+        draft = {}
+        stamp = f'"releaseId":"{release}"'.encode()
+        draft_stamp = f'"releaseId":"{DRAFT_ID}"'.encode()
+        for name, raw in files.items():
+            if name.startswith(base):
+                body = raw.replace(stamp, draft_stamp)
+                if name == base + "manifest.json":
+                    body = body.replace(base.encode(), f"data/v2/r/{DRAFT_ID}/".encode())
+                draft[name[len(base):]] = sha256(body).hexdigest()
+        if digest(draft) != release:
+            raise ValueError("V2 immutable content differs from release ID")
+
+
+def validate(site: Path) -> str:
+    releases = release_ids(site)
+    for schema, release in releases.items():
+        root = revision_root(site, schema, release)
+        base = site / "data" / schema
+        pointer = read_json(base / "latest.json")
+        health = read_json(base / "health.json")
+        complete = health["lastComplete"]
+        if ((root / "manifest.json").read_bytes() != (base / "latest.json").read_bytes()
+                or type(health["schemaVersion"]) is not int or health["schemaVersion"] != int(schema[1])
+                or any(complete.get(key) != pointer.get(key)
+                       for key in ("releaseId", "arrivalDate", "fetchedAt", "captureKind"))):
+            raise ValueError("Public manifest and release disagree")
+        check_revision(site, schema, release, True)
+    return releases["v1"]
+
+
+def allowed(name: str, shell: bool = False) -> bool:
+    return any(pattern.fullmatch(name) for pattern in DATA_FILES.values()) or (shell and SHELL_FILE.fullmatch(name))
+
+
+def write_bundle(root: Path, bundle: Path, hashes: dict[str, str]) -> None:
+    with ZipFile(bundle, "w") as output:
+        for name, checksum in sorted(hashes.items()):
+            raw = (root / name).read_bytes()
+            if sha256(raw).hexdigest() != checksum:
+                raise ValueError(f"Bundle changed during assembly: {name}")
+            output.writestr(ZipInfo(name), raw, compress_type=ZIP_DEFLATED)
+        output.writestr(ZipInfo(INVENTORY), encode({"version": 1, "files": hashes}), compress_type=ZIP_DEFLATED)
+
+
+def pack(site: Path, previous: Path, bundle: Path, *, v2_stage: Path | None = None) -> None:
+    list(regular_files(site / "data"))
+    if v2_stage is not None:
+        # MP-42 returns a separate site-shaped stage. Combine only its v2 tree with the pilot.
+        with TemporaryDirectory(dir=bundle.parent) as directory:
+            combined = Path(directory)
+            for source, prefix in ((site, VERSION), (v2_stage, V2)):
+                list(regular_files(source / prefix))
+                shutil.copytree(source / prefix, combined / prefix)
+            pack(combined, previous, bundle)
+        return
     validate(site)
+    selected = []
+    for schema, active in release_ids(site).items():
+        base = site / "data" / schema
+        selected.extend([base / "latest.json", base / "health.json"])
+        keep = {active}
+        if schema == "v1":
+            prior_root = previous / VERSION
+            prior = read_json(prior_root / "latest.json")["releaseId"]
+            keep = ({active, prior} if active != prior else {path.name for path in (prior_root / "r").iterdir()})
+            if len(keep) > 2:
+                raise ValueError("Expected at most two stored pilot releases")
+        for release in sorted(keep):
+            if release != active:
+                check_revision(site, schema, release, False)
+            selected.extend(regular_files(revision_root(site, schema, release)))
+    write_bundle(site, bundle, inventory(site, selected))
+
+
+def unpack(bundle: Path, site: Path, *, pair: str | None = None, require_shell: bool = False) -> dict[str, str]:
+    if pair is not None and not PAIR_ASSET.fullmatch(pair):
+        raise ValueError("Invalid Pages pair name")
+    site.parent.mkdir(parents=True, exist_ok=True)
+    with (TemporaryDirectory(dir=site.parent) as directory, ZipFile(bundle) as source,
+          report_failed_assembly(Path(directory), site)):
+        staged = Path(directory)
+        names = source.namelist()
+        if len(set(names)) != len(names) or any(
+            name != INVENTORY and not allowed(name, pair is not None) for name in names
+        ) or any(stat.S_IFMT(info.external_attr >> 16) not in (0, stat.S_IFREG) for info in source.infolist()):
+            raise ValueError("Unexpected file in public bundle")
+        if sum(item.file_size for item in source.infolist() if item.filename != INVENTORY) > 600 * v2.MIB:
+            raise ValueError("Bulk archive payload exceeds 600 MiB")
+        hashes = None
+        if INVENTORY in names:
+            metadata = decode(source.read(INVENTORY))
+            hashes = metadata["files"]
+            if (metadata["version"] != 1 or set(hashes) != set(names) - {INVENTORY}
+                    or (pair and digest(hashes) != PAIR_ASSET.fullmatch(pair)[2])):
+                raise ValueError("Bundle inventory mismatch or missing object")
+        elif pair or any(name.startswith("data/v2/") for name in names):
+            raise ValueError("Missing bundle inventory")
+        # Pre-bridge v1 assets rely on the monthly asset checksum and pilot validation.
+        verified = {}
+        for name in names:
+            if name == INVENTORY:
+                continue
+            raw = source.read(name)
+            verified[name] = sha256(raw).hexdigest()
+            if hashes is not None and verified[name] != hashes[name]:
+                raise ValueError(f"Bundle digest mismatch: {name}")
+            destination = staged / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(raw)
+        validate(staged)
+        if pair:
+            shell_inventory(staged, require_shell)
+        for schema, active in release_ids(staged).items():
+            roots = list((staged / "data" / schema / "r").iterdir())
+            if (pair and len(roots) != 1) or (schema == "v1" and len(roots) > 2):
+                raise ValueError("Unexpected release count in stored bundle inventory")
+            for root in roots:
+                if root.name != active:
+                    check_revision(staged, schema, root.name, False)
+        if site.exists() and not pair:
+            # Preserve shell files when refreshing an existing data workspace.
+            for path in regular_files(site):
+                relative = path.relative_to(site)
+                if relative.parts[:2] not in (VERSION.parts, V2.parts):
+                    copy_object(path, staged / relative)
+        install_site(staged, site)
+        return verified
+
+
+def install_site(staged: Path, site: Path) -> None:
+    if not site.exists():
+        staged.rename(site)
+        return
+    with TemporaryDirectory(dir=site.parent) as directory:
+        previous = Path(directory) / "previous"
+        site.rename(previous)
+        try:
+            staged.rename(site)
+        except OSError:
+            previous.rename(site)
+            raise
+
+
+class BundleCache:
+    """Resolve each monthly bulk asset once, including when several pins share it."""
+
+    def __init__(self, storage, temporary, *, require_shell=False):
+        self.require_shell = require_shell
+        self.storage = storage
+        self.root = temporary
+        self.roots = {}
+        self.inventories = {}
+
+    def restore(self, name):
+        if name not in self.roots:
+            pair = PAIR_ASSET.fullmatch(name)
+            match = pair or BUNDLE_ASSET.fullmatch(name)
+            if not match:
+                raise ValueError("Invalid retained bundle name")
+            asset = self.storage.assets(f"data-archive-{match[1]}").get(name)
+            if not asset or asset["state"] != "uploaded":
+                raise ValueError(f"Missing retained bundle {name}")
+            path = self.root / name
+            destination = self.root / name[:-4]
+            self.storage.download(asset, path)
+            self.inventories[name] = unpack(path, destination, pair=name if pair else None, require_shell=self.require_shell)
+            path.unlink()
+            self.roots[name] = destination
+        return self.roots[name]
+
+    def legacy_ref(self, release, expected):
+        # Only unindexed pre-bridge v1 Releases need discovery. All new records name the asset.
+        for asset in self.storage.bundles():
+            name = asset["name"]
+            if name not in self.roots and not self.storage.lists_pilot(asset, release):
+                continue
+            site = self.restore(name)
+            root = revision_root(site, "v1", release)
+            if root.exists():
+                paths = {p.relative_to(site).as_posix() for p in regular_files(root)}
+                if expected and paths != set(expected):
+                    raise ValueError("Legacy release and deployment file index disagree")
+                return {"id": release, "asset": name}
+        raise ValueError(f"Missing retained release {release}")
+
+
+def deployment_base(served):
+    for path in (RETENTION, DEPLOYMENT_FILES, VERSION / "latest.json"):
+        record = served(path)
+        if record is not None:
+            return path, record
+    return RETENTION, None
+
+
+def check_served_pointers(served, origin):
+    path, record = origin
+    heads = {}
+    if record is not None and path == RETENTION:
+        chains = record["chains"]
+        if ("v1" not in chains or chains.keys() - DATA_FILES.keys() or
+                any(not 1 <= len(chain) <= 2 or len({ref["id"] for ref in chain}) != len(chain)
+                    for chain in chains.values())):
+            raise ValueError("Invalid per-schema deployment inventory")
+        heads = {schema: chain[0]["id"] for schema, chain in chains.items()}
+    elif record is not None:
+        heads = {"v1": record["releaseId"]}
+    for schema in DATA_FILES:
+        pointer = served(Path("data") / schema / "latest.json")
+        if schema not in heads:
+            if pointer is not None:
+                raise ValueError("Unexpected served pointer outside deployment inventory")
+            continue
+        head = heads[schema]
+        if (not pointer or pointer["releaseId"] != head or pointer["schemaVersion"] != int(schema[1])
+                or pointer["basePath"] != f"data/{schema}/r/{head}/"):
+            raise ValueError("Served pointer and deployment inventory disagree")
+
+
+def initial_chains(cache, site, origin, active):
+    path, record = origin
+    index = record if path == DEPLOYMENT_FILES else None
+    if index is not None:
+        files = index["releases"]
+        live = index["releaseId"]
+        if live not in files or len(files) > 2:
+            raise ValueError("Invalid pilot deployment index")
+        ids = [live, *(key for key in files if key != live)]
+    else:
+        pointer = record if path == VERSION / "latest.json" else None
+        stored_previous = [p.name for p in (site / VERSION / "r").iterdir() if p.name != active]
+        if len(stored_previous) > 1:
+            raise ValueError("Invalid stored pilot predecessor inventory")
+        ids = [pointer["releaseId"]] if pointer else []
+        if not pointer or pointer["releaseId"] == active:
+            ids.extend(stored_previous)
+        files = {}
+    refs = []
+    for release in ids:
+        root = revision_root(site, "v1", release)
+        if release == active and root.exists():
+            if files and set(files[release]) != {p.relative_to(site).as_posix() for p in regular_files(root)}:
+                raise ValueError("Pilot release and deployment file index disagree")
+            refs.append({"id": release, "asset": None})
+        else:
+            refs.append(cache.legacy_ref(release, files.get(release)))
+    return {"v1": refs}
+
+
+def next_chain(live, current):
+    if not live:
+        return [current]
+    predecessor = live[1:2] if current["id"] == live[0]["id"] else live[:1]
+    return [current, *predecessor]
+
+
+def retention_plan(old, chains, pair, ids, pilot_key, now, pin, retire, freeze):
+    active = {"asset": pair, "id": ids["v1"]}
+    old_pilot = old.get("pilot", active)
+    rollout_by = now + ROLLOUT_WINDOW
+    pilot_changed = old.get("pilotKey") != pilot_key
+    pilot = active if pilot_changed else old_pilot
+    recent = [entry for entry in old.get("recent", []) if parse_timestamp(entry["until"]) >= now - timedelta(hours=48)]
+    if pilot != old_pilot:
+        history = [old_pilot, *old.get("chains", {}).get("v1", [])[1:]]
+        recent.extend({**ref, "until": timestamp(rollout_by)} for ref in history)
+    previous = {"v2": old.get("withdrawnV2", []), **chains}
+    chains = {schema: next_chain(previous.get(schema, []), {"id": rid, "asset": pair})
+              for schema, rid in ids.items()}
+    bridge = old.get("bridge")
+    if bridge or "v2" in ids:
+        restart = pilot_changed or (pin and pin != old.get("pin")) or freeze != old.get("frozen", False)
+        first = bridge is None or (bridge["retired"] and restart)
+        if first or restart:
+            # Use the next IST midnight as the start of fourteen complete calendar days.
+            sunset = rollout_by.astimezone(IST).date() + timedelta(days=15)
+            bridge = {"sunset": str(sunset), "pins": dict((bridge or {}).get("pins", {})), "retired": False}
+        else:
+            bridge = {**bridge, "pins": dict(bridge["pins"])}
+        if not bridge["retired"]:
+            pins = bridge["pins"]
+            if first:
+                for ref in [*recent, *old.get("chains", {}).get("v1", [])]:
+                    pins[ref["asset"]] = ref["id"]
+            for ref in [pilot, *chains["v1"]]:
+                # A v2-only revision need not add another copy of the same pilot and shell.
+                if ref["id"] not in pins.values() or ref == pilot:
+                    pins[ref["asset"]] = ref["id"]
+            if retire and freeze and now.astimezone(IST).date() >= parse_iso_date(bridge["sunset"]):
+                bridge.update(retired=True, pins={})
+    return {"format": 1, "pair": pair, "pin": pin, "chains": chains, "pilot": pilot,
+            **({"withdrawnV2": previous["v2"]} if previous["v2"] and "v2" not in ids else {}),
+            "pilotKey": pilot_key, "recent": recent, "bridge": bridge, "frozen": freeze,
+            "trackedSince": old.get("trackedSince", timestamp(now))}
+
+
+def precache_inventory(worker: bytes) -> dict[str, str]:
+    lists = re.findall(rb"^const (?:shell|digests) = (\[.*\])$", worker, re.M)
+    if len(lists) != 2:
+        raise ValueError("Missing shell inventory in service worker")
+    shell, digests = map(decode, lists)
+    if (len(shell) != len(digests) or "index.html" not in shell or "sw.js" in shell
+            or any(not isinstance(name, str) or not SHELL_FILE.fullmatch(name) for name in shell)
+            or len(set(shell)) != len(shell)
+            or any(not isinstance(checksum, str) or not re.fullmatch(HASH, checksum) for checksum in digests)):
+        raise ValueError("Invalid service worker shell inventory")
+    return dict(zip(shell, digests))
+
+
+def shell_inventory(site: Path, required: bool) -> dict[str, str]:
+    paths = [path for path in regular_files(site) if path.relative_to(site).parts[0] != "data"]
+    hashes = inventory(site, paths)
+    if not hashes and not required:
+        return hashes
+    if any(not SHELL_FILE.fullmatch(key) for key in hashes):
+        raise ValueError("Unexpected shell object")
+    advertised = precache_inventory((site / "sw.js").read_bytes())
+    if any(hashes.get(name) != checksum for name, checksum in advertised.items()):
+        raise ValueError("Missing or incorrect shell object")
+    extra = hashes.keys() - advertised.keys() - {"sw.js"}
+    if extra and (not (site / RETENTION).is_file() or any(not name.startswith("assets/") for name in extra)):
+        raise ValueError("Unexpected object outside shell inventory")
+    return {**advertised, "sw.js": hashes["sw.js"]}
+
+
+def recover_legacy_pair(cache, served, data_source, head, now):
+    """Pair the worker's verified shell with the pilot revision restored in bulk."""
+    site = cache.root / "legacy-site"
+    site.mkdir()
+    worker = served(Path("sw.js"))
+    if worker is None:
+        raise ValueError("Missing legacy shell service worker")
+    for name, checksum in precache_inventory(worker).items():
+        raw = served(Path(name))
+        if raw is None or sha256(raw).hexdigest() != checksum:
+            raise ValueError(f"Missing or incorrect legacy shell object: {name}")
+        path = site / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+    (site / "sw.js").write_bytes(worker)
+    source = cache.restore(head["asset"]) if head["asset"] else data_source
+    rid = head["id"]
+    shutil.copytree(revision_root(source, "v1", rid), revision_root(site, "v1", rid))
+    for name in ("latest.json", "health.json"):
+        path = VERSION / name
+        value = served(path)
+        if value is None:
+            raise ValueError(f"Missing served pilot {name}")
+        write_json(site / path, value)
+    if validate(site) != rid:
+        raise ValueError("Legacy pilot changed during shell recovery")
+    hashes = inventory(site, regular_files(site))
+    pair = f"pages-{now.astimezone(IST):%Y-%m}-{digest(hashes)}.zip"
+    cache.roots[pair] = site
+    cache.inventories[pair] = hashes
+    return pair
+
+
+def copy_object(src: Path, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        if dest.read_bytes() != src.read_bytes():
+            raise ValueError(f"Immutable object collision: {src.name}")
+    else:
+        shutil.copyfile(src, dest)
+
+
+def site_budget(site: Path, *, enforce: bool = True, expected: dict[str, str] | None = None) -> ByteTotals:
+    totals = defaultdict(ByteTotals)
+    revisions = defaultdict(ByteTotals)
+    errors = []
+    missing = set(expected or {})
+    for path in regular_files(site):
+        parts = path.relative_to(site).parts
+        raw = path.read_bytes()
+        size = ByteTotals(1, len(raw), v2.gzip_bytes(raw))
+        name = "/".join(parts)
+        if expected is not None:
+            missing.discard(name)
+            if expected.get(name) != sha256(raw).hexdigest():
+                errors.append(f"Unexpected object or digest mismatch: {name}")
+        if parts[:2] == V2.parts:
+            raw_limit, gzip_limit = v2.FILE_LIMITS.get(v2._family(name), (None, None))
+            if (raw_limit is not None and size.raw_bytes > raw_limit
+                    or gzip_limit is not None and size.gzip_bytes > gzip_limit):
+                errors.append(f"{name} exceeds {raw_limit} raw / {gzip_limit} gzip byte limits")
+        family = "shell"
+        if parts[0] == "data":
+            if len(parts) >= 5 and parts[2] == "r":
+                revisions[parts[1], parts[3]] += size
+                family = parts[1] + "/" + (v2._family("/".join(parts)) if parts[1] == "v2" else parts[4])
+            else:
+                family = "/".join(parts)
+        totals[family] += size
+    total = sum(totals.values(), ByteTotals())
+    revision_rows = [(f"{schema} revision {release}", size) for (schema, release), size in sorted(revisions.items())]
+    for family, size in [*sorted(totals.items()), *revision_rows, ("retained site", total)]:
+        print(f"{family}: {size.files} files / {size.raw_bytes} raw / {size.gzip_bytes} gzip bytes")
+    limit = v2.REVISION_LIMIT
+    over = any(size.files > limit.files or size.raw_bytes > limit.raw_bytes or size.gzip_bytes > limit.gzip_bytes
+               for size in revisions.values())
+    if missing:
+        errors.append(f"Missing assembled object: {min(missing)}")
+    if total.raw_bytes > SITE_LIMIT or over:
+        errors.append("Assembled bytes or file count exceed limit")
+    if enforce and errors:
+        raise ValueError("Release budget incident: " + "\n".join(errors))
+    return total
+
+
+def check_waterfalls(site, journeys):
+    """Price the browser's complete foreground request lists using the bytes about to ship."""
+    pointer = read_json(site / v2.LATEST)
+    base = pointer["basePath"]
+    expected = set(product(("en", "hi"), (320, 430), ("typical", "largest"), ("new", "saved")))
+    errors = []
+    for row in journeys:
+        scenario = (row["language"], row["width"], row["selection"], row["user"])
+        if scenario not in expected:
+            raise ValueError("Unexpected or duplicate cold comparison scenario")
+        expected.remove(scenario)
+        paths = row["requests"]
+        required = [v2.LATEST, v2.HEALTH, base + "catalogue.json", base + f"states/{row['state']}.json",
+                    base + f"districts/{row['district']}.json", base + f"quotes/{row['state']}/{row['crop']}.json"]
+        data = [name for name in paths if name.startswith("data/")]
+        if (sorted(data) != sorted(required) or "index.html" not in paths
+                or not any(name.endswith(".woff2") for name in paths)
+                or not any(name.endswith(".js") for name in paths)
+                or not all(allowed(name, shell=True) for name in paths)):
+            raise ValueError(f"Incomplete or unexpected cold request waterfall for {scenario}")
+        sizes = []
+        for name in paths:
+            raw = (site / name).read_bytes()
+            size = len(raw) if name.endswith((".woff2", ".png")) else v2.gzip_bytes(raw)
+            sizes.append(size)
+            print(f"cold {scenario} {name} {size} bytes")
+        if len(paths) > 20 or sum(sizes) > 150_000:
+            errors.append(f"{scenario}: {len(paths)} requests, {sum(sizes)} bytes")
+    if expected or errors:
+        raise ValueError(f"Cold comparison gate failed: {errors}, {len(expected)} missing scenarios")
+
+
+def cold_gate(site: Path) -> None:
+    gate = ROOT / "scripts/ci/nationwide-budget/check_deployment.py"
+    if not gate.is_file():
+        raise ValueError("Release budget incident: missing MP-49 cold first-comparison gate")
+    with TemporaryDirectory() as directory:
+        report = Path(directory) / "waterfalls.json"
+        subprocess.run([sys.executable, str(gate), "--site", str(site), "--report", str(report)], check=True)
+        check_waterfalls(site, read_json(report))
+
+
+@contextmanager
+def report_failed_assembly(staged, candidate):
+    try:
+        yield
+    except (OSError, ValueError, KeyError, TypeError, BadZipFile, subprocess.CalledProcessError):
+        print("Release budget incident. Available objects at failure:")
+        site_budget(staged if staged.is_dir() else candidate, enforce=False)
+        raise
+
+
+def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pin: str = "", freeze: bool = False,
+             retire: bool = False, require_shell: bool = False, restore_capture: bool = False,
+             now: datetime | None = None) -> bool:
+    now = now or utc_now()
+    origin = deployment_base(served)
+    old = origin[1] if origin[0] == RETENTION else None
+    if old is not None and old["format"] != 1:
+        raise ValueError("Unsupported deployment record")
+    check_served_pointers(served, origin)
+    old = old or {}
+    with (TemporaryDirectory(dir=site.parent) as temporary,
+          report_failed_assembly(Path(temporary) / "assembled", site)):
+        work = Path(temporary)
+        cache = BundleCache(storage, work, require_shell=require_shell)
+        if pin and not PAIR_ASSET.fullmatch(pin):
+            raise ValueError("Rollback requires a shell and data pair")
+        candidate = cache.restore(pin) if pin else site
+        shell = shell_inventory(candidate, require_shell)
+        data_source = candidate
+        if restore_capture and not pin:
+            capture = next(storage.bundles(), None)
+            if capture:
+                data_source = cache.restore(capture["name"])
+            else:
+                pilot = served(VERSION / "latest.json") if origin[1] is not None else None
+                if origin[1] is not None and (not pilot or pilot.get("captureKind") != "seed"):
+                    raise ValueError("Missing capture bundle for the served pilot. Seed bootstrap blocked.")
+                from pipeline.__main__ import run
+                data_source = work / "seed"
+                run(date(2026, 11, 29), ROOT / "data/snapshots/2026-11-29.json", work / "archive",
+                    data_source, seed=True)
+                if pilot and pilot != read_json(data_source / VERSION / "latest.json"):
+                    raise ValueError("Seed bootstrap disagrees with the served pilot")
+        # Work beside the build. A rejected restore or gate never replaces it.
+        output = work / "assembled"
+        output.mkdir()
+        for name in shell:
+            copy_object(candidate / name, output / name)
+        ids = release_ids(data_source)
+        chains = old.get("chains")
+        legacy_pair = None
+        if chains is None:
+            chains = initial_chains(cache, data_source, origin, ids["v1"])
+            if origin[1] is not None:
+                head = chains["v1"][0]
+                legacy_pair = recover_legacy_pair(cache, served, data_source, head, now)
+                head["asset"] = legacy_pair
+        sources = {"v1": data_source}
+        frozen_pair = None
+        if freeze:
+            frozen_pair = old.get("frozenPilotPair") or old.get("pin") or old.get("pair") or pin
+            if not frozen_pair:
+                raise ValueError("Cannot freeze an unrecorded pilot")
+            if not pin:
+                sources["v1"] = cache.restore(frozen_pair)
+        if (promote or pin) and "v2" in ids:
+            sources["v2"] = data_source
+        elif promote and not pin:
+            raise ValueError("Missing staged v2 release")
+        elif not pin and chains.get("v2"):
+            sources["v2"] = cache.restore(chains["v2"][0]["asset"])
+        for schema, source in sources.items():
+            prefix = Path("data") / schema
+            for name in ("latest.json", "health.json"):
+                copy_object(source / prefix / name, output / prefix / name)
+            rid = read_json(output / prefix / "latest.json")["releaseId"]
+            root = revision_root(source, schema, rid)
+            if not root.is_dir():
+                raise ValueError(f"Missing retained release {rid}")
+            shutil.copytree(root, revision_root(output, schema, rid))
+        health_path = output / VERSION / "health.json"
+        health = read_json(health_path)
+        if pin:
+            write_json(health_path, {**health, "deploymentNote": "operator_rollback"})
+        elif health.get("deploymentNote") == "operator_rollback":
+            del health["deploymentNote"]
+            write_json(health_path, health)
+        ids = release_ids(output)
+        validate(output)
+        hashes = inventory(output, regular_files(output))
+        key = digest(hashes)
+        pair = f"pages-{now.astimezone(IST):%Y-%m}-{key}.zip"
+        if old and PAIR_ASSET.fullmatch(old["pair"])[2] == key:
+            pair = old["pair"]
+        cache.roots[pair] = output
+        cache.inventories[pair] = hashes
+        pilot_key = digest({k: v for k, v in hashes.items()
+                            if k in shell or k in ("data/v1/latest.json", "data/v1/health.json")})
+        bridge = old.get("bridge")
+        expiry_due = (bridge and freeze and retire and not bridge["retired"]
+                      and now.astimezone(IST).date() >= parse_iso_date(bridge["sunset"]))
+        changed = (old.get("pair") != pair or pin != old.get("pin") or bool(expiry_due)
+                   or freeze != old.get("frozen", False) or frozen_pair != old.get("frozenPilotPair"))
+        record = retention_plan(old, chains, pair, ids, pilot_key, now, pin, retire, freeze) if changed else dict(old)
+        if freeze:
+            record["frozenPilotPair"] = frozen_pair
+        record["shellDigest"] = digest(shell)
+        if old and old.get("shellDigest") != record["shellDigest"]:
+            # Data-only and repeated deployments cannot evict the previous distinct shell.
+            record["previousShell"] = old["pair"]
+        elif old.get("previousShell"):
+            record["previousShell"] = old["previousShell"]
+        elif legacy_pair and legacy_pair != pair:
+            record["previousShell"] = legacy_pair
+        if record["bridge"] and not old.get("bridge") and old.get("legacyAt"):
+            if now < parse_timestamp(old["legacyAt"]) + timedelta(hours=48):
+                raise ValueError("First dual release needs 48 hours of pilot deployment inventories")
+        if old.get("legacyAt"):
+            record["legacyAt"] = old["legacyAt"]
+        elif not old and origin[1] is not None:
+            if "v2" in ids:
+                raise ValueError("Record the served pilot before starting the 48-hour bridge inventory")
+            record["legacyAt"] = timestamp(now + ROLLOUT_WINDOW)
+        if record["bridge"] and any(not PAIR_ASSET.fullmatch(name) for name in record["bridge"]["pins"]):
+            raise ValueError("A required legacy pilot has no inventoried shell pair. Keep the pilot served until "
+                             "all preceding 48-hour advertisements and the served predecessor have shell inventories.")
+        refs = [(schema, ref) for schema, chain in record["chains"].items() for ref in chain]
+        refs.extend(("v2", ref) for ref in record.get("withdrawnV2", []))
+        refs.extend(("v1", {"asset": name, "id": rid})
+                    for name, rid in (record.get("bridge") or {}).get("pins", {}).items())
+        prefixes = defaultdict(set)
+        for schema, ref in refs:
+            prefix = revision_root(output, schema, ref["id"]).relative_to(output).as_posix() + "/"
+            prefixes[ref["asset"]].add(prefix)
+        if record.get("previousShell"):
+            prefixes.setdefault(record["previousShell"], set())
+        expected = hashes.copy()
+        for asset, roots in prefixes.items():
+            source = cache.restore(asset)
+            objects = cache.inventories[asset]
+            for prefix in roots:
+                if prefix + "manifest.json" not in objects:
+                    raise ValueError(f"Missing retained release {prefix}")
+            families = ("assets/", *roots)
+            for name, checksum in objects.items():
+                if not name.startswith(families):
+                    continue
+                if name in expected:
+                    if expected[name] != checksum:
+                        raise ValueError(f"Immutable object collision: {name}")
+                else:
+                    copy_object(source / name, output / name)
+                    expected[name] = checksum
+        files = {ref["id"]: sorted(path.relative_to(output).as_posix() for path in regular_files(
+            revision_root(output, "v1", ref["id"]))) for ref in record["chains"]["v1"]}
+        write_json(output / DEPLOYMENT_FILES, {"releaseId": ids["v1"], "releases": files})
+        write_json(output / RETENTION, record)
+        expected.update(inventory(output, (output / DEPLOYMENT_FILES, output / RETENTION)))
+        site_budget(output, expected=expected)
+        if changed and "v2" in sources and not pin:
+            cold_gate(output)
+        if deployment_base(served) != origin:
+            raise ValueError("Deployment race: served inventory changed during assembly")
+        check_served_pointers(served, origin)
+        if legacy_pair and served(Path("sw.js")) != (cache.roots[legacy_pair] / "sw.js").read_bytes():
+            raise ValueError("Deployment race: served legacy shell changed during assembly")
+        if changed:
+            archive = work / pair
+            write_bundle(output, archive, hashes)
+            deployment = work / f"deployment-{digest(record)}.json"
+            write_json(deployment, record)
+            if legacy_pair and legacy_pair != pair:
+                legacy_zip = work / legacy_pair
+                write_bundle(cache.roots[legacy_pair], legacy_zip, cache.inventories[legacy_pair])
+                storage.upload(f"data-archive-{PAIR_ASSET.fullmatch(legacy_pair)[1]}", [legacy_zip])
+            storage.upload(f"data-archive-{PAIR_ASSET.fullmatch(pair)[1]}", [archive, deployment])
+        print(f"Deployment inventory deployment-{digest(record)}.json")
+        print(f"Pages pair {pair}. Bridge sunset {(record['bridge'] or {}).get('sunset', 'pending')}")
+        install_site(output, site)
+        if os.environ.get("GITHUB_OUTPUT"):
+            action_output("rollout_by", str(int((now + ROLLOUT_WINDOW).timestamp())))
+            action_output("base_path", str(origin[0]))
+            action_output("base_digest", digest(origin[1]) if origin[1] is not None else "missing")
+        return changed
+
+
+def action_output(name, value):
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print(f"{name}={value}", file=output)
+    else:
+        print(f"{name}={value}")
 
 
 def main() -> None:
@@ -365,6 +1163,9 @@ def main() -> None:
     get = commands.add_parser("get-bundle")
     get.add_argument("site", type=Path)
     get.add_argument("--name", default="")
+    control = commands.add_parser("promotion-pin")
+    control.add_argument("--pair", default="")
+    control.add_argument("--clear", action="store_true")
     restore = commands.add_parser("restore-archive")
     restore.add_argument("archive", type=Path)
     restore.add_argument("site", type=Path)
@@ -379,10 +1180,16 @@ def main() -> None:
     deployment = commands.add_parser("prepare-deployment")
     deployment.add_argument("site", type=Path)
     deployment.add_argument("pages_url")
+    deployment.add_argument("--pin", default="")
+    deployment.add_argument("--promote-v2", action="store_true")
+    deployment.add_argument("--restore-capture", action="store_true")
+    deployment.add_argument("--freeze-v1", action="store_true")
+    deployment.add_argument("--retire-bridge", action="store_true")
     save = commands.add_parser("save")
     save.add_argument("archive", type=Path)
     save.add_argument("site", type=Path)
     save.add_argument("previous", type=Path)
+    save.add_argument("--v2-stage", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "recover":
@@ -393,17 +1200,27 @@ def main() -> None:
                            CaptureError("aws_role_assumption_failed"), record_historical_attempt=True)
             return
         releases = Releases()
-        if args.command == "get-bundle":
+        if args.command == "promotion-pin":
+            pin = releases.promotion_pin(args.pair, args.clear)
+            action_output("pin", pin)
+        elif args.command == "get-bundle":
             releases.get_bundle(args.site, args.name)
         elif args.command == "restore-archive":
             releases.restore_archive(args.archive, args.site, args.date)
         elif args.command == "prepare-deployment":
-            releases.prepare_deployment(args.site, args.pages_url)
+            changed = releases.prepare_deployment(
+                args.site, args.pages_url, require_shell=True, pin=args.pin, promote=args.promote_v2,
+                freeze=args.freeze_v1, retire=args.retire_bridge, restore_capture=args.restore_capture)
+            action_output("changed", str(changed).lower())
         else:
             month = utc_now().astimezone(IST).strftime("%Y-%m")
             name = f"bundle-{month}-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}.zip"
-            releases.save(args.archive, args.site, args.previous, name)
+            releases.save(args.archive, args.site, args.previous, name, v2_stage=args.v2_stage)
     except (OSError, ValueError, KeyError, TypeError, BadZipFile, subprocess.CalledProcessError) as error:
+        if args.command in ("prepare-deployment", "get-bundle"):
+            print("::error title=Release budget incident::Bundle restore or deployment validation failed")
+            if args.command == "get-bundle" and args.site.is_dir():
+                site_budget(args.site, enforce=False)
         parser.exit(1, f"Release storage failed: {error}\n")
 
 

@@ -269,7 +269,7 @@ class ReleaseTests(unittest.TestCase):
 
         def public_pages(request, *, timeout):
             relative = urlsplit(request.full_url).path.removeprefix("/mandi-pulse/")
-            self.assertTrue(relative.startswith("data/v1/"))
+            self.assertTrue(relative.startswith("data/v1/") or relative == "data/v2/latest.json")
             path = served / relative
             if not path.is_file():
                 raise HTTPError(request.full_url, 404, "Not found", {}, None)
