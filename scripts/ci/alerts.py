@@ -4,10 +4,10 @@ import argparse
 import json
 import os
 import re
-import sys
 import subprocess
+import sys
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from http.client import HTTPException
@@ -17,21 +17,28 @@ from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urljoin
 from urllib.request import Request, urlopen
+from zipfile import BadZipFile, ZipFile
 
 from pipeline.archive import Receipt
-from pipeline.codec import IST, ROOT, parse_iso_date, parse_timestamp, read_json, utc_now
-from pipeline.collect import SOURCES
+from pipeline.codec import IST, ROOT, decode, digest, parse_iso_date, parse_timestamp, read_json, utc_now
+from pipeline.collect import SOURCES, SourceId
 from pipeline.coverage import Registry
-from pipeline.slot import ControlReleases, Journal, Schedule
-from scripts.ci.releases import Releases
+from pipeline.reporting import CROP_REPORT_WINDOW_DAYS
+from pipeline.screen import screen_receipt
+from pipeline.slot import SNAPSHOT, ControlReleases, Journal, Schedule
+from scripts.ci.releases import BUNDLE_ASSET, INVENTORY, PAIR_ASSET, RETENTION, Releases
 
 LATEST_URL = "https://deepakkmeena9414.github.io/mandi-pulse/data/v1/latest.json"
 PAGES = LATEST_URL.removesuffix("data/v1/latest.json")
 CAPTURE_RUNS = "/actions/workflows/capture.yml/runs"
 FAILED = {"failure", "timed_out", "startup_failure"}
 LIVE_STEP = "Collect, screen, archive and publish"
+SLOT_LIVE_STEP = "Run and commit the reserved two-feed slot"
+SAVED_BUNDLE = "Confirm capture bundle saved"
 ARCHIVE_STEP = "Rebuild the public bundle from the archived receipt"
 SLOT_ARCHIVE_STEP = "Rebuild the slot bundle from verified archive receipts"
+DISPATCH_INPUT_STEPS = {"Validate the trigger and reserve slot allowance",
+                        "Restore raw history and resolve the target date"}
 READ_ERRORS = (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError)
 GOOD_CHECKS = {"ok", "unchanged"}
 DAY = timedelta(days=1)
@@ -48,7 +55,7 @@ def request_json(url: str, *, token: str | None = None, method: str = "GET", pay
         request.add_header("X-GitHub-Api-Version", "2022-11-28")
     try:
         with urlopen(request, timeout=15) as response:
-            return json.load(response)
+            return decode(response.read())
     except HTTPError as error:
         error.close()
         raise
@@ -189,7 +196,8 @@ class GitHub:
 
 
 def watchdog(github: GitHub, *, public: tuple[dict, dict] | None = None,
-             checked_at: datetime | None = None, schedule: Schedule | None = None) -> datetime | None:
+             checked_at: datetime | None = None, schedule: Schedule | None = None,
+             retention: dict | None = None) -> datetime | None:
     # Keep the pilot freshness check usable on its own. The hosted watchdog
     # supplies the already verified public pointer and its matching health.
     if public is None:
@@ -207,9 +215,14 @@ def watchdog(github: GitHub, *, public: tuple[dict, dict] | None = None,
     health_live = False
     if health is not None:
         issue = github.open_issue("data-stale")
-        verified, status = pilot_run_evidence(github, freshness, checked_at)
+        _, status = pilot_run_evidence(github, freshness, checked_at)
         summary(status)
-        health_live = public_live(manifest, health) and health.get("status") == "ok"
+        health_live = (public_live(manifest, health) and health.get("status") == "ok"
+                       and dated_observation(manifest, health, {"targetDate": str(freshness.expected.date())}))
+        if not freshness.stale:
+            verified = (health_live and freshness.fetched.astimezone(IST).date() == freshness.arrival
+                        and live_publication_verified(github, freshness.fetched, checked_at,
+                                                      public=public, retention=retention))
         if not freshness.stale and (not verified or not health_live):
             if issue:
                 summary("Pilot data looks current. Live recovery evidence is still unknown.")
@@ -273,6 +286,7 @@ INCIDENT_TITLES = {
     "historical-collapse": "Historical final held for reporting collapse",
     "source-attempt": "Supplemental live source check failed",
     "state-reporting": "State reporting anomaly",
+    "screening-anomaly": "Receipt screening anomaly",
     "pages-publish": "Public Pages release failed verification",
     "archive-recovery": "Mandi archive recovery failed",
 }
@@ -448,7 +462,26 @@ def read_public(schema: int, checked_at: datetime) -> tuple[dict, dict]:
             parse_iso_date(health["targetDate"])
             if not isinstance(health["status"], str):
                 raise ValueError("Invalid public attempt outcome")
+            if not isinstance(health["missingDates"], list):
+                raise ValueError("Missing pilot date coverage")
+            for day in health["missingDates"]:
+                parse_iso_date(day)
         else:
+            days = manifest["days"]
+            if not isinstance(days, list) or not days:
+                raise ValueError("Missing national date coverage")
+            covered = [parse_iso_date(item["date"]) for item in days]
+            if (covered != sorted(set(covered)) or covered[-1].isoformat() != manifest["arrivalDate"]
+                    or (covered[-1] - covered[0]).days >= CROP_REPORT_WINDOW_DAYS):
+                raise ValueError("Invalid national date horizon")
+            for day, item in zip(covered, days):
+                status, receipt = item["dayStatus"], item["historicalReceiptId"]
+                if status == "so_far" and receipt is None and item["finalizedAt"] is None:
+                    continue
+                if (status != "final" or not isinstance(receipt, str) or not re.fullmatch(r"[0-9a-f]{64}", receipt)
+                        or not day < _public_timestamp(item["finalizedAt"]).astimezone(IST).date()
+                        or _public_timestamp(item["finalizedAt"]) > _public_timestamp(manifest["fetchedAt"])):
+                    raise ValueError("Invalid national date status")
             _public_timestamp(health["dueSlot"]["scheduledAt"])
             if (health["dueSlot"]["status"] not in {"pending", "ok", "late", "failed"}
                     or not isinstance(health["feeds"], list)):
@@ -475,15 +508,55 @@ def public_live(manifest: dict, health: dict) -> bool:
     return (manifest.get("captureKind") != "seed" and health.get("deploymentNote") != "operator_rollback")
 
 
-def slot_attempts(health: dict, journal: dict | None) -> list[dict]:
-    attempts = []
+def dated_observation(manifest: dict, health: dict, item: dict) -> bool:
+    target = item["targetDate"]
+    arrival = parse_iso_date(manifest["arrivalDate"])
+    if not 0 <= (arrival - parse_iso_date(target)).days < CROP_REPORT_WINDOW_DAYS:
+        return False
+    if manifest["schemaVersion"] == 1:
+        return target not in health["missingDates"]
+    entry = next((day for day in manifest["days"] if day["date"] == target), None)
+    return entry is not None and (item["sourceId"] != "historical" or (
+        entry["dayStatus"] == "final" and entry["historicalReceiptId"] == item["receiptSha256"]))
+
+
+def journal_retry_attempts(journal: Journal, schedule: Schedule, checked_at: datetime) -> Iterator[dict]:
+    """Read overwritten checks from immutable commits, including across IST month rollover."""
+    state = journal.state
+    keys = {check.slot.isoformat() for check in due_checks(schedule, checked_at)} & state["slots"].keys()
+    sequence = state.get("sequence", 0)
+    for tag in sorted(journal.storage.releases, reverse=True):
+        if not keys:
+            break
+        snapshots = sorted(((int(match[1]), match[2], asset)
+                            for name, asset in journal.storage.assets(tag).items()
+                            if (match := SNAPSHOT.fullmatch(name)) and int(match[1]) < sequence), reverse=True)
+        for number, checksum, asset in snapshots:
+            if number != sequence - 1:
+                raise ValueError("Incomplete prior journal sequence")
+            old = decode(journal.read_asset(asset, checksum))
+            if old["sequence"] != number:
+                raise ValueError("Prior journal sequence mismatch")
+            slots = old["slots"]
+            keys &= slots.keys()
+            for key in keys:
+                yield from slots[key].get("attempts", ())
+            sequence = number
+            if not keys:
+                return
+
+
+def slot_attempts(health: dict, journal: dict | None, *, prior: Iterable[dict] = ()) -> list[dict]:
+    attempts = list(prior)
     if journal:
         for slot in journal["slots"].values():
             attempts.extend(slot.get("attempts", ()))
     attempts.extend(health.get("slotHealth", {}).get("attempts", ()))
     for source in health.get("sourceAttempts", {}).values():
         attempts.extend(source.values())
-    return [item for item in attempts if item["purpose"] == "due"]
+    unique = {(item["slot"], item["sourceId"], item["targetDate"], item["attemptedAt"]): item
+              for item in attempts if item["purpose"] == "due"}
+    return list(unique.values())
 
 
 @dataclass(frozen=True)
@@ -526,7 +599,13 @@ def attempt_visible(item: dict, public_through: datetime | None,
 def source_signals(schedule: Schedule, checked_at: datetime, attempts: list[dict],
                    arrival: date | None, public_through: datetime | None,
                    delivery: dict[str, str], *, rollback: bool = False,
-                   by_feed: dict[tuple[str, str], datetime] | None = None) -> list[Signal]:
+                   by_feed: dict[tuple[str, str], datetime] | None = None,
+                   fallback_health: bool = False,
+                   has_observation: Callable[[dict], bool] | None = None) -> list[Signal]:
+    def published(item: dict) -> bool:
+        return (arrival is not None and arrival >= parse_iso_date(item["targetDate"])
+                and (has_observation is None or has_observation(item)))
+
     signals = []
     for check in due_checks(schedule, checked_at):
         key = check.slot.isoformat(timespec="seconds")
@@ -544,20 +623,29 @@ def source_signals(schedule: Schedule, checked_at: datetime, attempts: list[dict
             first = parse_timestamp(first_good["attemptedAt"])
             status = latest["status"]
             detail = f"{prefix}. {status} at {observed.astimezone(IST).isoformat()}"
+            if first < observed:
+                detail += f". First verified check at {first.astimezone(IST).isoformat()}"
+            dated = published(latest)
+            visible = dated and attempt_visible(latest, public_through, by_feed)
             if first > deadline and check.source == "historical":
-                late = f"{prefix}. First verified check visible at {first.astimezone(IST).isoformat()}, after deadline."
+                late = f"{prefix}. First verified check at {first.astimezone(IST).isoformat()}, after deadline."
                 signals.append(Signal(check.label, check.source, first, late + " " + delivery.get(key, "")))
                 summary(late)
             else:
                 if first > deadline:
                     detail += " The check completed after deadline."
                 summary(detail)
-                if arrival is not None and arrival >= check.target and attempt_visible(latest, public_through, by_feed):
-                    stamp = max(observed, deadline) + timedelta(microseconds=1)
+                stamp = max(observed, deadline) + timedelta(microseconds=1)
+                if visible:
                     signals.append(Signal(check.label, check.source, stamp, detail, True))
-            if not rollback and arrival is not None and (
-                arrival < check.target or not attempt_visible(latest, public_through, by_feed)
-            ):
+                elif not rollback and arrival is not None and not dated:
+                    gap = f"{detail}. Pages lacks the required dated observation."
+                    summary(gap)
+                    signals.append(Signal(check.label, check.source, max(observed, deadline), gap))
+            if visible:
+                signals.append(Signal("pages-publish", check.label, observed + timedelta(microseconds=1),
+                                      f"Verified {check.source} check and dated observation on Pages.", True))
+            elif not rollback and arrival is not None:
                 signals.append(Signal("pages-publish", check.label, observed,
                                       f"{detail}. Pages has yet to serve this live source check."))
             continue
@@ -575,6 +663,9 @@ def source_signals(schedule: Schedule, checked_at: datetime, attempts: list[dict
                 summary(detail)
                 continue
             stamp = max(observed, deadline)
+        elif fallback_health:
+            summary(f"{prefix}. Source outcome unknown. Public health does not cover this slot.")
+            continue
         else:
             detail = f"{prefix}. No verified live check for this source, date and slot."
             stamp = deadline
@@ -596,7 +687,7 @@ def source_signals(schedule: Schedule, checked_at: datetime, attempts: list[dict
             path = f"historical {target}"
         else:
             path = None
-        visible = arrival and arrival >= target and attempt_visible(item, public_through, by_feed)
+        visible = published(item) and attempt_visible(item, public_through, by_feed)
         if path and item["status"] in {"failed", "partial"}:
             reason = re.sub(r"[^a-z0-9_]", "", item.get("reason") or item["status"])[:80]
             detail = f"{item['slot']} {source} {target} check failed with {reason}."
@@ -646,32 +737,104 @@ def state_signals(check: DueCheck, current: dict, prior: list[dict],
 
 
 def compare_states(schedule: Schedule, checked_at: datetime, attempts: list[dict],
-                   counts: Callable[[dict], Counter], public_through: datetime | None,
-                   by_feed: dict[tuple[str, str], datetime] | None) -> list[Signal]:
+                   counts: "ArchivedStateCounts", public_through: datetime | None,
+                   by_feed: dict[tuple[str, str], datetime] | None, *,
+                   has_observation: Callable[[dict], bool] | None = None) -> list[Signal]:
     signals = []
     for check in due_checks(schedule, checked_at):
         comparable = {}
         for item in attempts:
             target = parse_iso_date(item["targetDate"])
             slot = parse_timestamp(item["slot"]).astimezone(IST)
+            observed = parse_timestamp(item["attemptedAt"])
             if (item["sourceId"] != check.source or slot.time() != check.slot.time() or target > check.target
+                    or not slot <= observed <= checked_at
                     or slot.date() != target + (DAY if check.source == "historical" else timedelta())
                     or (target.weekday() >= 5) != (check.target.weekday() >= 5)):
                 continue
             old = comparable.get(target)
-            if old is None or item["attemptedAt"] > old["attemptedAt"]:
+            if old is None or observed > parse_timestamp(old["attemptedAt"]):
                 comparable[target] = item
         current = comparable.pop(check.target, None)
         if not current or not good_attempt(current, check.target, check.source):
             continue
         prior = [comparable[day] for day in sorted(comparable, reverse=True)
                  if good_attempt(comparable[day], day, check.source)][:8]
+        may_recover = (attempt_visible(current, public_through, by_feed)
+                       and (has_observation is None or has_observation(current)))
         try:
-            signals.extend(state_signals(check, current, prior, counts,
-                                         may_recover=attempt_visible(current, public_through, by_feed)))
+            signals.extend(state_signals(check, current, prior, counts, may_recover=may_recover))
+            if len(prior) >= 3:
+                signals.extend(screening_signals(check, current, prior, counts.screening, may_recover=may_recover))
         except (subprocess.CalledProcessError, *READ_ERRORS):
             summary(f"{check.source} {check.slot:%H:%M} IST state reporting unknown. Raw receipt verification failed.")
     return signals
+
+
+@dataclass(frozen=True)
+class ScreeningCounts:
+    conflict_keys: int
+    unit_labels: frozenset[str]
+    unresolved_identities: int
+
+
+def screening_signals(check: DueCheck, current: dict, prior: list[dict], screening: Callable[[dict], ScreeningCounts],
+                      *, may_recover: bool) -> list[Signal]:
+    limits = read_json(ROOT / "config/capture-schedule.json")["screeningAnomaly"]
+    actual = screening(current)
+    samples = [screening(item) for item in prior]
+    conflicts = median(sample.conflict_keys for sample in samples)
+    identities = median(sample.unresolved_identities for sample in samples)
+    known_labels = frozenset().union(*(sample.unit_labels for sample in samples))
+    new_labels = len(actual.unit_labels - known_labels)
+    metrics = (
+        ("conflict keys", actual.conflict_keys >= limits["minimumConflictKeys"]
+         and actual.conflict_keys > limits["conflictBaselineMultiplier"] * conflicts,
+         f"{actual.conflict_keys} conflict keys, median {conflicts:g}"),
+        ("unit labels", new_labels >= limits["minimumNewUnitLabels"],
+         f"{new_labels} new unit labels out of {len(actual.unit_labels)} pending labels"),
+        ("unresolved identities", actual.unresolved_identities - identities >= limits["minimumIdentityIncrease"],
+         f"{actual.unresolved_identities} unresolved identities, median {identities:g}"),
+    )
+    stamp = parse_timestamp(current["attemptedAt"])
+    prefix = f"{check.source} {check.slot:%H:%M}"
+    signals = []
+    for metric, anomalous, detail in metrics:
+        if anomalous or may_recover:
+            signals.append(Signal("screening-anomaly", f"{prefix} {metric}", stamp,
+                                  f"{prefix} IST {check.target}: {detail}. {current['receivedRows']} raw rows, "
+                                  f"{len(samples)} comparable checks.", not anomalous))
+    return signals
+
+
+def receipt_screening(rows: list[dict], day: date, source: SourceId, registry: Registry) -> ScreeningCounts:
+    screen = screen_receipt(rows, day, adapt=SOURCES[source].adapt)
+    unit_labels = set()
+    unresolved = set()
+    states, districts, markets = {}, {}, {}
+    commodity_codes = {report: set() for report in screen.reports}
+    for lot, disposition in screen.lots.items():
+        commodity_codes[lot[:3], lot[3]].update(disposition.commodity_codes)
+    for (source_market, label), codes in commodity_codes.items():
+        state, district, _ = source_market
+        if state not in states:
+            states[state] = registry.resolve_state(state, feed=source, on=day).entity_id
+        place = state, district
+        if place not in districts:
+            districts[place] = registry.resolve_district(place, feed=source, on=day).entity_id
+        if source_market not in markets:
+            markets[source_market] = registry.resolve_market(source_market, feed=source, on=day).entity_id
+        for code in codes or {None}:
+            commodity = registry.resolve_commodity(label, feed=source, on=day, state_id=states[state],
+                                                   market_id=markets[source_market], code=code)
+            if commodity.entity_id is None or commodity.reason_code == "commodity_code_unreviewed":
+                unresolved.add(("commodity", label, code))
+            if commodity.reason_code in {"unknown_commodity", "outside_reviewed_scope", "unit_pending_review"}:
+                unit_labels.add(label)
+    for family, identities in (("state", states), ("district", districts), ("market", markets)):
+        unresolved.update((family, label) for label, resolved in identities.items() if resolved is None)
+    incomplete = sum("missing_identity" in item.reasons for item in screen.incomplete.values())
+    return ScreeningCounts(screen.counts["receiptConflictKeys"], frozenset(unit_labels), len(unresolved) + incomplete)
 
 
 class ArchivedStateCounts:
@@ -681,7 +844,7 @@ class ArchivedStateCounts:
         self.registry = Registry(ROOT / "config/registry")
         self.cache = {}
 
-    def __call__(self, item: dict) -> Counter:
+    def metrics(self, item: dict) -> tuple[Counter, ScreeningCounts]:
         day = parse_iso_date(item["targetDate"])
         ref = item["receiptSha256"]
         key = day, ref
@@ -691,28 +854,35 @@ class ArchivedStateCounts:
             path = directory / f"{ref}.json"
             self.storage.download(assets[f"{day}-capture-{ref}.json"], path)
             receipt = Receipt.read(directory, path)
-            if (receipt.is_seed or receipt.source != item["sourceId"] or receipt.total != item["receivedRows"]
-                    or receipt.metadata["updated_date"] != item["sourceUpdatedAt"]
-                    or receipt.fetched_at > parse_timestamp(item["attemptedAt"])):
-                raise ValueError("Archive receipt and live health disagree")
             raw = receipt.raw_path
             if not raw.exists():
                 self.storage.download(assets[f"{day}-{raw.name}"], raw)
+            rows = receipt.read_records()
             state_field = dict(SOURCES[receipt.source].fields)["state"]
-            labels = Counter(row.get(state_field) for row in receipt.read_records())
+            labels = Counter(row[state_field] for row in rows if isinstance(row.get(state_field), str))
             counts = Counter()
             for label, count in labels.items():
-                if isinstance(label, str):
-                    state = self.registry.resolve_state(label, feed=receipt.source, on=day).entity_id
-                    if state is not None:
-                        counts[state] += count
-            self.cache[key] = counts
-        return self.cache[key]
+                state = self.registry.resolve_state(label, feed=receipt.source, on=day).entity_id
+                if state is not None:
+                    counts[state] += count
+            self.cache[key] = receipt, counts, receipt_screening(rows, day, receipt.source, self.registry)
+        receipt, counts, screening = self.cache[key]
+        if (receipt.is_seed or receipt.source != item["sourceId"] or receipt.total != item["receivedRows"]
+                or receipt.metadata["updated_date"] != item["sourceUpdatedAt"]
+                or receipt.fetched_at > parse_timestamp(item["attemptedAt"])):
+            raise ValueError("Archive receipt and live health disagree")
+        return counts, screening
+
+    def __call__(self, item: dict) -> Counter:
+        return self.metrics(item)[0]
+
+    def screening(self, item: dict) -> ScreeningCounts:
+        return self.metrics(item)[1]
 
 
 def capture_steps(github: GitHub, run: dict) -> list[dict]:
     run_id, attempt = _attempt_id(run)
-    return [step for job in github.pages(f"/actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
+    return [{**step, "job_id": job.get("id")} for job in github.pages(f"/actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
             for step in job.get("steps", [])]
 
 
@@ -775,31 +945,92 @@ def public_slot_clock(health: dict, checked_at: datetime) -> datetime | None:
     return finished
 
 
-def live_publication_verified(github: GitHub, through: datetime, checked_at: datetime) -> bool:
-    """Disallow closure when a newer archive-only bundle may account for the public view."""
+def recent_capture_assets(storage: Releases, through: datetime, checked_at: datetime) -> list[dict]:
+    # The bundle names use the attempt's IST month, including reruns of old requests.
+    oldest = through.astimezone(IST).strftime("%Y-%m")
+    assets = [asset for tag in storage.releases if tag[-7:] >= oldest
+              for name, asset in storage.assets(tag).items()
+              if BUNDLE_ASSET.fullmatch(name) and asset["state"] == "uploaded"
+              and through <= parse_timestamp(asset["created_at"]) <= checked_at]
+    return sorted(assets, key=lambda asset: (parse_timestamp(asset["created_at"]), asset["id"]), reverse=True)
+
+
+def bundle_matches(storage: Releases, asset: dict, public: tuple[dict, dict], workspace: Path) -> bool:
+    manifest, health = public
+    base = f"data/v{manifest['schemaVersion']}"
+    expected = {f"{base}/latest.json": digest(manifest), f"{base}/health.json": digest(health)}
+    path = workspace / "candidate.zip"
+    storage.download(asset, path)
+    with ZipFile(path) as archive:
+        inventory = decode(archive.read(INVENTORY))
+        if inventory["version"] != 1:
+            raise ValueError("Unknown capture bundle inventory")
+        return (all(inventory["files"].get(name) == sha for name, sha in expected.items())
+                and decode(archive.read(f"{base}/latest.json")) == manifest
+                and decode(archive.read(f"{base}/health.json")) == health)
+
+
+def live_publication_verified(github: GitHub, through: datetime, checked_at: datetime, *,
+                              public: tuple[dict, dict], retention: dict | None = None) -> bool:
+    """Find an attempt whose saved bundle matches the served pointer and health."""
     if through < checked_at - DAY:
         return False
-    # A manual run can have been queued before the last live check and finish after it.
-    runs = run_listing(github, "capture.yml", "workflow_dispatch", checked_at - DAY, checked_at)
-    if runs is None:
-        return False
-    for run in runs:
-        if (run["display_title"] != "Capture mandi data (manual)" or run["status"] != "completed"
-                or parse_timestamp(run["updated_at"]) <= through):
-            continue
-        try:
-            steps = capture_steps(github, run)
-        except READ_ERRORS:
-            return False
-        if archive_path(steps):
-            successful = {step["name"] for step in steps if step["conclusion"] == "success"}
-            if "Confirm capture bundle saved" in successful or "Capture outcome verified-recovery" in successful:
+    try:
+        storage = Releases()
+        assembled_at = checked_at
+        if retention is not None:
+            month = PAIR_ASSET.fullmatch(retention["pair"])[1]
+            record_digest = digest(retention)
+            record = storage.assets(f"data-archive-{month}")[f"deployment-{record_digest}.json"]
+            if record["state"] != "uploaded" or record.get("digest") not in (None, f"sha256:{record_digest}"):
                 return False
-    return True
+            assembled_at = parse_timestamp(record["created_at"])
+            if not through <= assembled_at <= checked_at:
+                return False
+        assets = recent_capture_assets(storage, through, assembled_at)
+        with TemporaryDirectory() as directory:
+            for asset in assets:
+                if not bundle_matches(storage, asset, public, Path(directory)):
+                    continue
+                run_id, attempt = map(int, asset["name"].removesuffix(".zip").rsplit("-", 2)[1:])
+                run = _capture_attempt(github, run_id, attempt)
+                started = parse_timestamp(run["run_started_at"])
+                uploaded = parse_timestamp(asset["created_at"])
+                finished = parse_timestamp(run["updated_at"])
+                if not started <= through <= uploaded <= finished <= checked_at:
+                    return False
+                steps = capture_steps(github, run)
+                outcome = _reported_outcome(steps)
+                successful = {step["name"] for step in steps if step["conclusion"] == "success"}
+                return (not archive_path(steps) and (not outcome or outcome[0] in {"success", "failure"})
+                        and SAVED_BUNDLE in successful and bool({LIVE_STEP, SLOT_LIVE_STEP} & successful))
+    except (subprocess.CalledProcessError, BadZipFile, *READ_ERRORS):
+        pass
+    return False
 
 
 DEPLOY_GATE = "Assemble and gate the complete Pages site"
-DEPLOY_STEPS = {"Confirm Pages still serves the assembly base", "Deploy to GitHub Pages"}
+DEPLOY_STEP = "Deploy to GitHub Pages"
+DEPLOY_STEPS = {"Confirm Pages still serves the assembly base", DEPLOY_STEP, "Upload artifact"}
+
+
+def failed_after_assembly(steps: list[dict], outcomes: dict) -> bool:
+    if outcomes.get(DEPLOY_GATE) != "success":
+        return False
+    gate = next(step for step in steps if step["name"] == DEPLOY_GATE)
+    deploy = next((step for step in steps if step["name"] == DEPLOY_STEP), {})
+    for step in steps:
+        if step["conclusion"] not in FAILED:
+            continue
+        if step["name"] in DEPLOY_STEPS or "actions/upload-pages-artifact@" in step["name"]:
+            return True
+        if gate.get("completed_at") and step.get("started_at"):
+            assembly_end = parse_timestamp(gate["completed_at"])
+            failed_start = parse_timestamp(step["started_at"])
+            if assembly_end <= failed_start and (not deploy.get("started_at")
+                                                  or failed_start <= parse_timestamp(deploy["started_at"])):
+                return True
+    return False
 
 
 def deployment_signals(github: GitHub, checked_at: datetime, live_at: datetime | None) -> tuple[list[Signal], bool]:
@@ -829,11 +1060,11 @@ def deployment_signals(github: GitHub, checked_at: datetime, live_at: datetime |
         if outcomes.get(DEPLOY_GATE) in FAILED:
             summary(f"Pages release gate blocked {link}. Check the existing release-budget issue.")
             return [], True
-        if any(outcomes.get(step) in FAILED for step in DEPLOY_STEPS):
+        if failed_after_assembly(steps, outcomes):
             detail = f"Pages deployment failed after assembly. Inspect {link} and the last served pair."
             summary(detail)
             return [Signal("pages-publish", "deploy", stamp, detail)], False
-        if outcomes.get("Deploy to GitHub Pages") == "success" and outcomes.get(DEPLOY_GATE) == "success":
+        if outcomes.get(DEPLOY_STEP) == "success" and outcomes.get(DEPLOY_GATE) == "success":
             if live_at is None or run["event"] == "workflow_dispatch":
                 return [], False
             detail = f"Pages assembly and deployment succeeded on {link}, and live public paths agree."
@@ -851,36 +1082,67 @@ def deployment_signals(github: GitHub, checked_at: datetime, live_at: datetime |
     return [], False
 
 
+def served_retention(pilot: dict, health: dict, checked_at: datetime) -> tuple[dict | None, dict[str, str]]:
+    try:
+        record = request_json(f"{PAGES}{RETENTION.as_posix()}?watchdog={int(checked_at.timestamp())}")
+        chains, pair, pin = record["chains"], record["pair"], record["pin"]
+        if (type(record["format"]) is not int or record["format"] != 1 or not PAIR_ASSET.fullmatch(pair)
+                or (pin != "" and not PAIR_ASSET.fullmatch(pin))
+                or bool(pin) != (health.get("deploymentNote") == "operator_rollback")
+                or "v1" not in chains or chains.keys() - {"v1", "v2"}):
+            raise ValueError("Invalid served retention record")
+        heads = {}
+        for schema, chain in chains.items():
+            if (not isinstance(chain, list) or not 1 <= len(chain) <= 2
+                    or len({ref["id"] for ref in chain}) != len(chain) or chain[0]["asset"] != pair
+                    or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", chain[0]["id"])):
+                raise ValueError("Invalid served retention chain")
+            heads[schema] = chain[0]["id"]
+        if heads["v1"] != pilot["releaseId"]:
+            raise ValueError("Served retention and pilot pointer disagree")
+        return record, heads
+    except HTTPError as error:
+        if error.code != 404:
+            summary("Served retention unknown. Using the configured schema expectation.")
+    except READ_ERRORS:
+        summary("Served retention unknown. Using the configured schema expectation.")
+    return None, {}
+
+
 def run_watchdog(github: GitHub, checked_at: datetime, *, clock_active: bool,
                  slot_mode: bool, national: bool) -> None:
     schedule = Schedule()
     clock, delivery = delivery_signals(github, schedule, checked_at, clock_active)
     reconcile_signals(github, clock)
     signals = []
-    pilot, pilot_health = {}, {}
-    active_manifest, active_health = {}, {}
-    for schema in (1, 2) if national else (1,):
+
+    def read_schema(schema: int, expected: str | None = None) -> tuple[dict, dict]:
         try:
             manifest, health = read_public(schema, checked_at)
+            if expected is not None and manifest["releaseId"] != expected:
+                raise BadPointer("Release identity disagrees with served retention")
+            return manifest, health
         except BadPointer as error:
             message = f"v{schema} bad public pointer. {error}."
             summary(message)
             signals.append(Signal("pages-publish", f"v{schema}-pointer", checked_at, message))
         except READ_ERRORS:
             summary(f"v{schema} public release unknown. Pages could not be read.")
-        else:
-            if schema == 1:
-                pilot, pilot_health = manifest, health
-            active_manifest, active_health = manifest, health
-    if national and active_manifest.get("schemaVersion") != 2:
-        active_manifest, active_health = {}, {}
+        return {}, {}
+
+    pilot, pilot_health = read_schema(1)
+    retention, heads = served_retention(pilot, pilot_health, checked_at) if pilot else (None, {})
+    national = "v2" in heads if heads else national
+    active_manifest, active_health = read_schema(2, heads.get("v2")) if national else (pilot, pilot_health)
     if not slot_mode:
         verified_at = None
         if pilot:
-            verified_at = watchdog(github, public=(pilot, pilot_health), checked_at=checked_at, schedule=schedule)
+            verified_at = watchdog(github, public=(pilot, pilot_health), checked_at=checked_at,
+                                   schedule=schedule, retention=retention)
             if verified_at is not None:
                 signals.append(Signal("pages-publish", "v1-pointer", verified_at,
                                       "Verified v1 public pointer, catalogue and live health.", True))
+        if pilot:
             deploy, _ = deployment_signals(github, checked_at, verified_at)
             signals.extend(deploy)
         reconcile_signals(github, signals)
@@ -888,12 +1150,19 @@ def run_watchdog(github: GitHub, checked_at: datetime, *, clock_active: bool,
 
     with TemporaryDirectory() as directory:
         workspace = Path(directory)
+        previous = []
         try:
-            journal = Journal(ControlReleases(), workspace).state
+            archive = Journal(ControlReleases(), workspace)
+            journal = archive.state
         except (subprocess.CalledProcessError, *READ_ERRORS):
             journal = None
             summary("Slot journal unknown. Checking the available live Pages health.")
-        attempts = slot_attempts(pilot_health, journal)
+        else:
+            try:
+                previous.extend(journal_retry_attempts(archive, schedule, checked_at))
+            except (subprocess.CalledProcessError, *READ_ERRORS):
+                summary("Earlier slot attempts unknown. Checking the latest journal and public health.")
+        attempts = slot_attempts(pilot_health, journal, prior=previous)
         rollback = bool((active_manifest and not public_live(active_manifest, active_health))
                         or pilot_health.get("deploymentNote") == "operator_rollback")
         through = None
@@ -916,7 +1185,9 @@ def run_watchdog(github: GitHub, checked_at: datetime, *, clock_active: bool,
                             and (*key, item["attemptedAt"]) in checked):
                         by_feed[key] = max(by_feed.get(key, stamp), stamp)
                 through = max(by_feed.values(), default=None)
-        if through is not None and not live_publication_verified(github, through, checked_at):
+        if through is not None and not live_publication_verified(github, through, checked_at,
+                                                                 public=(active_manifest, active_health),
+                                                                 retention=retention):
             through = None
             rollback = True
             summary("Public live recovery evidence is unknown or an archive-only bundle superseded it.")
@@ -929,37 +1200,32 @@ def run_watchdog(github: GitHub, checked_at: datetime, *, clock_active: bool,
                           "Late launch or Actions queue delay.")
                 delivery[slot["slot"]] = " ".join(filter(None, (delivery.get(slot["slot"]), detail)))
                 summary(detail)
+        def has_observation(item: dict) -> bool:
+            return bool(active_manifest) and dated_observation(active_manifest, active_health, item)
+
         if journal is not None or pilot_health:
-            signals.extend(source_signals(schedule, checked_at, attempts, arrival, through, delivery,
-                                          rollback=rollback, by_feed=by_feed))
+            sources = source_signals(schedule, checked_at, attempts, arrival, through, delivery,
+                                     rollback=rollback, by_feed=by_feed, fallback_health=journal is None,
+                                     has_observation=has_observation)
+            signals.extend(sources)
         else:
+            sources = []
             summary("Live source outcomes unknown. Both the slot journal and public health are unavailable.")
-        if through is not None and arrival is not None:
-            for check in due_checks(schedule, checked_at):
-                passing = [parse_timestamp(item["attemptedAt"]) for item in attempts
-                           if item["sourceId"] == check.source and item["targetDate"] == str(check.target)
-                           and item["slot"] == check.slot.isoformat(timespec="seconds")
-                           and good_attempt(item, check.target, check.source)
-                           and attempt_visible(item, through, by_feed)]
-                if passing and arrival >= check.target:
-                    signals.append(Signal("pages-publish", check.label, max(passing) + timedelta(microseconds=1),
-                                          f"Verified {check.source} health and release agree on Pages.", True))
-            if active_health.get("status") in (None, "ok") and any(
-                good_attempt(item, parse_iso_date(item["targetDate"]), item["sourceId"])
-                and parse_timestamp(item["attemptedAt"]) <= through
-                for item in attempts
-            ):
-                schema = active_manifest["schemaVersion"]
-                signals.append(Signal("pages-publish", f"v{schema}-pointer", through,
-                                      f"Verified v{schema} public pointer, catalogue and live health.", True))
+        published_due = any(item.label == "pages-publish" and item.healthy for item in sources)
+        if published_due and active_health.get("status") in (None, "ok"):
+            schema = active_manifest["schemaVersion"]
+            signals.append(Signal("pages-publish", f"v{schema}-pointer", through,
+                                  f"Verified v{schema} public pointer, catalogue and live health.", True))
         if journal:
             try:
                 counts = ArchivedStateCounts(workspace)
-                signals.extend(compare_states(schedule, checked_at, attempts, counts, through, by_feed))
+                visible_through = through if published_due else None
+                signals.extend(compare_states(schedule, checked_at, attempts, counts, visible_through, by_feed,
+                                              has_observation=has_observation))
             except (subprocess.CalledProcessError, *READ_ERRORS):
                 summary("State reporting unknown. Archive inventory could not be read.")
 
-    deploy, gate_blocked = deployment_signals(github, checked_at, through)
+    deploy, gate_blocked = deployment_signals(github, checked_at, through if published_due else None)
     publication_paths = {"historical-final", "daily-observation", "daily-evening"}
     unpublished = any(item.label == "pages-publish" and item.path in publication_paths and not item.healthy
                       for item in signals)
@@ -1053,7 +1319,54 @@ def archive_path(steps: list[dict]) -> str | None:
                  and step["conclusion"] in FAILED | {"success"}), None)
 
 
-def reconcile_archive(github: GitHub, run: dict, mode: str) -> None:
+def logged_recovery_input(github: GitHub, job_id: int) -> bool | None:
+    """Read only the recover boolean exposed in the dispatch-input step's runner log."""
+    request = Request(f"{github.api}/actions/jobs/{job_id}/logs", headers={
+        "User-Agent": "MandiPulse-Operations", "X-GitHub-Api-Version": "2022-11-28",
+    })
+    request.add_unredirected_header("Authorization", f"Bearer {github.token}")
+    try:
+        with urlopen(request, timeout=15) as response:
+            body = response.read(128 * 1024).decode("utf-8", errors="replace")
+    except HTTPError as error:
+        error.close()
+        return None
+    except READ_ERRORS:
+        return None
+    dispatch_group = in_environment = False
+    for line in body.splitlines():
+        line = re.sub(r"\x1b\[[0-9;]*m", "", line)
+        if "##[group]" in line:
+            title = line.split("##[group]", 1)[1]
+            dispatch_group = (title.startswith("Run python3 -m pipeline slot-prepare ")
+                              or title.startswith('Run if [[ "$RECOVER" == true '))
+            in_environment = False
+        elif "##[endgroup]" in line:
+            dispatch_group = in_environment = False
+        elif dispatch_group and re.search(r"(?:^|\s)env:\s*$", line):
+            in_environment = True
+        elif in_environment and (match := re.search(r"\sRECOVER: (true|false)\s*$", line)):
+            return match[1] == "true"
+    return None
+
+
+def is_archive_request(github: GitHub, run: dict, steps: list[dict],
+                       outcome: tuple[str, str | None] | None) -> bool:
+    if archive_path(steps) or outcome and outcome[0] == "verified-recovery":
+        return True
+    if run.get("event") != "workflow_dispatch":
+        return False
+    value = (run.get("inputs") or {}).get("recover")
+    if type(value) is bool or value in ("true", "false"):
+        return value is True or value == "true"
+    if run["conclusion"] not in FAILED or outcome and outcome[1] and outcome[1].startswith("slot "):
+        return False
+    job_id = next((step["job_id"] for step in steps if step["name"] in DISPATCH_INPUT_STEPS
+                   and step["conclusion"] in FAILED | {"success"} and type(step.get("job_id")) is int), None)
+    return job_id is not None and logged_recovery_input(github, job_id) is True
+
+
+def reconcile_archive(github: GitHub, run: dict, mode: str = "request") -> None:
     run_id, attempt = _attempt_id(run)
     link = f"{github.web}/actions/runs/{run_id}/attempts/{attempt}"
     healthy = run["conclusion"] == "success"
@@ -1064,8 +1377,30 @@ def reconcile_archive(github: GitHub, run: dict, mode: str) -> None:
     else:
         detail = (f"[Recovery run]({link}) failed in the archive/publish path. "
                   "Check the verified receipt, raw asset and bundle save steps.")
-    reconcile_signals(github, [Signal("archive-recovery", f"{mode} {run_id}",
-                                      parse_timestamp(run["updated_at"]), detail, healthy)])
+    modes = {mode, "request", ARCHIVE_STEP, SLOT_ARCHIVE_STEP} if healthy else {mode}
+    reconcile_signals(github, [Signal("archive-recovery", f"{path} {run_id}",
+                                      parse_timestamp(run["updated_at"]), detail, healthy) for path in sorted(modes)])
+
+
+def report_archive_request(github: GitHub, event: dict, outcome: tuple[str, str | None] | None,
+                           recent: list[dict]) -> None:
+    # A delayed notification for an older attempt can arrive after its own verified rerun.
+    newer = next((run for run in recent if run["id"] == event["id"] and run["run_attempt"] > event["run_attempt"]),
+                 None)
+    if newer is not None:
+        if newer["conclusion"] in FAILED:
+            reconcile_archive(github, newer)
+            return
+        try:
+            retry = _reported_outcome(capture_steps(github, newer))
+        except READ_ERRORS:
+            summary("Latest archive attempt outcome unknown. Check the attempt's job steps.")
+            return
+        if retry and retry[0] == "verified-recovery":
+            reconcile_archive(github, newer)
+            return
+    if event["conclusion"] in FAILED or outcome and outcome[0] == "verified-recovery":
+        reconcile_archive(github, event)
 
 
 def same_live_scope(scope: str, run: dict, failure_scope: str) -> bool:
@@ -1084,15 +1419,16 @@ def capture_result(github: GitHub, event_run: dict, *, slot_mode: bool = False) 
     link_pattern = re.escape(github.web) + r"/actions/runs/(\d+)/attempts/(\d+)"
     recoveries: dict[str, dict] = {}
     event_steps = None
+    event_archive = False
     if event_run.get("event") == "workflow_dispatch":
         try:
             event_steps = capture_steps(github, event_run)
         except READ_ERRORS:
             pass
-        if event_steps and (mode := archive_path(event_steps)):
-            outcome = _reported_outcome(event_steps)
-            if event_run["conclusion"] in FAILED or outcome and outcome[0] == "verified-recovery":
-                reconcile_archive(github, event_run, mode)
+        outcome = _reported_outcome(event_steps or [])
+        event_archive = is_archive_request(github, event_run, event_steps or [], outcome)
+        if event_archive:
+            report_archive_request(github, event_run, outcome, runs)
 
     def link(run: dict) -> str:
         run_id, attempt = _attempt_id(run)
@@ -1145,23 +1481,23 @@ def capture_result(github: GitHub, event_run: dict, *, slot_mode: bool = False) 
         run = pending.pop()
         conclusion = run["conclusion"]
         run_id, attempt = _attempt_id(run)
+        if event_archive and run_id == event_run["id"]:
+            continue
         if conclusion not in FAILED | {"success"}:
             check_previous_attempt()
             continue
+        is_event = (run_id, attempt) == _attempt_id(event_run)
         try:
-            steps = event_steps if _attempt_id(run) == _attempt_id(event_run) and event_steps is not None else (
-                capture_steps(github, run))
+            steps = event_steps if is_event and event_steps is not None else capture_steps(github, run)
         except READ_ERRORS:
             if conclusion == "success":
                 raise
             steps = []
         outcome = _reported_outcome(steps)
-        recovery_mode = archive_path(steps)
-        if recovery_mode and (conclusion in FAILED or outcome and outcome[0] == "verified-recovery"):
-            if event_steps is None and _attempt_id(run) == _attempt_id(event_run):
-                reconcile_archive(github, run, recovery_mode)
-            if conclusion == "success":
-                check_previous_attempt()
+        archive = (not is_event or event_steps is None) and is_archive_request(github, run, steps, outcome)
+        if archive:
+            if is_event:
+                report_archive_request(github, run, outcome, runs)
             continue
         if conclusion == "success":
             if outcome is not None:
@@ -1179,9 +1515,6 @@ def capture_result(github: GitHub, event_run: dict, *, slot_mode: bool = False) 
             if LIVE_STEP in successful_steps:
                 reconcile_recovery(run, None)
                 break
-            if ARCHIVE_STEP in successful_steps:
-                check_previous_attempt()
-                continue
             raise ValueError("Successful capture mode unavailable")
 
         scope = outcome[1] if outcome is not None and outcome[0] == "failure" else None
@@ -1199,7 +1532,7 @@ def capture_result(github: GitHub, event_run: dict, *, slot_mode: bool = False) 
         if slot_mode and scope and scope.startswith("slot "):
             successful_steps = {step["name"] for step in steps if step["conclusion"] == "success"}
             failed_steps = {step["name"] for step in steps if step["conclusion"] in FAILED}
-            if ({"Run and commit the reserved two-feed slot", "Confirm capture bundle saved"} <= successful_steps
+            if ({SLOT_LIVE_STEP, SAVED_BUNDLE} <= successful_steps
                     and len(failed_steps) == 1 and OUTCOME.fullmatch(next(iter(failed_steps)))):
                 summary(f"{scope} saved partial health. The watchdog owns the source deadline incidents.")
                 break

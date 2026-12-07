@@ -100,3 +100,4 @@ time,stage,model,effort,rationale,input_tokens,cached_input_tokens,output_tokens
 20261207-142834,fix-shell-retention-2,gpt-6.2-astra,high,Resume the 35d migration fixes after a network drop,2440738,2308736,12397,3643,0,01a24e81-fe5e-7733-91ca-5e5729830d4e,20261207-142834-fix-shell-retention-2.jsonl
 20261207-142836,build-mp48-health,gpt-6.2-sol,medium,Resume MP-48 health and runbook after a network drop,8137001,7896064,59886,21211,0,01a24e83-e868-7d10-a565-b1cdd9599c14,20261207-142836-build-mp48-health.jsonl
 20261207-143959,fix-shell-retention-3,gpt-6.2-astra,medium,Fix the two legacy recovery cases the PR #46 review found,1231047,1188480,4766,851,0,01a24fc4-605f-7fe2-9696-1a49ba6cf9fc,20261207-143959-fix-shell-retention-3.jsonl
+20261207-221147,fix-review-mp48,gpt-6.2-sol,high,Fix the one P1 and seven P2 findings from the MP-48 review,6396934,6254592,47868,16438,0,01a25162-05a8-7db0-911f-5ae524b2effc,20261207-221147-fix-review-mp48.jsonl
