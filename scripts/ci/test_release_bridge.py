@@ -1,0 +1,606 @@
+"""Exercise the Pages origin and monthly Releases independently on ephemeral runners."""
+
+import io
+import os
+import shutil
+import subprocess
+import time
+import unittest
+from collections import Counter
+from itertools import product
+from urllib.parse import urlsplit
+from contextlib import redirect_stdout
+from datetime import datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from pipeline.archive import write_json
+from pipeline.codec import IST, decode, digest, encode, read_json
+from pipeline.tests.test_v2_comparison import fixture_registry, fixture_window
+from pipeline.v2.comparison import AttemptHealth, build_bundle
+from scripts.ci import releases as bridge
+from scripts.ci import test_releases as legacy
+
+
+setUpModule = legacy.setUpModule
+
+
+class BridgeTests(unittest.TestCase):
+    github = legacy.ReleaseTests.github
+
+    @classmethod
+    def setUpClass(cls):
+        temporary = TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        registry, config = fixture_registry(root / "registry")
+        cls.clock = datetime(2026, 12, 6, 16, tzinfo=IST)
+        cls.national = {}
+        # Only the fixture registry revision differs. Each family comes from the real writer.
+        for label in ("a", "b", "c", "d"):
+            registry.revision = label * 64
+            window = fixture_window(root / f"archive-{label}", registry)
+            pointer, files = build_bundle(window, registry, config, AttemptHealth(cls.clock, "pending"))
+            cls.national[label] = (pointer["releaseId"], files)
+
+    def setUp(self):
+        legacy.ReleaseTests.setUp(self)
+        self.live = None
+        self.run = 0
+        self.now = self.clock
+        self.log = io.StringIO()
+        capture = redirect_stdout(self.log)
+        capture.__enter__()
+        self.addCleanup(capture.__exit__, None, None, None)
+        self.storage = bridge.Releases()
+
+    def served(self, path):
+        if self.live and (self.live / path).exists():
+            raw = (self.live / path).read_bytes()
+            return decode(raw) if path.parts[0] == "data" else raw
+
+    def candidate(self, pilot, national=None, shell="pilot"):
+        self.run += 1
+        site = self.root / f"runner-{self.run}"
+        # A tiny complete pilot with both recovery shards and a content-derived release ID.
+        provenance = {"arrivalDate": "2026-12-06", "configRevision": pilot}
+        complete = {"schemaVersion": 1, "coverage": []}
+        bodies = {"catalogue.json": {"states": [], "districts": []}, "rules.json": {},
+                  "boundaries.geojson": {"type": "FeatureCollection", "features": []},
+                  "market-crop-reports.json": {"reports": []}, "quote-observations.json": {"days": {}}}
+        rid = digest([1, provenance, complete, bodies])
+        base = f"data/v1/r/{rid}/"
+        header = {"schemaVersion": 1, "releaseId": rid}
+        pointer = {**header, **provenance, "basePath": base, "cataloguePath": base + "catalogue.json"}
+        health = {**complete, "lastComplete": {"releaseId": rid, "arrivalDate": provenance["arrivalDate"]}}
+        for name, value in {**bodies, "manifest.json": pointer, "health.json": health}.items():
+            write_json(site / base / name, {**header, **value})
+        write_json(site / bridge.VERSION / "latest.json", pointer)
+        write_json(site / bridge.VERSION / "health.json", health)
+        if national:
+            for name, raw in self.national[national][1].items():
+                path = site / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(raw)
+        asset = f"assets/app-{shell}.js"
+        (site / "assets").mkdir()
+        (site / asset).write_bytes(shell.encode())
+        (site / "index.html").write_bytes(f'<script src="{asset}"></script>'.encode())
+        files = bridge.inventory(site, [site / "index.html", site / asset])
+        (site / "sw.js").write_bytes(b"const shell = " + encode(list(files)) +
+                                     b"const digests = " + encode(list(files.values())))
+        return site
+
+    def prepare(self, site, **opts):
+        return bridge.assemble(self.storage, site, self.served, now=self.now, require_shell=True, **opts)
+
+    def deploy(self, pilot, national=None, shell="pilot", **options):
+        site = self.candidate(pilot, national, shell)
+        with patch.object(bridge, "cold_gate", autospec=True) as gate:
+            changed = self.prepare(site, promote=bool(national), **options)
+            if changed and national and not options.get("pin"):
+                gate.assert_called_once_with(unittest.mock.ANY)
+        self.live = site
+        return self.served(bridge.RETENTION)
+
+    def test_failed_repeated_and_racing_deploy_use_served_predecessor(self):
+        self.deploy("pilot", "a")
+        attempted = self.candidate("pilot", "b")
+        with patch.object(bridge, "cold_gate"):
+            self.assertTrue(self.prepare(attempted, promote=True))
+        record = self.deploy("pilot", "c")  # The attempted site never reached the origin.
+        ids = [self.national[key][0] for key in ("c", "a")]
+        self.assertEqual([ref["id"] for ref in record["chains"]["v2"]], ids)
+        repeat = self.candidate("pilot", "c")
+        with patch.object(self.storage, "upload") as upload:
+            self.assertFalse(self.prepare(repeat, promote=True))
+            upload.assert_not_called()
+        self.assertEqual(read_json(repeat / bridge.RETENTION), record)
+        self.assertTrue((repeat / bridge.V2 / "r" / ids[1] / "catalogue.json").is_file())
+        attempted = self.candidate("pilot", "d")
+        race = iter([record, {**record, "pair": "concurrent"}])
+        with (patch.object(bridge, "cold_gate"), patch.object(self.storage, "upload") as upload,
+              self.assertRaisesRegex(ValueError, "Deployment race")):
+            bridge.assemble(self.storage, attempted, lambda path: next(race) if path == bridge.RETENTION else self.served(path), promote=True, now=self.now)
+        upload.assert_not_called()
+
+    def test_pin_survives_automatic_job_and_old_tab_on_rollback(self):
+        good = self.deploy("first", "a", "old")
+        before = self.deploy("second", "b", "new")
+        with patch.dict(os.environ, {"GITHUB_RUN_ID": "500", "GITHUB_RUN_ATTEMPT": "1"}):
+            pin = self.storage.promotion_pin(good["pair"])
+        record = self.deploy("unused", "c", pin=pin)
+        self.assertEqual(record["pin"], pin)
+        self.assertEqual(self.served(bridge.VERSION / "health.json")["deploymentNote"], "operator_rollback")
+        self.assertEqual(self.served(bridge.V2 / "latest.json")["releaseId"], self.national["a"][0])
+        self.assertTrue((self.live / "assets/app-new.js").is_file())
+        self.assertTrue((self.live / "assets/app-old.js").is_file())
+        for schema, chain in before["chains"].items():
+            self.assertTrue((bridge.revision_root(self.live, schema, chain[0]["id"]) / "catalogue.json").is_file())
+        with patch.object(self.storage, "upload") as upload:
+            automatic = self.candidate("third", "c")
+            self.assertFalse(self.prepare(automatic, pin=bridge.Releases().promotion_pin()))
+            upload.assert_not_called()
+        with patch.dict(os.environ, {"GITHUB_RUN_ID": "501", "GITHUB_RUN_ATTEMPT": "1"}):
+            self.assertEqual(bridge.Releases().promotion_pin(clear=True), "")
+        self.assertEqual(self.deploy("third", "c")["pin"], "")
+
+    def test_candidate_build_gates_the_selected_shell(self):
+        steps = decode(subprocess.check_output([
+            "ruby", "-ryaml", "-rjson", "-e",
+            'puts YAML.safe_load_file(".github/workflows/deploy.yml").dig("jobs","build","steps").to_json',
+        ], cwd=bridge.ROOT))
+        build = next(step for step in steps if "npm run build" in step.get("run", ""))
+        prepare = next(step for step in steps if step.get("id") == "prepare")
+        upload = next(step for step in steps if "upload-pages-artifact" in step.get("uses", ""))
+        self.assertIn("prepare-deployment " + upload["with"]["path"], prepare["run"])
+        self.assertEqual(Path(upload["with"]["path"]), Path(build["working-directory"]) / "dist")
+        npm = self.root / "npm"
+        npm.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$BUILD_LOG"\n')
+        npm.chmod(0o755)
+        for flag, mode in (("", "run build"), ("false", "run build"), ("true", "run build -- --mode national")):
+            with self.subTest(flag=flag):
+                log = self.root / ("build-" + flag)
+                env = {**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}", "BUILD_LOG": str(log)}
+                for key, value in build.get("env", {}).items():
+                    if value == "${{ vars.PAGES_PROMOTE_V2 }}":
+                        env[key] = flag
+                subprocess.run(["bash", "-ec", build["run"]], cwd=self.root, env=env, check=True)
+                self.assertEqual(log.read_text().splitlines(), ["ci", mode])
+        site = self.candidate("pilot", "a", "national")
+        observed = {}
+
+        def measure(staged):
+            observed.update(bridge.inventory(staged, bridge.regular_files(staged)))
+
+        with patch.object(bridge, "cold_gate", side_effect=measure):
+            self.assertTrue(self.prepare(site, promote=True))
+        self.assertEqual(observed, bridge.inventory(site, bridge.regular_files(site)))
+
+    def test_pilot_pin_withdraws_v2_and_retains_displaced_revision(self):
+        pilot = self.deploy("good", shell="old")
+        dual = self.deploy("second", "a", "national")
+        displaced = dual["chains"]["v2"][0]
+        root = bridge.revision_root(self.live, "v2", displaced["id"])
+        immutable = bridge.inventory(self.live, bridge.regular_files(root))
+        for _ in range(2):
+            record = self.deploy("unused", pin=pilot["pair"])
+            self.assertNotIn("v2", record["chains"])
+            self.assertIsNone(self.served(bridge.V2 / "latest.json"))
+            self.assertIsNone(self.served(bridge.V2 / "health.json"))
+            self.assertEqual(bridge.validate(self.live), pilot["chains"]["v1"][0]["id"])
+            self.assertEqual(bridge.inventory(self.live, (self.live / name for name in immutable)), immutable)
+        resumed = self.deploy("new", "b", "next")
+        self.assertEqual(resumed["chains"]["v2"][1], displaced)
+
+    def test_clear_pin_restores_cutover_pilot_and_health(self):
+        pilot = self.deploy("older")
+        self.deploy("cutover", "a")
+        stable = [bridge.VERSION / name for name in ("latest.json", "health.json")]
+        cutover = [(self.live / path).read_bytes() for path in stable]
+        self.deploy("later", "b", freeze=True)
+        self.deploy("unused", pin=pilot["pair"], freeze=True)
+        self.assertEqual(self.served(stable[1])["deploymentNote"], "operator_rollback")
+        resumed = self.deploy("even-later", "c", freeze=True)
+        self.assertEqual(resumed["pin"], "")
+        self.assertEqual([(self.live / path).read_bytes() for path in stable], cutover)
+
+    def test_rerun_honours_newer_pin_and_clear_decisions(self):
+        pair = self.deploy("pilot")["pair"]
+
+        def decide(run, attempt, pin):
+            with patch.dict(os.environ, {"GITHUB_RUN_ID": str(run), "GITHUB_RUN_ATTEMPT": str(attempt)}):
+                return bridge.Releases().promotion_pin(pin, clear=not pin)
+
+        self.assertEqual(decide(500, 1, pair), pair)
+        self.assertEqual(decide(501, 1, ""), "")
+        with patch.object(bridge, "utc_now", return_value=self.now + timedelta(days=40)):
+            self.assertEqual(decide(500, 2, pair), "")
+            self.assertEqual(decide(502, 1, pair), pair)
+            self.assertEqual(decide(501, 2, ""), pair)
+            self.assertEqual(decide(499, 2, ""), pair)
+        names = [n for assets in self.assets.values() for n in assets if n.startswith("promotion-")]
+        self.assertEqual(len(names), 3)
+
+    def test_first_bridge_retains_verified_live_about_chunk(self):
+        live = self.candidate("pilot", shell="live")
+        prior = self.candidate("prior")
+        prior_id = bridge.release_ids(prior)["v1"]
+        rid = bridge.release_ids(live)["v1"]
+        shutil.copytree(bridge.revision_root(prior, "v1", prior_id), bridge.revision_root(live, "v1", prior_id))
+        archive = self.root / "bundle-2026-12-100-1.zip"
+        with ZipFile(archive, "w", compression=ZIP_DEFLATED) as z:
+            for path in bridge.regular_files(live / "data"):
+                z.write(path, path.relative_to(live))
+        self.storage.upload("data-archive-2026-12", [archive])
+        releases = {r: sorted(p.relative_to(live).as_posix() for p in bridge.regular_files(
+            bridge.revision_root(live, "v1", r))) for r in (rid, prior_id)}
+        write_json(live / bridge.DEPLOYMENT_FILES, {"releaseId": rid, "releases": releases})
+        chunk = "assets/About-D4dME6pN.js"
+        files = ["index.html", "assets/app-live.js", chunk, "manifest.webmanifest"]
+        (live / "assets/app-live.js").write_bytes(b"export const about = () => import('./About-D4dME6pN.js')")
+        (live / chunk).write_bytes(b"export default 'about'")
+        (live / "manifest.webmanifest").write_bytes(b'{"name":"Mandi Pulse"}')
+        checksums = list(bridge.inventory(live, (live / name for name in files)).values())
+        worker = (bridge.ROOT / "web/src/service-worker.js").read_bytes()
+        (live / "sw.js").write_bytes(worker.replace(b"/* @shell */ []", encode(files).strip())
+                                    .replace(b"/* @digests */ []", encode(checksums).strip())
+                                    .replace(b"/* @version */ ''", b"'0102030405060708'"))
+
+        def read_origin(request, *, timeout):
+            path = live / urlsplit(request.full_url).path.removeprefix("/mandi-pulse/")
+            self.assertNotIn("r", path.relative_to(live).parts)
+            if not path.is_file():
+                raise bridge.HTTPError(request.full_url, 404, "Not found", {}, None)
+            return io.BytesIO(path.read_bytes())
+
+        def first(candidate):
+            shutil.rmtree(candidate / "data")
+            with patch.object(bridge, "urlopen", side_effect=read_origin):
+                return self.storage.prepare_deployment(candidate, "https://fixture.invalid/mandi-pulse",
+                                                       require_shell=True, restore_capture=True, now=self.now)
+
+        original = (live / chunk).read_bytes()
+        (live / chunk).write_bytes(b"changed after precache")
+        with patch.object(self.storage, "upload") as upload, self.assertRaisesRegex(ValueError, "shell"):
+            first(self.candidate("pilot", shell="new"))
+        upload.assert_not_called()
+        (live / chunk).write_bytes(original)
+        site = self.candidate("pilot", shell="new")
+        self.assertTrue(first(site))
+        self.assertEqual((site / chunk).read_bytes(), original)
+        self.assertEqual(read_json(site / bridge.DEPLOYMENT_FILES)["releases"], releases)
+        self.assertEqual((site / "index.html").read_bytes(), b'<script src="assets/app-new.js"></script>')
+        self.live = site
+        self.deploy("new-prices", shell="new")
+        self.assertEqual((self.live / chunk).read_bytes(), original)
+
+    def test_pre_carry_seed_archive_restores_active_and_predecessor(self):
+        # Rebuild the old writer's pre-stamp payload and its inventory-less ZIP from the Sunday seed.
+        seed = bridge.ROOT / "data/snapshots/2026-11-29.json"
+        site = self.root / "seed"
+        archive = self.root / "receipts"
+        pointer = legacy.run(legacy.DAY, seed, archive, site, seed=True)
+        receipt = read_json(next(archive.glob("*/captures/*.json")))
+        base = site / pointer["basePath"]
+        provenance = {k: pointer[k] for k in ("arrivalDate", "fetchedAt", "sourceUpdatedAt", "captureSha256",
+                                              "configRevision", "captureKind")}
+        health = read_json(base / "health.json")
+        complete = {k: v for k, v in health.items() if k not in (
+            "releaseId", "lastComplete", "qualityReleaseId", "coverageReleaseId", "carriedForwardQuotes")}
+        shards = {}
+        for path in bridge.regular_files(base):
+            name = path.relative_to(base).as_posix()
+            if name in ("health.json", "manifest.json", "quote-observations.json"):
+                continue
+            body = read_json(path)
+            for key in ("releaseId", "schemaVersion", "availableCropIds", "lastQuoteDate"):
+                body.pop(key, None)
+            shards[name] = body
+        shards["catalogue.json"]["defaults"] = bridge.Coverage(bridge.ROOT).defaults
+        rid = digest([1, provenance, [receipt], complete, shards])
+        prefix = f"data/v1/r/{rid}/"
+        header = {"schemaVersion": 1, "releaseId": rid}
+        manifest = {**provenance, **header, "basePath": prefix, "cataloguePath": prefix + "catalogue.json"}
+        report = {**complete, "lastComplete": {**health["lastComplete"], "releaseId": rid},
+                  "qualityReleaseId": rid, "coverageReleaseId": rid}
+        shards.update({"health.json": report, "manifest.json": manifest})
+        bundle = self.root / "bundle-2026-11-100-1.zip"
+        with ZipFile(bundle, "w", compression=ZIP_DEFLATED) as z:
+            z.writestr("data/v1/latest.json", encode(manifest))
+            z.writestr("data/v1/health.json", encode(report))
+            for name, body in shards.items():
+                z.writestr(prefix + name, encode({**header, **body}))
+        restored = self.root / "restored"
+        tag = "data-archive-2026-11"
+        self.storage.upload(tag, [bundle])
+        asset = self.storage.assets(tag)[bundle.name]
+        self.storage.restore_bundle(restored, asset)
+        self.assertEqual(bridge.validate(restored), rid)
+        for checksum in (None, "sha256:" + "0" * 64):
+            with self.subTest(checksum=checksum), self.assertRaisesRegex(ValueError, "checksum|verification"):
+                self.storage.restore_bundle(restored, {**asset, "digest": checksum})
+        current = self.candidate("current")
+        shutil.copytree(restored / prefix, current / prefix)
+        bridge.pack(current, restored, bundle)
+        bridge.unpack(bundle, restored)
+        self.assertTrue((restored / prefix / "market-crop-reports.json").is_file())
+        active = read_json(restored / bridge.VERSION / "latest.json")
+        write_json(restored / active["basePath"] / "rules.json",
+                   {"schemaVersion": 1, "releaseId": active["releaseId"], "changed": True})
+        with self.assertRaisesRegex(ValueError, "immutable content"):
+            bridge.validate(restored)
+        (base / "quote-observations.json").unlink()
+        with self.assertRaisesRegex(ValueError, "immutable content"):
+            bridge.validate(site)
+
+    def test_unindexed_v2_pointer_rejects_mixed_origin(self):
+        self.deploy("pilot")
+        write_json(self.live / bridge.V2 / "latest.json", decode(self.national["a"][1][bridge.v2.LATEST]))
+        with patch.object(self.storage, "upload") as upload, patch.object(bridge, "cold_gate"):
+            with self.assertRaisesRegex(ValueError, "pointer"):
+                self.prepare(self.candidate("pilot", "b"), promote=True)
+            upload.assert_not_called()
+
+    def test_transition_pins_bulk_restore_once_and_expire_only_at_rehearsed_sunset(self):
+        first = self.deploy("p1", shell="one")
+        self.now += timedelta(hours=23)
+        second = self.deploy("p2", shell="two")
+        self.now += timedelta(hours=24)
+        third = self.deploy("p3", "a", "three")
+        for label in ("b", "c", "d"):
+            self.now += timedelta(minutes=1)
+            with patch.object(self.storage, "download", wraps=self.storage.download) as downloads:
+                current = self.deploy("p4", label, "four")
+            names = [args[0]["name"] for args, _ in downloads.call_args_list]
+            required = set(current["bridge"]["pins"]) | {
+                ref["asset"] for chain in current["chains"].values() for ref in chain} | {current["previousShell"]}
+            self.assertEqual(Counter(names), Counter(required - {current["pair"]}))
+        for record in (first, second, third):
+            pilot = record["chains"]["v1"][0]["id"]
+            self.assertTrue((bridge.revision_root(self.live, "v1", pilot) / "quote-observations.json").is_file())
+        self.assertTrue((self.live / "assets/app-one.js").is_file())
+        self.assertEqual(len(self.served(bridge.DEPLOYMENT_FILES)["releases"]), 2)
+        current = self.deploy("p4", "d", "four", freeze=True)
+        self.now = datetime.fromisoformat(current["bridge"]["sunset"]).replace(tzinfo=IST) - timedelta(seconds=1)
+        self.assertFalse(self.deploy("p4", "d", "four", freeze=True, retire=True)["bridge"]["retired"])
+        self.now += timedelta(seconds=1)
+        self.assertFalse(self.deploy("p4", "d", "four", freeze=True)["bridge"]["retired"])
+        self.assertTrue(self.deploy("p4", "d", "four", freeze=True, retire=True)["bridge"]["retired"])
+        self.assertFalse((self.live / "assets/app-one.js").exists())
+        self.assertTrue((self.live / bridge.VERSION / "latest.json").is_file())
+
+    def test_verified_zip_rejects_wrong_scope_missing_object_and_unsafe_paths(self):
+        site = self.candidate("p", "a")
+        good = self.root / "good.zip"
+        stage = self.root / "mp42-stage"
+        (stage / "data").mkdir(parents=True)
+        shutil.move(site / bridge.V2, stage / bridge.V2)
+        bridge.pack(site, site, good, v2_stage=stage)
+        with ZipFile(good) as z:
+            entries = {name: z.read(name) for name in z.namelist()}
+        restored = self.root / "restored"
+        bridge.unpack(good, restored)
+        self.assertEqual(read_json(restored / bridge.V2 / "latest.json"), read_json(stage / bridge.V2 / "latest.json"))
+        quote = next(k for k in entries if "/quotes/mp/" in k)
+        for error, path, mutation in (
+            ("digest mismatch", quote, b"changed"), ("missing object", quote, None),
+            ("Unexpected file", "../out.json", b"{}"), ("Unexpected file", "/outside.json", b"{}"),
+            ("Unexpected file", quote.replace("/quotes/", "/private/"), b"{}"),
+            ("wrong release or scope", quote, encode({**decode(entries[quote]), "releaseId": "f" * 64})),
+            ("wrong release or scope", quote, encode({**decode(entries[quote]), "stateId": "pb"})),
+        ):
+            with self.subTest(error=error, path=path):
+                files = dict(entries)
+                if mutation is None:
+                    del files[path]
+                else:
+                    files[path] = mutation
+                if error == "wrong release or scope":
+                    meta = decode(files[bridge.INVENTORY])
+                    meta["files"][quote] = bridge.sha256(mutation).hexdigest()
+                    files[bridge.INVENTORY] = encode(meta)
+                bad = self.root / "bad.zip"
+                with ZipFile(bad, "w") as z:
+                    for name, raw in files.items():
+                        z.writestr(name, raw)
+                with self.assertRaisesRegex(ValueError, error):
+                    bridge.unpack(bad, self.root / "rejected")
+                self.assertFalse((self.root / "rejected").exists())
+
+    def test_missing_release_missing_shell_and_missing_shard_block_upload(self):
+        old = self.deploy("old", "a")
+        for missing in ("bundle", "shell", "shard"):
+            with self.subTest(missing=missing), patch.object(self.storage, "upload") as upload:
+                site = self.candidate("new", "b")
+                if missing == "shell":
+                    (site / "assets/app-pilot.js").unlink()
+                elif missing == "shard":
+                    (site / bridge.V2 / "r" / self.national["b"][0] / "geography/anchors.json").unlink()
+                else:
+                    assets = self.storage.assets("data-archive-2026-12")
+                    del assets[old["pair"]]
+                with self.assertRaisesRegex(ValueError, "Missing|missing"):
+                    self.prepare(site, promote=True)
+                upload.assert_not_called()
+                self.assertEqual(self.served(bridge.RETENTION), old)
+
+    def test_one_byte_and_one_file_breach_block_upload(self):
+        record = self.deploy("a", "a")
+        rehearsal = self.candidate("b", "b")
+        with patch.object(bridge, "cold_gate"), patch.object(self.storage, "upload", wraps=self.storage.upload) as upload:
+            self.assertTrue(self.prepare(rehearsal, promote=True))
+            upload.assert_called_once()
+        total = bridge.site_budget(rehearsal)
+        candidate = self.candidate("b", "b")
+        revision = bridge.v2.measure(self.national["b"][1]).revision
+        for limit in (
+            patch.object(bridge, "SITE_LIMIT", total.raw_bytes - 1),
+            patch.object(bridge.v2, "REVISION_LIMIT", bridge.ByteTotals(
+                revision.files - 1, revision.raw_bytes, revision.gzip_bytes)),
+            patch.object(bridge.v2, "REVISION_LIMIT", bridge.ByteTotals(
+                revision.files, revision.raw_bytes - 1, revision.gzip_bytes)),
+            patch.object(bridge.v2, "REVISION_LIMIT", bridge.ByteTotals(
+                revision.files, revision.raw_bytes, revision.gzip_bytes - 1)),
+        ):
+            with limit, patch.object(self.storage, "upload") as upload, self.assertRaisesRegex(ValueError, "exceed"):
+                self.prepare(candidate, promote=True)
+            upload.assert_not_called()
+            self.assertEqual(self.served(bridge.RETENTION), record)
+        self.assertNotEqual(read_json(rehearsal / bridge.RETENTION)["pair"], record["pair"])
+
+    def test_opt_in_requires_actual_cold_gate_and_default_serves_only_pilot(self):
+        site = self.candidate("p", "a")
+        with (patch.object(self.storage, "upload") as upload, patch.object(bridge, "ROOT", self.root),
+              self.assertRaisesRegex(ValueError, "cold")):
+            self.prepare(site, promote=True)
+        upload.assert_not_called()
+        self.assertTrue(self.prepare(site))
+        self.assertFalse((site / bridge.V2).exists())
+        self.assertEqual(read_json(site / bridge.VERSION / "latest.json")["schemaVersion"], 1)
+
+    def test_cold_waterfalls_measure_actual_shell_fonts_and_data_at_the_boundary(self):
+        site = self.candidate("p", "a")
+        base = read_json(site / bridge.V2 / "latest.json")["basePath"]
+        font = "assets/font-latin.woff2"
+        names = ["index.html", "assets/app-pilot.js", font, bridge.v2.LATEST, bridge.v2.HEALTH,
+                 base + "catalogue.json", base + "states/mp.json", base + "districts/mp-dewas.json",
+                 base + "quotes/mp/maize.json"]
+        (site / font).write_bytes(b"")
+        size = sum(bridge.v2.gzip_bytes((site / name).read_bytes()) for name in names if name != font)
+        (site / font).write_bytes(b"x" * (150_000 - size))
+        scenarios = [{"language": lang, "width": width, "selection": selection, "user": user, "requests": names,
+                      "state": "mp", "district": "mp-dewas", "crop": "maize"}
+                     for lang, width, selection, user in product(
+                         ("en", "hi"), (320, 430), ("typical", "largest"), ("new", "saved"))]
+        bridge.check_waterfalls(site, scenarios)
+        with (site / font).open("ab") as stream:
+            stream.write(b"x")
+        with self.assertRaisesRegex(ValueError, "150001 bytes"):
+            bridge.check_waterfalls(site, scenarios)
+        (site / font).write_bytes(b"x")
+        with self.assertRaisesRegex(ValueError, "21 requests"):
+            bridge.check_waterfalls(site, [{**r, "requests": names + ["index.html"] * 12} for r in scenarios])
+        with self.assertRaisesRegex(ValueError, "missing scenarios"):
+            bridge.check_waterfalls(site, scenarios[:-1])
+
+    def test_health_changes_coalesce_with_prices_and_freeze_preserves_pilot_bytes(self):
+        self.deploy("pilot", "a")
+        old = [(self.live / bridge.VERSION / name).read_bytes() for name in ("latest.json", "health.json")]
+        site = self.candidate("updated", "b")
+        health = site / bridge.V2 / "health.json"
+        write_json(health, {**read_json(health), "incidents": ["late_feed"]})
+        with patch.object(bridge, "cold_gate"), patch.object(self.storage, "upload", wraps=self.storage.upload) as upload:
+            self.assertTrue(self.prepare(site, promote=True, freeze=True))
+        upload.assert_called_once()
+        self.assertEqual(old, [(site / bridge.VERSION / name).read_bytes() for name in ("latest.json", "health.json")])
+        self.assertEqual(read_json(site / bridge.V2 / "health.json")["incidents"], ["late_feed"])
+        self.assertEqual(read_json(site / bridge.V2 / "latest.json")["releaseId"], self.national["b"][0])
+        self.live = site
+        original_sunset = self.served(bridge.RETENTION)["bridge"]["sunset"]
+        self.now += timedelta(days=4)
+        record = self.deploy("updated", "b", "new-shell", freeze=True)
+        self.assertGreater(record["bridge"]["sunset"], original_sunset)
+        self.assertTrue((self.live / "assets/app-pilot.js").is_file())
+
+    def test_v1_legacy_zip_and_wrong_served_pointer(self):
+        pilot = self.candidate("legacy")
+        archive = self.root / "legacy.zip"
+        # A capture created before MP-44 has no interior inventory.
+        with ZipFile(archive, "w") as z:
+            for p in bridge.regular_files(pilot / "data"):
+                z.write(p, p.relative_to(pilot))
+        target = self.root / "legacy-restore"
+        bridge.unpack(archive, target)
+        self.assertEqual(bridge.validate(pilot), bridge.validate(target))
+        self.deploy("current", "a")
+        self.live.joinpath("data/v2/latest.json").write_bytes((self.live / bridge.VERSION / "latest.json").read_bytes())
+        with patch.object(self.storage, "upload") as upload, self.assertRaisesRegex(ValueError, "pointer"):
+            self.prepare(self.candidate("next", "b"), promote=True)
+        upload.assert_not_called()
+
+    def test_legacy_directory_lookup_downloads_only_the_selected_bulk_asset(self):
+        sites = [self.candidate(label) for label in ("a", "b", "c")]
+        for sequence, site in enumerate(sites):
+            path = self.root / f"bundle-2026-12-{sequence}-1.zip"
+            bridge.pack(site, site, path)
+            self.storage.upload("data-archive-2026-12", [path])
+
+        def range_read(request, *, timeout):
+            filename = Path(urlsplit(request.full_url).path).name
+            _, raw = self.assets["data-archive-2026-12"][filename]
+            low, high = map(int, request.get_header("Range").removeprefix("bytes=").split("-"))
+            self.assertLess(high - low + 1, len(raw))
+            response = io.BytesIO(raw[low:high + 1])
+            response.status = 206
+            response.headers = {"Content-Range": f"bytes {low}-{high}/{len(raw)}"}
+            return response
+
+        wanted = bridge.release_ids(sites[0])["v1"]
+        index = {str(p.relative_to(sites[0])) for p in bridge.regular_files(bridge.revision_root(sites[0], "v1", wanted))}
+        with (patch.object(bridge, "urlopen", side_effect=range_read),
+              patch.object(self.storage, "download", wraps=self.storage.download) as downloads):
+            cache = bridge.BundleCache(self.storage, self.root / "cache")
+            ref = cache.legacy_ref(wanted, index)
+            cache.restore(ref["asset"])
+        self.assertEqual([c.args[0]["name"] for c in downloads.call_args_list], ["bundle-2026-12-0-1.zip"])
+
+    def test_entering_dual_requires_full_legacy_advertisement_history(self):
+        legacy_site = self.candidate("legacy")
+        self.live = legacy_site
+        rid = bridge.release_ids(legacy_site)["v1"]
+        prefix = bridge.revision_root(legacy_site, "v1", rid)
+        paths = sorted(str(p.relative_to(legacy_site)) for p in bridge.regular_files(prefix))
+        write_json(legacy_site / bridge.DEPLOYMENT_FILES, {"releaseId": rid, "releases": {rid: paths}})
+        self.deploy("legacy")
+        self.now += timedelta(hours=48)
+        with patch.object(self.storage, "upload") as upload, self.assertRaisesRegex(ValueError, "48 hours"):
+            self.prepare(self.candidate("legacy", "a"), promote=True)
+        upload.assert_not_called()
+        self.now += bridge.ROLLOUT_WINDOW
+        record = self.deploy("legacy", "a")
+        self.assertIn(rid, record["bridge"]["pins"].values())
+
+    def test_missing_capture_cannot_bootstrap_over_live_pilot(self):
+        served = self.deploy("live")
+        with patch.object(self.storage, "upload") as upload, self.assertRaisesRegex(ValueError, "bootstrap blocked"):
+            self.prepare(self.candidate("seed"), restore_capture=True)
+        upload.assert_not_called()
+        self.assertEqual(self.served(bridge.RETENTION), served)
+
+    def test_workflow_assembly_restores_latest_capture_once_after_shell_build(self):
+        capture = self.candidate("first", "a")
+        archive = self.root / "bundle-2026-12-123-1.zip"
+        bridge.pack(capture, capture, archive)
+        self.storage.upload("data-archive-2026-12", [archive])
+        shell = self.candidate("unused", shell="built")
+        shutil.rmtree(shell / "data")
+        with patch.object(self.storage, "download", wraps=self.storage.download) as download:
+            self.assertTrue(self.prepare(shell, restore_capture=True))
+        self.assertEqual([c.args[0]["name"] for c in download.call_args_list], [archive.name])
+        self.assertEqual(bridge.release_ids(shell), {"v1": bridge.release_ids(capture)["v1"]})
+        self.assertTrue((shell / "assets/app-built.js").is_file())
+
+    def test_workflow_rechecks_origin_and_rollout_window_before_pages(self):
+        script = subprocess.check_output([
+            "ruby", "-ryaml", "-e",
+            'puts YAML.safe_load_file(".github/workflows/deploy.yml").dig("jobs","deploy","steps").first.fetch("run")',
+        ], cwd=bridge.ROOT, text=True)
+        mock = self.root / "curl"
+        mock.write_text('#!/bin/bash\nprintf "%s" "$MOCK_BODY" > "$RUNNER_TEMP/base"\nprintf "%s" "$MOCK_STATUS"\n')
+        mock.chmod(0o755)
+        checksum = bridge.sha256(b"served").hexdigest()
+        for case, status, body, expected, seconds, code in (
+            ("same", 200, "served", checksum, 1800, 0), ("race", 200, "different", checksum, 1800, 1),
+            ("first", 404, "", "missing", 1800, 0), ("missing", 404, "", checksum, 1800, 1),
+            ("expired", 200, "served", checksum, 30, 1),
+        ):
+            with self.subTest(case=case):
+                env = {**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}", "RUNNER_TEMP": str(self.root),
+                       "ROLLOUT_BY": str(int(time.time()) + seconds), "ORIGIN": "https://fixture.invalid",
+                       "BASE_PATH": str(bridge.RETENTION), "BASE_DIGEST": expected, "MOCK_STATUS": str(status),
+                       "MOCK_BODY": body, "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1"}
+                result = subprocess.run(["bash", "-ec", script], env=env, capture_output=True)
+                self.assertEqual(result.returncode, code)
