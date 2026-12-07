@@ -82,7 +82,7 @@ function recogniseSpeech() {
 }
 
 beforeEach(async () => {
-  await Promise.all([import('./components/Onboarding'), import('./components/VoiceOverlay'), import('./components/Receipt')])
+  await Promise.all([import('./components/Onboarding'), import('./components/VoiceOverlay'), import('./components/Receipt'), import('./components/TripEditor')])
   vi.clearAllMocks()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
@@ -172,7 +172,7 @@ describe('review regressions', () => {
     ['hi', 'A है?'],
   ] as const)('keeps the last lot word and question mark together with the pilot separator in %s', async (language, ending) => {
     await openApp({ ...hoshiarpur, language, lot: { ...freshLot, confirmed: false } })
-    const prompt = find('.hero-lot p')
+    const prompt = find('.hero-lot summary')
     expect(prompt.querySelector('.sep-mark')).toBeTruthy()
     expect(prompt.querySelector('.lot-question')?.textContent).toBe(ending)
     expect(prompt.textContent?.endsWith(ending)).toBe(true)
@@ -238,13 +238,13 @@ describe('review regressions', () => {
     await openApp({ ...hoshiarpur, trip: { ...settings.trip, rates: { tractor: 20 }, overridesByDistrict: {
       hoshiarpur: { 'pb-kalanaur': { feePct: 0 } },
     } } })
-    expect(find('.answer-gain').textContent).toContain(en.withExampleCosts)
+    expect(find('.hero .cost-basis').textContent).toContain(en.withExampleCosts)
     await act(async () => find<HTMLButtonElement>('button', en.edit).click())
     await act(async () => { await import('./components/TripEditor') })
     click(find<HTMLElement>('summary', en.perMandi))
     changeInput('fee-pb-tanda-urmur', '0.0')
     click(find<HTMLButtonElement>('button', en.save))
-    expect(find('.answer-gain').textContent).not.toContain(en.withExampleCosts)
+    expect(host.querySelector('.hero .cost-basis')).toBeNull()
     expect(find('.market-row').querySelector('.row-example-costs')).toBeNull()
     expect(find('.rank-list').textContent).toContain(en.withExampleCosts)
   })
@@ -286,14 +286,17 @@ describe('review regressions', () => {
   })
 
   it.each([
-    ['en', en, 'Lot Radish Grade A', null],
+    ['en', en, 'Assumed lot Radish Grade A', null],
     ['hi', hi, 'माल मूली ग्रेड A', { ...freshLot, confirmed: false }],
   ] as const)('shows the covered estimate as an assumption until the lot is confirmed (%s)', async (language, t, assumption, lot) => {
     await openApp({ ...hoshiarpur, lot, language, theme: language === 'hi' ? 'dark' : 'light' })
     const hero = find('.hero')
     expect(find('.hero h2').textContent).toBe(language === 'hi' ? 'कलानौर' : 'Kalanaur')
     expect(hero.getAttribute('data-winner')).toBe('false')
-    expect(hero.textContent).toContain(assumption)
+    const lotSummary = find('.hero-lot summary')
+    expect(find<HTMLDetailsElement>('.hero-lot').open).toBe(false)
+    expect(lotSummary.textContent).toContain(assumption)
+    click(lotSummary as HTMLElement)
     expect(hero.textContent).not.toContain(t.aboveMinimum)
     expect(hero.textContent).not.toContain(t.belowMinimum)
     expect(host.querySelector('.receipt-notes')).toBeNull()
@@ -309,8 +312,10 @@ describe('review regressions', () => {
     expect(focus.mock.lastCall).toEqual([{ preventScroll: true }])
     expect(changeLot.getAttribute('aria-expanded')).toBe('false')
     expect(loadSettings().lot).toEqual(freshLot)
+    expect(lotSummary.textContent).toContain(t.confirmedShort)
+    expect(lotSummary.textContent).not.toContain(t.assumedLot)
     expect(hero.getAttribute('data-winner')).toBe('true')
-    expect(find('.hero-tag').textContent).toBe(t.estimateTag)
+    expect(find('.hero-estimate').textContent).toBe(t.estimateTag)
     expect(find('.receipt-notes').textContent).toContain(t.aboveMinimum)
   })
 
@@ -332,8 +337,35 @@ describe('review regressions', () => {
     })
     expect(loadSettings().lot).toMatchObject({ grade: 'Grade B', confirmed: false })
     expect(hero.getAttribute('data-winner')).toBe('false')
-    expect(hero.textContent).toContain('Lot Radish Grade B')
+    expect(hero.textContent).toContain('Assumed lot Radish Grade B')
     expect(hero.textContent).not.toContain(en.aboveMinimum)
+  })
+
+  it('recovers a saved Grade A lot with the keyboard and focuses the new Grade B summary', async () => {
+    const radish = release.quotes[0]!
+    vi.mocked(loadBundle).mockResolvedValue({
+      saved: false,
+      release: { ...release, quotes: [{ ...radish, quotes: radish.quotes.map((quote) => ({ ...quote, grade: 'Grade B' })) }] },
+    })
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    expect(find('.today .state-panel h2').textContent).toBe(en.noQuotes)
+    const picker = find<HTMLSelectElement>('.today .state-panel .lot-picker select')
+    expect(picker.selectedOptions[0]?.textContent).toContain('Grade A')
+    expect(picker.selectedOptions[0]?.disabled).toBe(true)
+    expect(picker.options[1]?.textContent).toContain('Grade B')
+    expect(loadSettings().lot).toEqual(freshLot)
+
+    picker.focus()
+    expect(document.activeElement).toBe(picker)
+    // jsdom leaves the native keyboard selection to the browser. Dispatch its resulting change.
+    act(() => {
+      picker.selectedIndex = 1
+      picker.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(loadSettings().lot).toEqual({ ...freshLot, grade: 'Grade B', confirmed: false })
+    const summary = find('.hero-lot summary')
+    expect(summary.textContent).toContain('Grade B')
+    expect(document.activeElement).toBe(summary)
   })
 
   it('preserves the saved Hoshiarpur comparison when an offline Gurdaspur switch fails', async () => {
@@ -383,7 +415,7 @@ describe('review regressions', () => {
     click(find<HTMLButtonElement>('button', en.save))
     expect(find('.market-amount strong').textContent).toBe('₹1,639.51/q')
     expect(find('.receipt-total dd').textContent).toBe('₹33')
-    expect(find('.answer-gain .sr-only').textContent).toBe('+₹9')
+    expect(find('.gain-figure').textContent).toBe('₹9')
   })
 
   it('keeps the exact ₹1,000 Hoshiarpur radish gain within the threshold', async () => {
@@ -404,7 +436,7 @@ describe('review regressions', () => {
     click(find<HTMLButtonElement>('dialog .language-tile', 'हिन्दीHindi'))
     await completeGps(75.91, 30)
     expect(loadSettings()).toMatchObject({ ...hoshiarpur, language: 'hi', theme: 'dark' })
-    expect(find('h1').textContent).toContain(hi.today)
+    expect(find('h1').textContent).toBe('राम राम, शुभ संध्या')
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(find('.route-strip').textContent).toContain('होशियारपुर ज़िला केंद्र')
     expect(find('.route-strip').textContent).toContain(hi.estimated)
@@ -516,13 +548,15 @@ function usePublishedFixture(date: string, clock: string) {
 describe('the published 29 November release', () => {
   usePublishedFixture('2026-11-29', '2026-11-30T00:42:00+05:30')
 
-  it('shows Ujjain soybean net estimates and an animated gain on a fresh visit', async () => {
+  it('shows the dated Ujjain soybean estimate and full gain on a first visit', async () => {
     expect(localStorage.length).toBe(0)
     await act(async () => root.render(<App />))
     expect(find('.context-chips').textContent).toMatch(/Ujjain.*Soybean/)
     expect(find('.hero h2').textContent).toBe('Gautampura')
-    expect(find('.answer-gain .sr-only').textContent).toBe('+₹29,960')
-    expect(find('.answer-gain').textContent).toContain(en.withExampleCosts)
+    expect(host.querySelector('.pilot-welcome')).toBeNull()
+    expect(find('.today-header').textContent?.match(/Hello, welcome/g)).toHaveLength(1)
+    expect(find('.gain-figure').textContent).toBe('₹29,960')
+    expect(find('.hero .cost-basis').textContent).toContain(en.withExampleCosts)
     expect(find('.route-strip').textContent).toContain('Ujjain district centre')
     expect(find('.hero-lot').textContent).toContain('Soybean')
     expect(find('.ranking-title .meta').textContent).toBe(en.afterCosts)
@@ -534,6 +568,21 @@ describe('the published 29 November release', () => {
     expect(find('.hero-tag time').getAttribute('datetime')).toBe('2026-11-29')
     expect(host.querySelector('.context-strip')).toBeNull()
     expect(localStorage.length).toBe(0)
+  })
+
+  it.each([
+    ['en', 'light', 'Hello, welcome', 'Comparison from older quotes'],
+    ['hi', 'dark', 'नमस्ते, आपका स्वागत है', 'पिछले भावों की तुलना'],
+  ] as const)('puts the returning Ujjain price after one greeting (%s, %s)', async (language, theme, greeting, headline) => {
+    await openApp({ language, theme, districtId: 'mp-ujjain', cropId: 'soybean' })
+    const today = find('.today')
+    expect(today.querySelector('.pilot-welcome')).toBeNull()
+    expect(today.textContent?.split(greeting)).toHaveLength(2)
+    expect(find('.today-header h1').textContent).toBe(headline)
+    expect(find('.today-header').nextElementSibling?.querySelector('.hero-money')?.textContent).toMatch(/₹[\d,]+/)
+    expect(find('.hero-tag time').getAttribute('datetime')).toBe('2026-11-29')
+    expect(find('.market-amount strong > small.row-unit').textContent).toBe(language === 'hi' ? hi.unitQ : en.unitQ)
+    expect(document.documentElement.dataset.theme).toBe(theme)
   })
 
   it('requires manual distance for Dhar’s Kukshi even with example freight and fees', async () => {
@@ -550,7 +599,7 @@ describe('the published 29 November release', () => {
     expect(field.value).toBe('')
     changeInput(field.id, '12')
     click(find<HTMLButtonElement>('button', en.save))
-    expect(find('.answer-gain').textContent).toContain(en.withExampleCosts)
+    expect(find('.hero .cost-basis').textContent).toContain(en.withExampleCosts)
     expect(find('.hero .baseline').textContent).toContain('Dhar')
   })
 })
@@ -561,17 +610,17 @@ describe('the published 30 November release', () => {
   it.each([
     ['en', en, 'Ujjain', 'Your nearest mandi pays best', '₹840 more per trip than Sailana'],
     ['hi', hi, 'Ujjain', 'पास की मंडी ही सबसे अच्छी', 'Sailana से ₹840/फेरा ज़्यादा'],
-  ] as const)('shows the nearest-best title, margin and alert preview in %s', async (language, t, market, title, margin) => {
+  ] as const)('names the nearest mandi and preserves its margin and alert preview in %s', async (language, t, market, title, margin) => {
     if (language === 'hi') saveSettings({ ...loadSettings(), language })
     else expect(localStorage.length).toBe(0)
     await act(async () => root.render(<App />))
-    expect(find('.today-header h1').textContent).toBe(title)
+    expect(find('.today-header h1').textContent).toBe(language === 'hi' ? 'नमस्ते, आपका स्वागत है' : 'Hello, welcome')
     expect(find('.hero h2').textContent).toBe(market)
-    expect(find('.hero-tag').textContent).toBe(t.estimateTag)
+    expect(find('.hero-estimate').textContent).toBe(t.estimateTag)
     expect(find('.hero-source time').getAttribute('datetime')).toBe('2026-11-30')
-    expect(find('.nearest-answer').textContent).toContain('₹7,450')
+    expect(find('.hero-amount-block').textContent).toContain('₹7,450')
     expect(find('.nearest-answer').textContent).toContain(margin)
-    expect(find('.nearest-answer').textContent).toContain(t.withExampleCosts)
+    expect(find('.hero .cost-basis').textContent).toContain(t.withExampleCosts)
     expect(host.querySelector('.gain-figure')).toBeNull()
     expect(loadSettings().trip.rates).toEqual({})
     expect(loadSettings().trip.overridesByDistrict).toEqual({})
@@ -651,9 +700,9 @@ describe('answer-first Today', () => {
     await act(async () => root.render(<StrictMode><App /></StrictMode>))
     expect(loadBundle).toHaveBeenCalledWith({ ...publishedDistrict, cropId: 'radish' }, expect.any(Function), true)
     expect(find('.hero h2').textContent).toContain('Kalanaur')
-    expect(find('.answer-gain .sr-only').textContent).toBe('+₹9,200')
+    expect(find('.gain-figure').textContent).toBe('₹9,200')
     expect(find('.hero').getAttribute('data-winner')).toBe('false')
-    expect(find('.answer-gain').textContent).toContain(en.withExampleCosts)
+    expect(find('.hero .cost-basis').textContent).toContain(en.withExampleCosts)
     expect(find('.row-example-costs').textContent).toBe(en.withExampleCosts)
     expect(find('.hero').textContent).not.toContain(en.aboveMinimum)
     expect(find('.market-amount strong').textContent).toContain('₹1,640')
@@ -697,7 +746,6 @@ describe('answer-first Today', () => {
     await openApp(publishedDistrict)
     const route = find('.route-strip')
     expect(route.textContent).toContain('30 km')
-    expect(route.textContent).toContain('approx. 50 min')
     expect(route.textContent).toContain('Hoshiarpur district centre')
     expect(route.textContent).toContain(en.exampleDistance)
   })
@@ -743,8 +791,8 @@ describe('Today trust states', () => {
   }
 
   it.each([
-    ['confirmed and fresh', true, false, en.sellToday, true],
-    ['unconfirmed and fresh', false, false, en.estimateTag, false],
+    ['confirmed and fresh', true, false, 'Today’s quotes 29 Nov', true],
+    ['unconfirmed and fresh', false, false, 'Today’s quotes 29 Nov', false],
     ['confirmed and stale', true, true, 'Yesterday’s price 29 Nov', false],
     ['unconfirmed and stale', false, true, 'Yesterday’s price 29 Nov', false],
   ] as const)('shows the answer when %s and gates winner claims', async (_, confirmed, stale, tag, winner) => {
@@ -756,15 +804,39 @@ describe('Today trust states', () => {
     await openApp({ ...hoshiarpur, lot: { ...freshLot, confirmed } })
     expect(find('.hero').getAttribute('data-answer')).toBe('true')
     expect(find('.hero h2').textContent).toBe('Kalanaur')
-    expect(find('.answer-gain .sr-only').textContent).toBe('+₹9,200')
+    expect(find('.gain-figure').textContent).toBe('₹9,200')
     expect(find('.hero-tag').textContent).toBe(tag)
-    expect(Boolean(host.querySelector('.hero-tag i'))).toBe(winner)
+    expect(Boolean(host.querySelector('.harvest-note'))).toBe(winner)
+    expect(Boolean(host.querySelector('.trip-advice'))).toBe(winner)
     expect(host.querySelector('.rank [aria-hidden]')?.textContent === '★').toBe(winner)
     expect(Boolean(host.querySelector('.receipt-notes')?.textContent?.includes(en.aboveMinimum))).toBe(winner)
     expect(Boolean(host.querySelector('.hero-lot button.primary'))).toBe(!confirmed)
     expect(host.querySelector('.hero-caution')).toBeNull()
     const advice = find('.hero-tag').getAttribute('aria-describedby')
     expect(advice ? document.getElementById(advice)?.textContent : null).toBe(stale ? en.checkPrices : null)
+  })
+
+  it('keeps a saved fresh-dated estimate neutral and editable', async () => {
+    vi.mocked(loadBundle).mockResolvedValue({ saved: true, release: verifiedCosts })
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    expect(find('.today-header h1').textContent).toBe('Saved comparison')
+    expect(find('.hero-tag time').getAttribute('datetime')).toBe('2026-11-29')
+    expect(find('.hero-money').textContent).toBe('₹32,800')
+    expect(host.querySelector('.harvest-note')).toBeNull()
+    expect(find('.trip-row button').textContent).toBe(en.edit)
+  })
+
+  it('keeps equal proceeds neutral for the same lot and load', async () => {
+    const shard = verifiedCosts.quotes[0]!
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: {
+      ...verifiedCosts,
+      quotes: [{ ...shard, quotes: shard.quotes.filter(({ marketId }) => ['pb-tanda-urmur', 'pb-kalanaur'].includes(marketId)).map((row) =>
+        row.marketId === 'pb-kalanaur' && row.grade === freshLot.grade ? { ...row, min: 1240, modal: 1240, max: 1240 } : row) }],
+    } })
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    expect(find('.hero-estimate').textContent).toBe('Joint highest estimate')
+    expect(host.querySelector('.harvest-note')).toBeNull()
+    expect(find('.hero').getAttribute('data-winner')).toBe('false')
   })
 
   it.each(['08:11', '18:00'])('keeps the answer when the checked 09:00 arrival is out of reach at %s IST', async (time) => {
@@ -775,8 +847,8 @@ describe('Today trust states', () => {
     })
     await openApp({ ...hoshiarpur, lot: freshLot })
     expect(find('.hero h2').textContent).toBe('Kalanaur')
-    expect(find('.answer-gain .sr-only').textContent).toBe('+₹9,200')
-    expect(find('.hero-tag').textContent).not.toContain(en.sellToday)
+    expect(find('.gain-figure').textContent).toBe('₹9,200')
+    expect(host.querySelector('.trip-advice')).toBeNull()
     expect(find('.hero').textContent).toContain('09:00 IST')
   })
 
@@ -789,8 +861,8 @@ describe('Today trust states', () => {
       rules: { ...release.rules, validatedRoutes: [checkedRoute] },
     } })
     await openApp({ ...hoshiarpur, lot: freshLot })
-    expect(find('.answer-gain').textContent).toContain(en.withExampleCosts)
-    expect(find('.hero-tag').textContent).toBe(en.estimateTag)
+    expect(find('.hero .cost-basis').textContent).toContain(en.withExampleCosts)
+    expect(find('.hero-estimate').textContent).toBe(en.estimateTag)
   })
 
   it('names the highest quote when the baseline has no quote', async () => {
@@ -810,6 +882,22 @@ describe('Today trust states', () => {
     expect(host.querySelector('.market-row[data-winner="true"]')).toBeNull()
   })
 
+  it('keeps the missing nearest-mandi reason alongside a lone quote', async () => {
+    const radish = release.quotes[0]!
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: {
+      ...release, quotes: [{
+        ...radish, quotes: radish.quotes.filter(({ marketId }) => marketId === 'pb-kalanaur'),
+      }],
+    } })
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    const hero = find('.hero')
+    expect(hero.getAttribute('data-answer')).toBe('false')
+    expect(find('.hero h2').textContent).toBe('Kalanaur')
+    expect(hero.textContent).toContain('Tanda Urmur')
+    expect(hero.textContent).toContain(en.singleQuote)
+    expect(hero.textContent).toContain(en.missingBaselineQuote)
+  })
+
   it('uses published rates and fees ahead of examples, and uses farmer costs ahead of both', async () => {
     const pb = verifiedCosts.markets.pb
     vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: {
@@ -819,16 +907,16 @@ describe('Today trust states', () => {
       markets: { pb: { ...pb, markets: pb.markets.map((market) => market.id === 'pb-kalanaur' ? { ...market, feePct: 10 } : market) } },
     } })
     await openApp(hoshiarpur)
-    expect(find('.answer-gain').textContent).toContain('+₹5,420')
-    expect(find('.answer-gain').textContent).not.toContain(en.withExampleCosts)
+    expect(find('.gain-figure').textContent).toBe('₹5,420')
+    expect(host.querySelector('.hero .cost-basis')).toBeNull()
     await act(async () => find<HTMLButtonElement>('button', en.edit).click())
     await act(async () => { await import('./components/TripEditor') })
     changeInput('rate', '10')
     click(find<HTMLElement>('summary', en.perMandi))
     changeInput('fee-pb-kalanaur', '0')
     click(find<HTMLButtonElement>('button', en.save))
-    expect(find('.answer-gain').textContent).toContain('+₹9,600')
-    expect(find('.answer-gain').textContent).not.toContain(en.withExampleCosts)
+    expect(find('.gain-figure').textContent).toBe('₹9,600')
+    expect(host.querySelector('.hero .cost-basis')).toBeNull()
   })
 
   it.each([['en', en], ['hi', hi]] as const)('links the Data tab to Health in %s', async (language, t) => {
@@ -852,6 +940,44 @@ describe('dated quote comparisons', () => {
 
   beforeEach(() => vi.setSystemTime(new Date('2026-12-02T04:00:00Z')))
 
+  it.each([['en', en], ['hi', hi]] as const)('keeps the exact lot, load and stale quote dates on All mandis (%s)', async (language, t) => {
+    const priorDay = '2026-11-28'
+    const releaseDay = release.manifest.arrivalDate
+    const original = release.quotes[0]!
+    const earlierCapture = '2026-11-28T13:05:00Z'
+    vi.setSystemTime(new Date('2026-11-30T01:00:00+05:30'))
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: { ...release, quotes: [{
+      ...original,
+      quotes: original.quotes.filter((quote) => quote.marketId !== 'pb-dasuya')
+        .map((quote) => quote.marketId === 'pb-tanda-urmur' ? { ...quote, arrivalDate: priorDay } : quote),
+      carriedQuotes: [{ ...original.quotes.find((quote) => quote.marketId === 'pb-dasuya')!,
+        carriedForward: true, arrivalDate: priorDay, fetchedAt: earlierCapture }],
+    }] } })
+    await openApp({ ...hoshiarpur, language, lot: freshLot, trip: { ...loadSettings().trip, loadQuintals: 12 } })
+    const all = find<HTMLAnchorElement>('a[href="#/ranked"]')
+    await act(async () => {
+      history.replaceState(null, '', all.hash)
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    expect(find('.context-chips').textContent).toContain(language === 'en' ? 'Radish' : 'मूली')
+    expect(find('.context-chips').textContent).toContain(t.gradeA)
+    expect(find('.context-chips').textContent).toContain(`12 ${t.quintals}`)
+    const freshness = find('.context-chips a[href="#/health"]')
+    expect(freshness.textContent).toContain(t.stale)
+    expect(freshness.querySelector('time')?.dateTime).toBe(releaseDay)
+    const capture = find('.ranked-capture')
+    expect(capture.textContent).toContain(t.capture)
+    expect(capture.querySelector('time')?.dateTime).toBe(release.manifest.fetchedAt)
+    const carried = find('.rank-list a[href="#/mandi/pb-dasuya?from=ranked"]')
+    expect([...carried.querySelectorAll('time')].map((time) => time.dateTime)).toEqual([priorDay, earlierCapture])
+    expect(carried.textContent).toContain(formatters(language).timestamp(earlierCapture) + ' IST')
+    for (const [market, date] of [['pb-tanda-urmur', priorDay], ['pb-kalanaur', releaseDay]]) {
+      const row = find(`.rank-list a[href="#/mandi/${market}?from=ranked"]`)
+      expect(row.textContent).toContain(t.stale)
+      expect(row.querySelector('time')?.dateTime).toBe(date)
+    }
+  })
+
   it.each([['en', en], ['hi', hi]] as const)('uses the actual date in the %s hero, ranking, and detail', async (language, t) => {
     await import('./components/MandiDetail')
     vi.mocked(loadBundle).mockResolvedValue({
@@ -860,7 +986,7 @@ describe('dated quote comparisons', () => {
       }] },
     })
     await openApp({ ...hoshiarpur, language, lot: freshLot })
-    expect(find('h1').textContent).toBe(t.savedHeadline)
+    expect(find('h1').textContent).toBe(language === 'hi' ? 'पिछले भावों की तुलना' : 'Comparison from older quotes')
     expect(find('.hero').getAttribute('data-stale')).toBe('true')
     expect(find('.hero').getAttribute('data-winner')).toBe('false')
     expect(find('.hero-tag').textContent).toContain(t.stale)
@@ -878,7 +1004,7 @@ describe('dated quote comparisons', () => {
     expect(find('.detail-breakdown').textContent).toContain(formatters(language).timestamp(carry.fetchedAt))
   })
 
-  it('shows today’s lot label with a current quote while a carried winner stays dated', async () => {
+  it('uses an older-quotes headline when the displayed quote is carried forward despite current coverage', async () => {
     vi.mocked(loadBundle).mockResolvedValue({
       saved: false, release: { ...currentRelease, quotes: [{
         ...radish, quotes: radish.quotes.filter((q) => q.marketId !== 'pb-kalanaur'),
@@ -886,7 +1012,7 @@ describe('dated quote comparisons', () => {
       }] },
     })
     await openApp({ ...hoshiarpur, lot: freshLot })
-    expect(find('h1').textContent).toBe(en.todayHeadline)
+    expect(find('h1').textContent).toBe('Comparison from older quotes')
     expect(find('.hero-source').textContent).toContain(en.freshQuotes)
     expect(find('.hero h2').textContent).toBe('Kalanaur')
     expect(find('.hero-tag time').getAttribute('datetime')).toBe(carry.arrivalDate)
@@ -901,6 +1027,30 @@ describe('dated quote comparisons', () => {
   })
 
   it.each([
+    ['en', en, 'light', 'Kalanaur', 'Tanda Urmur'],
+    ['hi', hi, 'dark', 'कलानौर', 'टांडा उरमुड़'],
+  ] as const)('shows each quote and capture date beside its estimate in the %s comparison', async (language, t, theme, leader, nearest) => {
+    const [tanda, kalanaur] = radish.quotes
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: { ...currentRelease, quotes: [{
+      ...radish, quotes: [kalanaur!], carriedQuotes: [{ ...tanda!, ...carry }],
+    }] } })
+    await openApp({ ...hoshiarpur, language, theme, lot: freshLot })
+    const rows = [...host.querySelectorAll('.hero .compare-row')]
+    expect(rows).toHaveLength(2)
+    for (const [row, name, quote, capture] of [
+      [rows[0]!, leader, arrivalDate, currentRelease.manifest.fetchedAt],
+      [rows[1]!, nearest, carry.arrivalDate, carry.fetchedAt],
+    ] as const) {
+      expect(row.textContent).toContain(name)
+      const times = [...row.querySelectorAll('time')]
+      expect(times.map((time) => time.dateTime)).toEqual([quote, capture])
+      const label = times[1]!.parentElement
+      expect(label?.textContent).toContain(t.capture)
+      expect(label?.textContent).toContain(formatters(language).timestamp(capture) + ' IST')
+    }
+  })
+
+  it.each([
     ['en', en, 'light', 'Tanda Urmur', 'Kalanaur'],
     ['hi', hi, 'dark', 'टांडा उरमुड़', 'कलानौर'],
   ] as const)('dates the carried runner-up beside the %s hero margin', async (language, t, theme, nearest, runnerUp) => {
@@ -911,7 +1061,7 @@ describe('dated quote comparisons', () => {
       }] },
     })
     await openApp({ ...hoshiarpur, lot: freshLot, language, theme })
-    expect(find('h1').textContent).toBe(t.todayHeadline)
+    expect(find('h1').textContent).toBe(language === 'hi' ? 'तुलना में पुराने भाव भी हैं' : 'Comparison includes older quotes')
     expect(find('.hero-source').textContent).toContain(t.freshQuotes)
     expect(find('.hero h2').textContent).toBe(nearest)
     expect(find('.hero').getAttribute('data-winner')).toBe('false')
@@ -920,6 +1070,10 @@ describe('dated quote comparisons', () => {
     expect(margin?.textContent).toContain(runnerUp)
     expect(margin?.textContent).toContain(t.datedEstimate)
     expect(date.textContent).toBe(formatters(language).shortDate(carry.arrivalDate))
+    expect(margin?.querySelector(`time[datetime="${carry.fetchedAt}"]`)?.textContent)
+      .toBe(formatters(language).timestamp(carry.fetchedAt) + ' IST')
+    expect(find(`.nearest-answer > .meta time[datetime="${currentRelease.manifest.fetchedAt}"]`).textContent)
+      .toBe(formatters(language).timestamp(currentRelease.manifest.fetchedAt) + ' IST')
     expect(find('.rank-list .market-row:nth-child(2)').textContent).toContain(t.stale)
   })
 
@@ -951,7 +1105,7 @@ describe('dated quote comparisons', () => {
         : { ...radish, quotes: [], lastQuoteDate: '2026-11-22', availableCropIds: ['carrot'] }] },
     }))
     await act(async () => root.render(<App />))
-    expect(find('h1').textContent).toBe(en.savedHeadline)
+    expect(find('.today-header h1').textContent).toBe(en.savedHeadline)
     expect(find('.state-panel').textContent).toContain('Last nearby quote for Radish')
     expect(find('.state-panel time').getAttribute('datetime')).toBe('2026-11-22')
     expect(host.textContent).not.toContain(en.freshQuotes)
@@ -964,16 +1118,27 @@ describe('dated quote comparisons', () => {
 })
 
 describe('review fix pass', () => {
-  it('ships a styled logo and hero skeleton before the entry module, with swap fonts', () => {
+  it('ships a styled logo and hero skeleton before the entry module, with system text', () => {
     const page = readFileSync(new FileURL('../index.html', import.meta.url), 'utf8')
     const document = new DOMParser().parseFromString(page, 'text/html')
     const splash = document.querySelector('#root .startup')!
-    expect(splash.querySelector('img')?.getAttribute('src')).toContain('favicon.svg')
+    expect(splash.querySelector('img')?.getAttribute('src')).toBe(document.querySelector('link[rel="icon"]')?.getAttribute('href'))
     expect(splash.querySelector('.startup-hero')).toBeTruthy()
     expect(document.querySelector('style')?.textContent).toContain('.startup-hero')
     expect(splash.compareDocumentPosition(document.querySelector('script[type="module"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const styles = readFileSync(new FileURL('./styles.css', import.meta.url), 'utf8')
-    expect(styles.match(/@font-face\s*\{[^}]*\}/g)?.every((face) => face.includes('font-display: swap'))).toBe(true)
+    expect(styles).toMatch(/--app-font:[^;]*system-ui/)
+    expect(document.querySelector('link[as=font]')).toBeNull()
+  })
+
+  it('starts light on a dark phone and persists an explicit choice', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
+    expect(loadSettings().theme).toBe('light')
+    await openApp(hoshiarpur)
+    expect(document.documentElement.dataset.theme).toBe('light')
+    click(find<HTMLButtonElement>('.topbar button', en.theme))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(loadSettings().theme).toBe('dark')
   })
 
   it.each(['#/', '#/map', '#/alerts', '#/health'])('renders one shared app header on %s', async (route) => {
@@ -981,7 +1146,7 @@ describe('review fix pass', () => {
     await openApp({ ...hoshiarpur, language: 'hi' })
     await act(async () => { await Promise.all([import('./components/MarketMap'), import('./components/Alerts'), import('./components/Health')]) })
     expect(host.querySelectorAll('.topbar')).toHaveLength(1)
-    expect(find('.topbar .logo b').textContent).toBe(hi.brand)
+    expect(find('.topbar .logo img').getAttribute('alt')).toBe(hi.brand)
     expect(find('.topbar .language-button').textContent).toBe('हिं')
     expect(find('.topbar button', hi.theme)).toBeTruthy()
     expect(find('main h1').closest('main')).toBeTruthy()
@@ -1046,6 +1211,23 @@ describe('review fix pass', () => {
     expect(document.activeElement).toBe(button)
   })
 
+  it('dismisses the centered assumptions sheet from its lower backdrop', async () => {
+    await openApp(hoshiarpur)
+    const trigger = find<HTMLButtonElement>('.data-note button')
+    trigger.focus()
+    click(trigger)
+    const sheet = find<HTMLDialogElement>('dialog.detail-sheet[open]')
+    vi.spyOn(sheet, 'getBoundingClientRect').mockReturnValue({ left: 300, right: 900, top: 200, bottom: 500 } as DOMRect)
+    const clickAt = (clientY: number) => act(() => {
+      sheet.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 600, clientY }))
+    })
+    clickAt(350)
+    expect(sheet.open).toBe(true)
+    clickAt(510)
+    expect(host.querySelector('dialog.detail-sheet')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+
   it('shows the friendly Map fallback and keeps the ranked links when the anchor is missing', async () => {
     history.replaceState(null, '', '#/map')
     vi.mocked(loadBundle).mockResolvedValue({
@@ -1060,6 +1242,29 @@ describe('review fix pass', () => {
     expect(find('.map-screen .notice').textContent).toBe(en.mapNoAnchor)
     expect(host.querySelector('.schematic-map')).toBeNull()
     expect(find('.rank-list a').getAttribute('href')).toMatch(/\?from=map$/)
+  })
+
+  it('shows reference rings and credited pins without invented geography on the compact map', async () => {
+    const geographyAttribution = { text: '© OpenStreetMap contributors', licence: 'ODbL 1.0', url: 'https://www.openstreetmap.org/copyright' }
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(min-width: 880px)', addEventListener() {}, removeEventListener() {},
+    }))
+    vi.stubGlobal('IntersectionObserver', undefined)
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })))
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{ width: 500, height: 320 }] as unknown as DOMRectList)
+    vi.mocked(loadBundle).mockResolvedValue({ saved: false, release: {
+      ...release, catalogue: { ...release.catalogue, geographyAttribution },
+    } })
+    await openApp({ ...hoshiarpur, lot: freshLot })
+    await vi.waitFor(() => expect(host.querySelector('.compact-map-link')).toBeTruthy())
+    const preview = find('.compact-map-link')
+    expect(preview.querySelector('.map-ring')).toBeTruthy()
+    expect(preview.querySelector('.pin-anchor')).toBeTruthy()
+    expect(preview.querySelector('.map-river, .map-roads')).toBeNull()
+    const credit = find<HTMLAnchorElement>('.compact-map-link + a.map-attribution')
+    expect(credit.href).toBe(geographyAttribution.url)
+    expect(credit.textContent).toContain(geographyAttribution.text)
+    expect(credit.textContent).toContain(geographyAttribution.licence)
   })
 
   it.each([['en', en], ['hi', hi]] as const)('explains the alert gate and leads to lot confirmation (%s)', async (language, t) => {
@@ -1199,8 +1404,9 @@ describe('review fix pass', () => {
     const mapStyles = readFileSync(new FileURL('./components/MarketMap.css', import.meta.url), 'utf8')
     const style = document.createElement('style')
     // jsdom does not resolve var() for computed color. Use the production hex tokens in the test sheet.
+    const palette = theme === 'dark' ? baseStyles.slice(baseStyles.indexOf(':root[data-theme="dark"]')) : baseStyles
     style.textContent = mapStyles.slice(mapStyles.indexOf('.map-pin {'), mapStyles.indexOf('.map-pin:focus-visible'))
-      .replace(/var\((--[\w-]+)\)/g, (original, token: string) => baseStyles.match(new RegExp(`${token}: (#[\\da-f]+)`, 'i'))?.[1] ?? original)
+      .replace(/var\((--[\w-]+)\)/g, (original, token: string) => palette.match(new RegExp(`${token}: (#[\\da-f]+)`, 'i'))?.[1] ?? original)
     document.head.append(style)
     try {
       const luminance = (color: string) => (color.match(/\d+/g) ?? []).slice(0, 3).reduce((total, channel, index) => {
@@ -1216,16 +1422,19 @@ describe('review fix pass', () => {
   })
 })
 
-describe('Vivid Bharat screens', () => {
-  it.each([['en', en], ['hi', hi]] as const)('greets with a date and no personal name (%s)', async (language, t) => {
+describe('v10 app screens', () => {
+  it.each([
+    ['en', en, 'Good evening'],
+    ['hi', hi, 'राम राम, शुभ संध्या'],
+  ] as const)('shows the IST greeting and labels the estimated lot while its controls are collapsed (%s)', async (language, t, greeting) => {
     await openApp({ ...hoshiarpur, language })
-    const greeting = find('.today-greeting p')
-    const date = greeting.querySelector('time')!
-    expect(date.dateTime).toBe('2026-11-29')
-    expect(greeting.textContent).toBe(`${t.namaste} ${date.textContent}`)
-    expect(greeting.querySelector('.sep-mark')?.getAttribute('aria-hidden')).toBe('true')
-    expect(find('.context-chips').textContent).toContain(t.gradeA)
-    expect(find('.context-chips').textContent).not.toContain('·')
+    expect(find('.today-greeting h1').textContent).toBe(greeting)
+    expect(find('.hero-tag time').getAttribute('datetime')).toBe('2026-11-29')
+    expect(find('.context-chips').textContent).not.toContain(t.gradeA)
+    expect(find('.context-chips .voice-invite').textContent).toBe(t.speak)
+    expect(find<HTMLDetailsElement>('.crop-details').open).toBe(false)
+    expect(find('.crop-details summary').textContent).toContain(t.gradeA)
+    expect(find('.crop-details summary').textContent).toContain(t.assumedLot)
   })
 
   it('shows the decimal engine totals and deductions in the receipt', async () => {
@@ -1247,6 +1456,9 @@ describe('Vivid Bharat screens', () => {
       `− ${format.rupees(expected.freightPerQuintal)}/q`, `− ${format.rupees(expected.feePerQuintal)}/q`,
     ])
     const accordion = find<HTMLButtonElement>('.receipt-toggle')
+    expect(accordion.getAttribute('aria-expanded')).toBe('false')
+    click(accordion)
+    expect(accordion.getAttribute('aria-expanded')).toBe('true')
     click(accordion)
     expect(accordion.getAttribute('aria-expanded')).toBe('false')
   })
@@ -1312,10 +1524,9 @@ describe('Vivid Bharat screens', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(prefers-reduced-motion: reduce)', addEventListener() {}, removeEventListener() {},
     }))
-    const frame = vi.spyOn(window, 'requestAnimationFrame')
     await openApp({ ...hoshiarpur, lot: freshLot })
-    expect(find('.gain-figure').textContent).toBe(find('.answer-gain .sr-only').textContent)
-    expect(frame).not.toHaveBeenCalled()
+    expect(find('.gain-figure').textContent).toBe('₹9,200')
+    expect(find('.hero-money').textContent).toBe('₹32,800')
   })
 })
 

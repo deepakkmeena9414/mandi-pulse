@@ -192,8 +192,10 @@ def _district_files(projection: Projection, current: dict[Pair, list], latest: d
                 "lastQuoteDate": str(last) if last is not None else None,
                 "comparableLots": len({lot for (lot, _), size in lot_counts[crop_id].items() if size >= 2}),
             })
+        osm_origin = {"anchorSource": anchor["source"]} if anchor and anchor.get("source") in ("nominatim", "osm") else {}
         files[f"districts/{district_id}.json"] = _shard(
             stateId=state_id, districtId=district_id, anchor=anchor["coordinates"] if anchor else None,
+            **osm_origin,
             neighbourIds=neighbours[district_id], markets=[market_docs[key] for key in ids],
             routes=[projection.route(district_id, projection.markets[key]) for key in ids],
             availability=availability, validatedRoutes=[],

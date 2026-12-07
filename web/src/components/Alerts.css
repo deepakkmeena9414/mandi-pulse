@@ -5,15 +5,16 @@
 .alert-panel label { font-weight: 750; }
 .switch { width: 58px; min-width: 58px; height: 48px; padding: 8px 0; }
 .switch span { display: block; height: 32px; background: var(--outline); border-radius: 999px; position: relative; transition: background-color .2s; }
-.switch span::after { content: ""; position: absolute; width: 26px; height: 26px; border-radius: 50%; top: 3px; left: 3px; background: #fff; transition: transform .22s var(--ease); }
+.switch span::after { content: ""; position: absolute; width: 26px; height: 26px; border-radius: 50%; top: 3px; left: 3px; background: var(--card); transition: transform .22s var(--ease); }
 .switch[aria-checked="true"] span { background: var(--action); }
+.switch[aria-checked="true"] span::after { background: var(--on-action); }
 .switch[aria-checked="true"] span::after { transform: translateX(26px); }
 .alert-amount { display: block; overflow-wrap: anywhere; margin-block-start: 3px; color: var(--gd); font-size: 2.5rem; font-weight: 800; line-height: 1.1; }
 .threshold-slider { appearance: none; border: 0; padding: 0; height: 48px; background: transparent; accent-color: var(--action); }
 .threshold-slider::-webkit-slider-runnable-track { height: 10px; border-radius: 999px; background: linear-gradient(to right, var(--action) var(--range-fill), var(--sunk) var(--range-fill)); }
-.threshold-slider::-webkit-slider-thumb { appearance: none; width: 25px; height: 25px; margin-top: -7.5px; border: 4px solid var(--action); background: #fff; border-radius: 50%; box-shadow: var(--shadow); }
+.threshold-slider::-webkit-slider-thumb { appearance: none; width: 25px; height: 25px; margin-top: -7.5px; border: 4px solid var(--action); background: var(--card); border-radius: 50%; box-shadow: var(--shadow); }
 .threshold-slider::-moz-range-track { height: 10px; border-radius: 999px; background: linear-gradient(to right, var(--action) var(--range-fill), var(--sunk) var(--range-fill)); }
-.threshold-slider::-moz-range-thumb { width: 18px; height: 18px; border: 4px solid var(--action); background: #fff; border-radius: 50%; box-shadow: var(--shadow); }
+.threshold-slider::-moz-range-thumb { width: 18px; height: 18px; border: 4px solid var(--action); background: var(--card); border-radius: 50%; box-shadow: var(--shadow); }
 .slider-labels { display: flex; justify-content: space-between; gap: 8px; }
 .alert-preview-title { font-size: .97rem; margin-inline: 7px 4px; color: var(--mut); }
 .alert-preview { padding: 15px; border-radius: 20px 20px 20px 7px; background: var(--alert-bubble); }

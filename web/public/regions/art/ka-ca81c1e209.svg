@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky-ka" x2="0" y2="1">
+      <stop stop-color="#a3b9ba"/>
+      <stop offset=".66" stop-color="#f4c39b"/>
+      <stop offset="1" stop-color="#ffdb9c"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky-ka)" d="M0 0h400v180H0z"/>
+  <circle cx="228" cy="50" r="38" fill="#f2c591"/>
+  <circle cx="228" cy="50" r="29" fill="#ffdf96"/>
+  <g stroke="#fae2b9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M29 32q28-4 54-1m-39 6 61-1m254-4 25 1M72 61h34m241 8h36"/>
+  </g>
+  <path fill="#aa9d79" d="M0 96Q45 65 89 75T167 96Q239 62 291 77T400 86V142H0Z"/>
+  <path fill="#829468" d="M0 113Q71 85 151 105T302 101Q352 87 400 97V148H0Z"/>
+  <path fill="#83a5a1" d="M0 106q100 5 201-1t199-1v76H0Z"/>
+  <g stroke="#e7d5aa" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M12 122h54m21 0h16m165-6h66m-15 9h67M26 155h79m-65 10h30m217-19h78m-42 11h64m-168 14h41"/>
+  </g>
+  <g stroke="#624635" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#e5b983" d="M0 93q24-9 53 2l53-8 68 18-23 20-74 3-77-5zm400-16q-42-9-75 10l-47 4-34 20 51 21 105-10z"/>
+    <path fill="#c5a082" d="M5 105q8-16 32-15 18 0 30 11l-5 15-40 4zM58 103q16-17 42-15 25 1 37 12l-9 15-32 3zM19 124l33-14 45 13-11 19-68 1zM277 110l24-14 41-2 18 11-14 22-49 3zM341 98l27-18 32 4v38l-40 6zm-36 38 32-14 63 4v25l-61 2z"/>
+    <path fill="#c18d65" d="M123 105l19-16 34 5 10 15-24 11zm-75 41 35-13 42 6-4 15-44 7zM267 137l24-10 29 7-2 15-37 5z"/>
+    <path fill="none" d="M19 100l22-6m32 9 34-10m260 9 27-8m-65 48 36-8"/>
+  </g>
+  <g transform="translate(69 66) scale(0.53)">
+    <g stroke="#624635" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#c18d65" d="M-3 55q2-28 12-52h5Q4 26 4 55Z"/>
+      <path fill="#596f53" d="M11 5Q-3-7-23 6q14-23 35-9-6-16 6-25l-2 24q15-15 32-7-16 3-27 12 19-4 29 12-15-6-32-7 12 11 10 23L13 9Q5 17 3 27-3 14 11 5Z"/>
+      <path fill="none" d="M3 40h4m-6 8h5"/>
+    </g>
+  </g>
+  <g stroke="#e9dbb4" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="none" d="M155 126q39-9 93 2m-107 29q83-19 131 4m-107 9 52-4"/>
+  </g>
+</svg>

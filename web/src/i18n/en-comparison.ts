@@ -79,7 +79,7 @@ export const enComparison = {
   chooseLot: 'Your lot',
   lotConfirmed: 'Lot confirmed',
   lotNote: 'Confirm the variety and grade match what you plan to sell.',
-  assumedLot: "Lot",
+  assumedLot: "Assumed lot",
   confirmLotSuffix: "?",
   confirmAssumedLot: "Yes, this is my lot",
   lotVariety: 'Variety',

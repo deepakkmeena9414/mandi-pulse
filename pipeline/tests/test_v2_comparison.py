@@ -262,6 +262,17 @@ class ComparisonPublisherTests(unittest.TestCase):
             return unpack_state_index(value, roster_limit=FILE_LIMITS["states"][0])
         return value
 
+    def test_district_shard_preserves_osm_anchor_provenance(self):
+        district_id = "mp-ujjain"
+        original = self.config.district_geo[district_id]
+        reviewed = {**original, "anchor": {**original["anchor"], "source": "nominatim"}}
+        config = replace(self.config, district_geo={**self.config.district_geo, district_id: reviewed})
+        pointer, files = build_bundle(self.window, self.registry, config, self.health)
+        validate_bundle(files)
+        district = decode(files[f"{pointer['basePath']}districts/{district_id}.json"])
+        self.assertEqual(district["anchorSource"], "nominatim")
+        self.assertNotIn("anchorSource", self.shard(f"districts/{district_id}.json"))
+
     def test_alias_unit_admission_checks_every_applicable_reference(self):
         day = date(2026, 12, 5)
         for code, rename_code in ((1, 999), (999, 1), (1, 1)):

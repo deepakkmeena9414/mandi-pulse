@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta
 from pathlib import Path
+from random import Random
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -146,6 +147,141 @@ class BridgeTests(unittest.TestCase):
         with patch.dict(os.environ, {"GITHUB_RUN_ID": "501", "GITHUB_RUN_ATTEMPT": "1"}):
             self.assertEqual(bridge.Releases().promotion_pin(clear=True), "")
         self.assertEqual(self.deploy("third", "c")["pin"], "")
+
+    def region_art(self, site, raw):
+        name = f"regions/art/mp-{bridge.sha256(raw).hexdigest()[:10]}.svg"
+        (site / name).parent.mkdir(parents=True)
+        (site / name).write_bytes(raw)
+        write_json(site / bridge.REGIONAL_MANIFEST, {"mp": {"art": name}})
+        self.advertise_optional(site, [name, bridge.REGIONAL_MANIFEST])
+        return name
+
+    def advertise_optional(self, site, names):
+        hashes = bridge.inventory(site, (site / name for name in names))
+        raw = encode({"version": 1, "files": hashes})
+        (site / bridge.OPTIONAL_INVENTORY).write_bytes(raw)
+        worker = site / "sw.js"
+        body = bridge.OPTIONAL_MARKER.sub(b"", worker.read_bytes()).lstrip(b"\n")
+        worker.write_bytes(f"// Optional assets SHA-256: {bridge.sha256(raw).hexdigest()}\n".encode() + body)
+
+    def test_optional_assets_are_in_the_pair_and_retained_across_rollback(self):
+        first = self.candidate("pilot")
+        old_art = self.region_art(first, b"<svg>old</svg>")
+        old_manifest = (first / bridge.REGIONAL_MANIFEST).read_bytes()
+        self.assertTrue(self.prepare(first))
+        self.live = first
+        original = self.served(bridge.RETENTION)
+
+        second = self.candidate("pilot")
+        new_art = self.region_art(second, b"<svg>new</svg>")
+        new_manifest = (second / bridge.REGIONAL_MANIFEST).read_bytes()
+        self.assertTrue(self.prepare(second))
+        self.live = second
+        self.assertIn(old_art, self.served(bridge.RETENTION)["retainedRegionAssets"])
+        self.assertEqual(self.served(Path(old_art)), b"<svg>old</svg>")
+        self.assertEqual(self.served(Path(bridge.REGIONAL_MANIFEST)), new_manifest)
+        self.assertNotIn(old_art, bridge.shell_inventory(second, True))
+
+        rollback = self.candidate("unused")
+        self.assertTrue(self.prepare(rollback, pin=original["pair"]))
+        self.live = rollback
+        self.assertEqual(self.served(Path(bridge.REGIONAL_MANIFEST)), old_manifest)
+        self.assertEqual(self.served(Path(old_art)), b"<svg>old</svg>")
+        self.assertEqual(self.served(Path(new_art)), b"<svg>new</svg>")
+        self.assertIn(old_art, bridge.shell_inventory(rollback, True))
+        self.assertNotIn(new_art, bridge.shell_inventory(rollback, True))
+
+    def photo_pair(self):
+        site = self.candidate("pilot")
+        art = self.region_art(site, b"<svg/>")
+        raw = b"synthetic reviewed image"
+        checksum = bridge.sha256(raw).hexdigest()
+        photo = f"regions/photo/mp-{checksum[:10]}.jpg"
+        (site / photo).parent.mkdir()
+        (site / photo).write_bytes(raw)
+        place = {"en": "Vedh Shala, Ujjain", "hi": "वेधशाला, उज्जैन"}
+        write_json(site / bridge.REGIONAL_MANIFEST, {"mp": {
+            "art": art, "place": place, "photo": photo, "title": "Original.jpg", "credit": "Example author",
+            "licence": {"name": "CC BY 4.0", "url": "https://creativecommons.org/licenses/by/4.0/"},
+            "source": "https://example.test/original", "width": 1280, "height": 850,
+        }})
+        with (site / "sw.js").open("ab") as worker:
+            worker.write(b'const version = "0123456789abcdef"\n')
+        self.advertise_optional(site, [art, photo, bridge.REGIONAL_MANIFEST])
+        self.assertTrue(self.prepare(site))
+        self.live = site
+        return checksum, art, photo, place
+
+    def test_withdrawn_photo_is_not_retained_when_redeploying(self):
+        checksum, art, photo, place = self.photo_pair()
+        original = self.served(bridge.RETENTION)["pair"]
+        next_site = self.candidate("pilot", shell="after-withdrawal")
+        self.assertEqual(self.region_art(next_site, b"<svg/>"), art)
+        write_json(next_site / bridge.REGIONAL_MANIFEST, {"mp": {"art": art, "place": place}})
+        self.advertise_optional(next_site, [art, bridge.REGIONAL_MANIFEST])
+        policy = self.root / "withdrawn.json"
+        write_json(policy, [checksum])
+        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+            self.assertTrue(self.prepare(next_site))
+        self.live = next_site
+        record = self.served(bridge.RETENTION)
+        self.assertEqual(record["previousShell"], original)
+        self.assertEqual(record["withdrawnPhotoHashes"], [checksum])
+        self.assertFalse((next_site / photo).exists())
+        self.assertNotIn(photo, record.get("retainedRegionAssets", {}))
+        self.assertEqual(self.served(Path(bridge.REGIONAL_MANIFEST)), encode({"mp": {"art": art, "place": place}}))
+        self.assertIn(art, bridge.shell_inventory(next_site, True))
+
+        # A subsequent rollback can have no fresh build or local list; Pages has recorded the withdrawal.
+        write_json(policy, [])
+        rollback = self.root / "rollback"
+        rollback.mkdir()
+        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+            self.assertTrue(self.prepare(rollback, pin=original))
+        self.assert_photo_removed_on_rollback(rollback, original, checksum, art, photo, place)
+
+    def test_committed_withdrawal_also_applies_when_pin_skips_the_build(self):
+        checksum, art, photo, place = self.photo_pair()
+        original = self.served(bridge.RETENTION)["pair"]
+        policy = self.root / "withdrawn.json"
+        write_json(policy, [checksum])
+        rollback = self.root / "rollback"
+        rollback.mkdir()
+        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+            self.assertTrue(self.prepare(rollback, pin=original))
+        self.assert_photo_removed_on_rollback(rollback, original, checksum, art, photo, place)
+
+    def assert_photo_removed_on_rollback(self, rollback, original, checksum, art, photo, place):
+        self.live = rollback
+        record = self.served(bridge.RETENTION)
+        self.assertEqual(record["pin"], original)
+        self.assertEqual(record["withdrawnPhotoHashes"], [checksum])
+        self.assertFalse((rollback / photo).exists())
+        self.assertEqual(decode(self.served(Path(bridge.REGIONAL_MANIFEST))), {"mp": {"art": art, "place": place}})
+        self.assertNotIn(photo, read_json(rollback / bridge.OPTIONAL_INVENTORY)["files"])
+        self.assertNotIn(b'const version = "0123456789abcdef"', (rollback / "sw.js").read_bytes())
+        self.assertEqual(digest(bridge.shell_inventory(rollback, True)), record["shellDigest"])
+        with TemporaryDirectory(dir=self.root) as directory:
+            cache = bridge.BundleCache(self.storage, Path(directory), require_shell=True)
+            restored = cache.restore(record["pair"])
+            self.assertFalse((restored / photo).exists())
+            self.assertEqual(bridge.shell_inventory(restored, True), bridge.shell_inventory(rollback, True))
+
+    def test_shell_gate_rejects_unlisted_and_hash_mismatched_regional_files(self):
+        site = self.candidate("pilot")
+        art = self.region_art(site, b"listed")
+        stray = site / f"regions/art/up-{bridge.sha256(b'unlisted').hexdigest()[:10]}.svg"
+        stray.write_bytes(b"unlisted")
+        with self.assertRaisesRegex(ValueError, "Unexpected object outside shell inventory"):
+            bridge.shell_inventory(site, True)
+        stray.unlink()
+
+        (site / art).write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "Missing or incorrect shell object"):
+            bridge.shell_inventory(site, True)
+        self.advertise_optional(site, [art, bridge.REGIONAL_MANIFEST])
+        with self.assertRaisesRegex(ValueError, "filename hash"):
+            bridge.shell_inventory(site, True)
 
     def test_candidate_build_gates_the_selected_shell(self):
         steps = decode(subprocess.check_output([
@@ -754,6 +890,26 @@ class BridgeTests(unittest.TestCase):
         self.assertTrue(self.prepare(site))
         self.assertFalse((site / bridge.V2).exists())
         self.assertEqual(read_json(site / bridge.VERSION / "latest.json")["schemaVersion"], 1)
+
+    def test_cold_waterfalls_allow_system_fonts_and_keep_the_data_budget(self):
+        site = self.candidate("p", "a")
+        base = read_json(site / bridge.V2 / "latest.json")["basePath"]
+        quote_shard = base + "quotes/mp/maize.json"
+        paths = ["index.html", "assets/app-pilot.js", bridge.v2.LATEST, bridge.v2.HEALTH,
+                 base + "catalogue.json", base + "states/mp.json", base + "districts/mp-dewas.json", quote_shard]
+        scenarios = [{"language": lang, "width": width, "selection": selection, "user": user, "requests": paths,
+                      "state": "mp", "district": "mp-dewas", "crop": "maize"}
+                     for lang, width, selection, user in product(
+                         ("en", "hi"), (320, 430), ("typical", "largest"), ("new", "saved"))]
+        bridge.check_waterfalls(site, scenarios)
+        with self.assertRaisesRegex(ValueError, "Incomplete or unexpected"):
+            bridge.check_waterfalls(site, [{**row, "requests": paths[:-1]} for row in scenarios])
+
+        # Only the data cap fails; the full font-free waterfall is still below 150,000 B.
+        (site / quote_shard).write_bytes(Random(0).randbytes(bridge.v2.MAX_FIRST_COMPARISON))
+        self.assertLess(sum(bridge.v2.gzip_bytes((site / path).read_bytes()) for path in paths), 150_000)
+        with self.assertRaisesRegex(ValueError, "gzip data bytes exceed 40960"):
+            bridge.check_waterfalls(site, scenarios)
 
     def test_cold_waterfalls_measure_actual_shell_fonts_and_data_at_the_boundary(self):
         site = self.candidate("p", "a")

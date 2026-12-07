@@ -100,8 +100,9 @@ export default function NationalFlow(props: NationalProps) {
 
   const read = () => readerRequest.current ??= loadV2Comparison()
 
-  async function open(token: number) {
-    const pending = starting.current ??= read().then(async (reader) => ({ picker: await reader.openPicker() }))
+  async function open(token: number, from?: V2Entry) {
+    if (from && session?.picker.entry.pointer.releaseId !== from.pointer.releaseId) starting.current = undefined
+    const pending = starting.current ??= read().then(async (reader) => ({ picker: await reader.openPicker(from) }))
     try {
       const value = await pending
       if (token === active.current) {
@@ -129,23 +130,44 @@ export default function NationalFlow(props: NationalProps) {
     })
   }
 
-  function ready(result: V2SelectionSnapshot, token: number, save = false) {
+  function ready(result: V2SelectionSnapshot, token: number, save = false, showComparison = true) {
     if (token !== active.current) return
     const { entry, state, district, cropId } = result.comparison
     setEntry(entry)
     onManifest(asManifest(entry))
     setSnapshot(result)
     setDraft({ state, district, cropId })
-    setLocation(undefined)
-    setMissing(false)
-    setStep('today')
-    if (save) update({ stateId: state.stateId, districtId: district.districtId, cropId, nationalLanguageChosen: true })
+    if (!showComparison && session?.picker.entry.pointer.releaseId !== entry.pointer.releaseId) {
+      starting.current = undefined
+      setSession(undefined)
+      setExclusions(undefined)
+    }
+    if (showComparison) {
+      setLocation(undefined)
+      setMissing(false)
+      setStep('today')
+    }
+    if (save) {
+      update({ stateId: state.stateId, districtId: district.districtId, cropId, nationalLanguageChosen: true })
+      if (showComparison && window.location.hash === '#/onboarding') window.location.hash = '#/'
+    }
   }
 
   function select(value: V2Selection) {
     move(step)
     run(async (token) => {
-      const { picker } = await open(token)
+      if (offline) {
+        const current = snapshot?.comparison
+        if (snapshot && current?.state.stateId === value.stateId &&
+            current.district.districtId === value.districtId && current.cropId === value.cropId) {
+          ready(snapshot, token)
+        } else {
+          const reader = await read()
+          if (token === active.current) ready(await reader.loadSelection(value), token, true)
+        }
+        return
+      }
+      const { picker } = await open(token, entry)
       if (token !== active.current) return
       ready(await picker.select(value), token, true)
     })
@@ -186,19 +208,26 @@ export default function NationalFlow(props: NationalProps) {
       const stateId = ids.stateId
       if (stateId && ids.districtId && ids.cropId) {
         const reader = await read()
+        let displayed = snapshot
         try {
           const selection = { stateId, districtId: ids.districtId, cropId: ids.cropId }
           const result = await reader.loadSelection(selection, {
             reconnect, showSaved: (saved) => {
               if (token === active.current) {
-                ready(saved, token)
+                ready(saved, token, false, !displayed)
+                displayed = saved
                 setBusy(false)
               }
             },
           })
-          ready(result, token, Boolean(settings.stateId && stateId !== settings.stateId))
+          // Once a comparison is displayed, a refresh owns the data and the farmer owns navigation.
+          ready(result, token, Boolean(settings.stateId && stateId !== settings.stateId), !displayed)
           return
         } catch (error) {
+          if (displayed && error instanceof reader.V2LoadError) {
+            ready({ ...displayed, saved: true, error }, token, false, false)
+            return
+          }
           if (!(error instanceof reader.V2LoadError && error.code === 'scope' &&
             ['states', 'districts', 'comparison'].includes(error.path))) throw error
         }
@@ -333,6 +362,12 @@ export default function NationalFlow(props: NationalProps) {
       if (!offline) run(async (token) => { await open(token) })
       if (route !== homeHash) window.location.hash = homeHash
     }}
+    changeCrop={() => {
+      const { state, district, cropId } = snapshot.comparison
+      setDraft({ state, district, cropId })
+      move('crop')
+      if (route !== homeHash) window.location.hash = homeHash
+    }}
     openGross={openGross}
     chooseDistrict={(id) => chooseDistrict(id, snapshot.comparison.cropId)}
     selectCrop={(cropId) => select({ stateId: snapshot.comparison.state.stateId,
@@ -400,7 +435,7 @@ export default function NationalFlow(props: NationalProps) {
         <NationalChoices key={district.districtId} choices={cropChoices} {...{ language, format, t }} categories
           searchLabel={t.searchCrop} choose={(cropId) => select({ stateId: state.stateId, districtId: district.districtId, cropId })} />
         {!exclusions && <button className="button" onClick={() => run(async (token) => {
-          const [{ picker }, reader] = await Promise.all([open(token), loadV2Details()])
+          const [{ picker }, reader] = await Promise.all([open(token, entry), loadV2Details()])
           if (token !== active.current) return
           const index = await picker.loadState(state.stateId)
           if (token !== active.current) return

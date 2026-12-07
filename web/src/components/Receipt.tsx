@@ -13,7 +13,7 @@ export function Receipt({ estimate, market, modal, baseline, baselineEstimate, l
   load: string; vehicle?: string; winner: boolean; exampleFee: boolean; threshold?: string; format: Formatters; t: Messages
   priceDate?: ReactNode; baselineDate?: ReactNode
 }) {
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
   const body = useId()
   const total = format.rupees(estimate.netPerTrip, 0)
   const distance = (km: number) => `${format.number(km)} ${t.km}`
@@ -21,7 +21,7 @@ export function Receipt({ estimate, market, modal, baseline, baselineEstimate, l
     <h2><button type="button" className="receipt-toggle" aria-controls={body} aria-expanded={open} onClick={() => setOpen(!open)}>
       <span className="receipt-icon"><ReceiptText size={21} aria-hidden="true" /></span>
       <span>{t.receipt}</span>
-      <strong>{fill(t.inHand, { amount: total })}</strong><ChevronDown size={17} className="receipt-chevron" aria-hidden="true" />
+      <ChevronDown size={17} className="receipt-chevron" aria-hidden="true" />
     </button></h2>
     <div id={body} className="receipt-fold" aria-hidden={!open}>
       <div><div className="receipt-body">

@@ -12,6 +12,11 @@ import { bearingDistance, projectMarket, referenceRings } from '../lib/schematic
 
 export interface MapMarket { market: Market; price: number; winner: boolean; net: boolean; oneWayKm?: number; carryDate?: string }
 
+function MapCredit({ attribution }: { attribution: GeographyAttribution }) {
+  return <a className="map-attribution" href={attribution.url} target="_blank" rel="noreferrer" lang="en">
+    {attribution.text}<Sep />{attribution.licence}</a>
+}
+
 const width = 360
 const height = 450
 const centre = width / 2
@@ -130,10 +135,25 @@ export function MarketMap({ district, districts, markets, language, format, t, c
         </li>)}
       </ol>}
       <figcaption className="map-caption meta"><MapPin size={16} aria-hidden="true" />{district.names[language]}<Sep /><SeparatedText text={t.mapSchematic} />
-        {attribution && <a className="map-attribution" href={attribution.url} target="_blank" rel="noreferrer" lang="en">
-          {attribution.text}<Sep />{attribution.licence}</a>}
+        {attribution && <MapCredit attribution={attribution} />}
         <p>{t.mapDistanceNote}</p><p>{t.mapAnchorNote}</p>{pins.length < markets.length && <p>{t.mapMissingPins}</p>}
       </figcaption>
     </figure> : <p className="notice">{t.mapNoAnchor}</p>}
   </section>
+}
+
+/** The same geographic anchors as the full map, in a quiet desktop preview. */
+export function CompactMap({ district, districts, markets, t, attribution }: {
+  district: District; districts: readonly District[]; markets: MapMarket[]; t: Pick<Messages, 'mapTab'>
+  attribution?: GeographyAttribution | null
+}) {
+  const { pins } = mapPins(markets, districts, district.anchor, false)
+  return pins.length ? <><a className="compact-map-link" href="#/map">
+    <svg viewBox="30 58 300 334" aria-hidden="true">
+      <circle className="map-ring" cx={centre} cy={height / 2} r="134" />
+      <circle className="map-origin" cx={centre} cy={height / 2} r="8" />
+      {pins.map(({ market, x, y, winner }) => <circle key={market.id} className={winner ? 'map-origin' : 'pin-anchor'} cx={x} cy={y} r="7" />)}
+    </svg>
+    <span>{t.mapTab}</span>
+  </a>{attribution && <MapCredit attribution={attribution} />}</> : null
 }

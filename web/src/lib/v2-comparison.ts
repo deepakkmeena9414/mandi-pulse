@@ -340,19 +340,19 @@ export async function loadSelection(selection: V2Selection, options: {
 }
 
 /**
- * Picker reads are staged in this entry’s session and saved only after a complete selection.
+ * Picker reads start from the displayed entry when provided and are saved only after a complete selection.
  * If an immutable file retires, replace the session once for all picker stages.
  */
-export async function openPicker() {
+export async function openPicker(from?: V2Entry) {
   type Session = Awaited<ReturnType<typeof preparePicker>>
   let entry: V2Entry | undefined
   let retiredRelease: string | undefined
   let retried = false
-  const prepare = () => preparePicker().then((session) => {
+  const prepare = (seed?: V2Entry) => preparePicker(seed).then((session) => {
     entry = session.entry
     return session
   })
-  let current = prepare()
+  let current = prepare(from)
 
   async function run<T>(load: (session: Session) => T | Promise<T>): Promise<T> {
     for (;;) {
@@ -401,7 +401,7 @@ export async function openPicker() {
   }
 }
 
-async function preparePicker() {
+async function preparePicker(from?: V2Entry) {
   const documents = new Map<string, Promise<unknown>>()
   const read: Transport = (path, limit) => {
     const cached = documents.get(path)
@@ -413,6 +413,7 @@ async function preparePicker() {
     documents.set(path, pending)
     return pending
   }
+  if (from) return { entry: from, health: from.health, read }
   const { pointer, health, checkedAt } = await readPointerAndHealth()
   const entry = entryFrom(pointer, await readCatalogue(pointer, read), health, checkedAt)
   return { entry, health, read }

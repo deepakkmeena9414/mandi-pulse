@@ -57,7 +57,13 @@ it('protects the real production HTML and precaches the lazy About route', async
     expect(JSON.parse(digests![1]!)).toEqual(expected)
     expect(paths).toContain('index.html')
     expect(paths).toContain('manifest.webmanifest')
-    scriptHash(await readFile(join(outDir, 'index.html'), 'utf8'))
+    const html = await readFile(join(outDir, 'index.html'), 'utf8')
+    scriptHash(html)
+    const favicon = /<link rel="icon" href="data:image\/svg\+xml,([^"]+)"/.exec(html)?.[1]
+    expect(favicon).toBeDefined()
+    expect(decodeURIComponent(favicon!)).toBe((await readFile(join(outDir, 'favicon.svg'), 'utf8')).trim())
+    expect(html).toContain(`<img src="data:image/svg+xml,${favicon}"`)
+    expect(paths).not.toContain('favicon.svg')
   } finally {
     vi.unstubAllEnvs()
     await rm(outDir, { recursive: true, force: true })
@@ -77,5 +83,18 @@ it('protects the real production HTML and precaches the lazy About route', async
   const serviceWorker = asset(result, 'sw.js')
   expect(serviceWorker).toContain(JSON.stringify(about.fileName))
   const precache = JSON.parse(serviceWorker.match(/^const shell = (\[.*\])$/m)![1]!) as string[]
-  expect(precache.some((path) => /(?:^|\/)(?:data|gross|geography|history)\//.test(path))).toBe(false)
+  expect(precache.some((path) => /(?:^|\/)(?:data|gross|geography|history|regions)\//.test(path))).toBe(false)
+  expect(precache).toContain('apple-touch-icon.png')
+  const scenes = JSON.parse(/^const art = (\[.*\])$/m.exec(serviceWorker)![1]!) as string[]
+  expect(scenes.filter((file) => file.endsWith('.svg'))).toHaveLength(4)
+  expect(scenes).toContainEqual(expect.stringMatching(/^assets\/Scene-.+\.js$/))
+  const regionalChunks = result.output.filter(({ fileName }) => /^assets\/(?:RegionArt|region-manifest)-.+\.js$/.test(fileName))
+  expect(regionalChunks.map(({ fileName }) => fileName)).toEqual(expect.arrayContaining([expect.stringMatching(/^assets\/RegionArt-.+\.js$/)]))
+  for (const { fileName } of regionalChunks) expect(scenes).toContain(fileName)
+  expect(about.imports.some((path) => scenes.includes(path))).toBe(false)
+  for (const scene of scenes) {
+    expect(result.output.some(({ fileName }) => fileName === scene)).toBe(true)
+    expect(precache).not.toContain(scene)
+    expect(html).not.toContain(scene)
+  }
 }, 20_000)

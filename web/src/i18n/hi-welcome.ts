@@ -33,6 +33,6 @@ export const hiWelcome: WelcomeMessages = {
   comingSoon: "जल्द",
   dataNav: "डेटा",
   mapTab: "नक्शा",
-  speak: "बोलें",
+  speak: "बोलकर पूछें",
   alertsTab: "अलर्ट",
 }

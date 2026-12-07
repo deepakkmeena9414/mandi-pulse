@@ -248,6 +248,7 @@ export interface V2District extends V2Shard {
   stateId: string
   districtId: string
   anchor: Coordinates | null
+  anchorSource?: 'nominatim' | 'osm'
   neighbourIds: readonly string[]
   markets: readonly (Omit<Market, 'channel' | 'displayDistrictId' | 'searchAliases'> & {
     channel: 'wholesale'

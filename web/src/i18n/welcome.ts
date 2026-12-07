@@ -31,7 +31,7 @@ export const enWelcome = {
   comingSoon: "Coming soon",
   dataNav: "Data",
   mapTab: "Map",
-  speak: "Speak",
+  speak: "Ask by voice",
   alertsTab: "Alerts",
 }
 

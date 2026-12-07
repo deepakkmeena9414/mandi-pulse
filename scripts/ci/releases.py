@@ -32,6 +32,7 @@ from pipeline.publish import publish, record_failure
 from pipeline.v2 import validation as v2
 from pipeline.v2.comparison import DRAFT_ID
 from pipeline.v2.history import ByteTotals
+from scripts.regions.withdrawals import WITHDRAWAL_LIST, photo_hashes, read_withdrawals
 
 VERSION = Path("data/v1")
 HASH = r"[0-9a-f]{64}"
@@ -56,8 +57,17 @@ DATA_FILES = {
     version: re.compile(rf"data/{version}/(?:latest\.json|health\.json|r/({HASH})/(?:{shard}))")
     for version, shard in (("v1", V1_SHARD), ("v2", V2_SHARD))
 }
-SHELL_FILE = re.compile(r"(?:index\.html|sw\.js|manifest\.webmanifest|favicon\.svg|icon-(?:192|512|maskable-512)\.png|"
+SHELL_FILE = re.compile(r"(?:index\.html|sw\.js|manifest\.webmanifest|favicon\.svg|apple-touch-icon\.png|icon-(?:192|512|maskable-512)\.png|"
                        r"font-licenses/(?:anek|noto-sans)-devanagari\.txt|assets/[a-zA-Z0-9_-]+\.(?:js|css|woff2|svg|png))")
+OPTIONAL_INVENTORY = "optional-assets.json"
+OPTIONAL_MARKER = re.compile(rb"^// Optional assets SHA-256: ([0-9a-f]{64})$", re.M)
+WORKER_VERSION = re.compile(rb'^const version = "[0-9a-f]{16}"$', re.M)
+REGIONAL_MANIFEST = "regions/manifest.json"
+REGIONAL_FILE = re.compile(rf"regions/(?:art/{ID}-[0-9a-f]{{10}}\.svg|photo/{ID}-[0-9a-f]{{10}}\.jpg)")
+OPTIONAL_CHUNK = re.compile(
+    r"assets/(?:(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[a-zA-Z0-9_-]+\.svg"
+    r"|(?:RegionArt|region-manifest|Scene)-[a-zA-Z0-9_-]+\.js)"
+)
 PAIR_ASSET = re.compile(rf"pages-(\d{{4}}-\d{{2}})-({HASH})\.zip")
 # Read the earlier attempt-suffixed names as decisions of the original run.
 PROMOTION_EVENT = re.compile(r"promotion-(\d+)(?:-\d+)?\.json")
@@ -548,6 +558,10 @@ def allowed(name: str, shell: bool = False) -> bool:
     return any(pattern.fullmatch(name) for pattern in DATA_FILES.values()) or (shell and SHELL_FILE.fullmatch(name))
 
 
+def optional_asset(name: str) -> bool:
+    return name in ("favicon.svg", REGIONAL_MANIFEST) or bool(REGIONAL_FILE.fullmatch(name) or OPTIONAL_CHUNK.fullmatch(name))
+
+
 def write_bundle(root: Path, bundle: Path, hashes: dict[str, str]) -> None:
     with ZipFile(bundle, "w") as output:
         for name, checksum in sorted(hashes.items()):
@@ -597,7 +611,8 @@ def unpack(bundle: Path, site: Path, *, pair: str | None = None, require_shell: 
         staged = Path(directory)
         names = source.namelist()
         if len(set(names)) != len(names) or any(
-            name != INVENTORY and not allowed(name, pair is not None) for name in names
+            name != INVENTORY and not allowed(name, pair is not None)
+            and not (pair and (name == OPTIONAL_INVENTORY or optional_asset(name))) for name in names
         ) or any(stat.S_IFMT(info.external_attr >> 16) not in (0, stat.S_IFREG) for info in source.infolist()):
             raise ValueError("Unexpected file in public bundle")
         if sum(item.file_size for item in source.infolist() if item.filename != INVENTORY) > 600 * v2.MIB:
@@ -822,20 +837,118 @@ def precache_inventory(worker: bytes) -> dict[str, str]:
     return dict(zip(shell, digests))
 
 
+def optional_inventory(worker: bytes, raw: bytes | None) -> dict[str, str]:
+    markers = OPTIONAL_MARKER.findall(worker)
+    if not markers and raw is None:
+        return {}  # Pairs created before optional shell assets were published separately.
+    if len(markers) != 1 or raw is None or sha256(raw).hexdigest() != markers[0].decode():
+        raise ValueError("Missing or incorrect optional asset inventory")
+    value = decode(raw)
+    if not isinstance(value, dict) or value.get("version") != 1 or not isinstance(value.get("files"), dict):
+        raise ValueError("Invalid optional asset inventory")
+    files = value["files"]
+    if any(not optional_asset(name) or not valid_asset_digest(name, checksum) for name, checksum in files.items()):
+        raise ValueError("Invalid optional asset path or filename hash")
+    return files
+
+
+def valid_asset_digest(name: str, checksum: str) -> bool:
+    return (isinstance(checksum, str) and bool(re.fullmatch(HASH, checksum))
+            and (not REGIONAL_FILE.fullmatch(name) or Path(name).stem.endswith("-" + checksum[:10])))
+
+
+def regional_paths(raw: bytes) -> set[str]:
+    manifest = decode(raw)
+    if not isinstance(manifest, dict):
+        raise ValueError("Invalid regional manifest")
+    paths = {REGIONAL_MANIFEST}
+    for state, entry in manifest.items():
+        if not re.fullmatch(ID, state) or not isinstance(entry, dict) or "art" not in entry:
+            raise ValueError("Invalid regional manifest entry")
+        for kind, extension in (("art", "svg"), ("photo", "jpg")):
+            if kind not in entry:
+                continue
+            name = entry[kind]
+            if not isinstance(name, str) or not re.fullmatch(rf"regions/{kind}/{state}-[a-f0-9]{{10}}\.{extension}", name):
+                raise ValueError("Invalid regional manifest path")
+            paths.add(name)
+    return paths
+
+
+def is_withdrawn_photo(name: str, checksum: str, withdrawn: set[str]) -> bool:
+    return name.startswith("regions/photo/") and checksum in withdrawn
+
+
 def shell_inventory(site: Path, required: bool) -> dict[str, str]:
     paths = [path for path in regular_files(site) if path.relative_to(site).parts[0] != "data"]
     hashes = inventory(site, paths)
     if not hashes and not required:
         return hashes
-    if any(not SHELL_FILE.fullmatch(key) for key in hashes):
+    if any(not (SHELL_FILE.fullmatch(key) or key == OPTIONAL_INVENTORY or optional_asset(key)) for key in hashes):
         raise ValueError("Unexpected shell object")
-    advertised = precache_inventory((site / "sw.js").read_bytes())
-    if any(hashes.get(name) != checksum for name, checksum in advertised.items()):
+    worker = (site / "sw.js").read_bytes()
+    advertised = precache_inventory(worker)
+    optional = optional_inventory(worker, (site / OPTIONAL_INVENTORY).read_bytes() if OPTIONAL_INVENTORY in hashes else None)
+    if advertised.keys() & optional.keys():
+        raise ValueError("Optional assets must stay outside the service worker precache")
+    if any(hashes.get(name) != checksum for name, checksum in (advertised | optional).items()):
         raise ValueError("Missing or incorrect shell object")
-    extra = hashes.keys() - advertised.keys() - {"sw.js"}
-    if extra and (not (site / RETENTION).is_file() or any(not name.startswith("assets/") for name in extra)):
+    regional = {name for name in optional if name.startswith("regions/")}
+    if regional and (REGIONAL_MANIFEST not in regional or
+                     regional != regional_paths((site / REGIONAL_MANIFEST).read_bytes())):
+        raise ValueError("Regional manifest differs from optional asset inventory")
+    current = advertised | optional | {"sw.js": hashes["sw.js"]}
+    if OPTIONAL_INVENTORY in hashes:
+        current[OPTIONAL_INVENTORY] = hashes[OPTIONAL_INVENTORY]
+    extra = hashes.keys() - current.keys()
+    retention = site / RETENTION
+    record = read_json(retention) if retention.is_file() else {}
+    retained = record.get("retainedRegionAssets", {})
+    withdrawn = photo_hashes(record.get("withdrawnPhotoHashes", []))
+    if any(is_withdrawn_photo(name, checksum, withdrawn) for name, checksum in hashes.items()):
+        raise ValueError("Withdrawn photo in assembled site")
+    if not isinstance(retained, dict) or any(
+        name not in extra or not REGIONAL_FILE.fullmatch(name)
+        or not valid_asset_digest(name, checksum) or hashes.get(name) != checksum
+        for name, checksum in retained.items()
+    ):
+        raise ValueError("Invalid retained regional asset inventory")
+    if extra and (not retention.is_file() or any(not name.startswith("assets/") for name in extra - retained.keys())):
         raise ValueError("Unexpected object outside shell inventory")
-    return {**advertised, "sw.js": hashes["sw.js"]}
+    return current
+
+
+def copy_shell(candidate: Path, output: Path, shell: dict[str, str], withdrawn: set[str]) -> dict[str, str]:
+    blocked = {name for name, checksum in shell.items() if is_withdrawn_photo(name, checksum, withdrawn)}
+    for name in shell:
+        if name not in blocked:
+            copy_object(candidate / name, output / name)
+    if not blocked:
+        return shell
+
+    # Archived pairs are immutable. Rebind the filtered manifest and worker in the new pair.
+    manifest_path = output / REGIONAL_MANIFEST
+    manifest = read_json(manifest_path)
+    for state, entry in manifest.items():
+        if entry.get("photo") in blocked:
+            manifest[state] = {key: entry[key] for key in ("art", "place") if key in entry}
+    write_json(manifest_path, manifest)
+    inventory_path = output / OPTIONAL_INVENTORY
+    metadata = read_json(inventory_path)
+    for name in blocked:
+        del metadata["files"][name]
+    metadata["files"][REGIONAL_MANIFEST] = sha256(manifest_path.read_bytes()).hexdigest()
+    write_json(inventory_path, metadata)
+    inventory_digest = sha256(inventory_path.read_bytes()).hexdigest().encode()
+    worker_path = output / "sw.js"
+    worker = worker_path.read_bytes()
+    version = sha256(worker + inventory_digest).hexdigest()[:16].encode()
+    worker = OPTIONAL_MARKER.sub(b"// Optional assets SHA-256: " + inventory_digest, worker)
+    worker, replacements = WORKER_VERSION.subn(b'const version = "' + version + b'"', worker)
+    if replacements != 1:
+        raise ValueError("Missing worker version for photo withdrawal")
+    worker_path.write_bytes(worker)
+    return shell_inventory(output, True)
 
 
 def recover_legacy_pair(cache, served, data_source, head, now):
@@ -845,7 +958,12 @@ def recover_legacy_pair(cache, served, data_source, head, now):
     worker = served(Path("sw.js"))
     if worker is None:
         raise ValueError("Missing legacy shell service worker")
-    for name, checksum in precache_inventory(worker).items():
+    files = precache_inventory(worker)
+    if OPTIONAL_MARKER.search(worker):
+        raw = served(Path(OPTIONAL_INVENTORY))
+        files.update(optional_inventory(worker, raw))
+        (site / OPTIONAL_INVENTORY).write_bytes(raw)
+    for name, checksum in files.items():
         raw = served(Path(name))
         if raw is None or sha256(raw).hexdigest() != checksum:
             raise ValueError(f"Missing or incorrect legacy shell object: {name}")
@@ -853,6 +971,7 @@ def recover_legacy_pair(cache, served, data_source, head, now):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(raw)
     (site / "sw.js").write_bytes(worker)
+    shell_inventory(site, True)
     source = cache.restore(head["asset"]) if head["asset"] else data_source
     rid = head["id"]
     shutil.copytree(revision_root(source, "v1", rid), revision_root(site, "v1", rid))
@@ -1056,7 +1175,6 @@ def check_waterfalls(site, journeys):
                     base + f"districts/{row['district']}.json", base + f"quotes/{row['state']}/{row['crop']}.json"]
         data = [name for name in paths if name.startswith("data/")]
         if (sorted(data) != sorted(required) or "index.html" not in paths
-                or not any(name.endswith(".woff2") for name in paths)
                 or not any(name.endswith(".js") for name in paths)
                 or not all(allowed(name, shell=True) for name in paths)):
             raise ValueError(f"Incomplete or unexpected cold request waterfall for {scenario}")
@@ -1068,6 +1186,9 @@ def check_waterfalls(site, journeys):
             print(f"cold {scenario} {name} {size} bytes")
         if len(paths) > 20 or sum(sizes) > 150_000:
             errors.append(f"{scenario}: {len(paths)} requests, {sum(sizes)} bytes")
+        data_bytes = sum(size for name, size in zip(paths, sizes) if name in data)
+        if data_bytes > v2.MAX_FIRST_COMPARISON:
+            errors.append(f"{scenario}: {data_bytes} gzip data bytes exceed {v2.MAX_FIRST_COMPARISON}")
     if expected or errors:
         raise ValueError(f"Cold comparison gate failed: {errors}, {len(expected)} missing scenarios")
 
@@ -1102,6 +1223,8 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
         raise ValueError("Unsupported deployment record")
     check_served_pointers(served, origin)
     old = old or {}
+    known_withdrawals = photo_hashes(old.get("withdrawnPhotoHashes", []))
+    withdrawn = read_withdrawals(WITHDRAWAL_LIST) | known_withdrawals
     with (TemporaryDirectory(dir=site.parent) as temporary,
           report_failed_assembly(Path(temporary) / "assembled", site)):
         work = Path(temporary)
@@ -1128,8 +1251,7 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
         # Work beside the build. A rejected restore or gate never replaces it.
         output = work / "assembled"
         output.mkdir()
-        for name in shell:
-            copy_object(candidate / name, output / name)
+        shell = copy_shell(candidate, output, shell, withdrawn)
         ids = release_ids(data_source)
         chains = old.get("chains")
         legacy_pair = None
@@ -1184,10 +1306,13 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
         expiry_due = (bridge and freeze and retire and not bridge["retired"]
                       and now.astimezone(IST).date() >= parse_iso_date(bridge["sunset"]))
         changed = (old.get("pair") != pair or pin != old.get("pin") or bool(expiry_due)
-                   or freeze != old.get("frozen", False) or frozen_pair != old.get("frozenPilotPair"))
+                   or freeze != old.get("frozen", False) or frozen_pair != old.get("frozenPilotPair")
+                   or withdrawn != known_withdrawals)
         record = retention_plan(old, chains, pair, ids, pilot_key, now, pin, retire, freeze) if changed else dict(old)
         if freeze:
             record["frozenPilotPair"] = frozen_pair
+        if withdrawn:
+            record["withdrawnPhotoHashes"] = sorted(withdrawn)
         record["shellDigest"] = digest(shell)
         recent_shells, previous, pending_until = retained_shells(
             cache, old, record["shellDigest"], legacy_pair, pair, now)
@@ -1231,7 +1356,8 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
                     raise ValueError(f"Missing retained release {prefix}")
             families = ("assets/", *roots)
             for name, checksum in objects.items():
-                if not name.startswith(families):
+                if (not (name.startswith(families) or REGIONAL_FILE.fullmatch(name))
+                        or is_withdrawn_photo(name, checksum, withdrawn)):
                     continue
                 if name in expected:
                     if expected[name] != checksum:
@@ -1239,6 +1365,13 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
                 else:
                     copy_object(source / name, output / name)
                     expected[name] = checksum
+        retained_regions = {name: expected[name] for name in sorted(expected.keys() - hashes.keys())
+                            if REGIONAL_FILE.fullmatch(name)}
+        if retained_regions:
+            record["retainedRegionAssets"] = retained_regions
+        else:
+            record.pop("retainedRegionAssets", None)
+        changed = changed or retained_regions != old.get("retainedRegionAssets", {})
         files = {ref["id"]: sorted(path.relative_to(output).as_posix() for path in regular_files(
             revision_root(output, "v1", ref["id"]))) for ref in record["chains"]["v1"]}
         write_json(output / DEPLOYMENT_FILES, {"releaseId": ids["v1"], "releases": files})

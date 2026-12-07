@@ -26,7 +26,10 @@ function comparisonView({ comparison }: V2SelectionSnapshot) {
   const release: ReleaseBundle = {
     manifest,
     catalogue: { ...shard, states: entry.catalogue.states.map((state) => ({ ...state, sourceLabel: state.sourceLabels[0] ?? state.names.en })),
-      crops, districts, vehicles: entry.catalogue.vehicles, boundaryPath: '', rulesPath: '' },
+      crops, districts, vehicles: entry.catalogue.vehicles, boundaryPath: '', rulesPath: '',
+      geographyAttribution: network.anchorSource ? {
+        text: '© OpenStreetMap contributors', licence: 'ODbL 1.0', url: 'https://www.openstreetmap.org/copyright',
+      } : null },
     boundaries: { ...shard, type: 'FeatureCollection', features: [] },
     rules: { ...shard, ...entry.catalogue.rules, validatedRoutes: network.validatedRoutes },
     markets: { [state.stateId]: { ...shard, markets: network.markets.filter(({ channel }) => channel === 'wholesale') } },
@@ -40,11 +43,12 @@ function comparisonView({ comparison }: V2SelectionSnapshot) {
 }
 
 export function NationalToday({ snapshot, currentDate, now, format, t, settings, route, offline, update,
-  pending, retry, changeArea, chooseDistrict, selectCrop, openGross }: NationalProps & {
+  pending, retry, changeArea, changeCrop, chooseDistrict, selectCrop, openGross }: NationalProps & {
     snapshot: V2SelectionSnapshot
     pending: boolean
     retry?: () => void
     changeArea: () => void
+    changeCrop: () => void
     chooseDistrict: (id: string) => void
     selectCrop: (id: string) => void
     openGross: (id: string) => void
@@ -53,9 +57,9 @@ export function NationalToday({ snapshot, currentDate, now, format, t, settings,
   const { entry, state } = comparison
   const { release, district, crop } = comparisonView(snapshot)
   const stateInfo = entry.catalogue.states.find(({ id }) => id === state.stateId)
-  const detail = /^#\/mandi\/([a-z0-9_-]+)(\?from=map)?$/.exec(route)
+  const detail = /^#\/mandi\/([a-z0-9_-]+)(?:\?from=(map|ranked))?$/.exec(route)
   const detailId = detail?.[1]
-  const view = route === '#/map' || detail?.[2] ? 'map' : route === '#/alerts' ? 'alerts' : 'today'
+  const view = route === '#/map' || detail?.[2] === 'map' ? 'map' : route === '#/ranked' || detail?.[2] === 'ranked' ? 'ranked' : route === '#/alerts' ? 'alerts' : 'today'
   const [confirmedEntry, setConfirmedEntry] = useState<typeof entry>()
   useEffect(() => {
     if (!import.meta.env.PROD || view !== 'today' || detailId || pending ||
@@ -94,7 +98,6 @@ export function NationalToday({ snapshot, currentDate, now, format, t, settings,
   }, [view, offline, pending, snapshot.saved, entry])
   const failedAttempt = entry.health?.dueSlot.status === 'failed' || entry.health?.dueSlot.status === 'late'
   return <div className="national national-area stack">
-    <CoverageDate {...{ entry, currentDate, format, t }} saved={snapshot.saved || offline} />
     {pending && <p className="sr-only" role="status">{t.loading}</p>}
     {snapshot.cacheUnavailable && <p className="notice" role="status">{t.offlineStorage}</p>}
     {(snapshot.saved || failedAttempt || retry) && <div className="notice refresh-notice" role="status">
@@ -102,15 +105,18 @@ export function NationalToday({ snapshot, currentDate, now, format, t, settings,
       {retry && !offline && <button className="button" onClick={retry}>{t.retry}</button>}
     </div>}
     <Today key={`${district.id}/${crop.id}`} {...{
-      release, district, crop, settings, changeArea, selectCrop, format, t, currentDate, now, detailId, view,
+      release, district, crop, settings, changeArea, changeCrop, selectCrop, format, t, currentDate, now, detailId, view,
       saveTrip: (trip) => update({ trip }),
       saveLot: (lot) => update({ lot }),
       changeAlert: (trip, alertWhenPays) => update({ trip, alertWhenPays }),
       focusLot: route === '#/confirm-lot',
       national: comparison,
+      saved: offline || snapshot.saved,
+      refreshFailed: failedAttempt || Boolean(retry),
       nationalCheckConfirmed: !offline && !pending && !snapshot.saved && confirmedEntry === entry,
       gross: stateInfo?.hasGross ? () => openGross(state.stateId) : undefined,
       nearbyDistrict: chooseDistrict,
     }} />
+    <CoverageDate {...{ entry, currentDate, format, t }} saved={snapshot.saved || offline} />
   </div>
 }

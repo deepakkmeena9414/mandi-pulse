@@ -1,42 +1,6 @@
 @import "tailwindcss" source(none);
 @source inline("sr-only");
 
-@font-face {
-  font-family: "Anek Latin";
-  src: url("./fonts/anek-latin.woff2?no-inline") format("woff2");
-  font-weight: 500;
-  font-display: swap;
-  unicode-range: U+0020-007E, U+00A0, U+00B7, U+2013-2014, U+2018-2019, U+2022, U+2026, U+2212;
-}
-@font-face {
-  font-family: "Anek Numerals";
-  src: url("./fonts/anek-numerals.woff2?no-inline") format("woff2");
-  font-weight: 500;
-  font-display: swap;
-  unicode-range: U+002B-002E, U+0030-0039, U+2212;
-}
-@font-face {
-  font-family: "Anek Rupee";
-  src: url("./fonts/anek-rupee.woff2?no-inline") format("woff2");
-  font-weight: 450 800;
-  font-display: swap;
-  unicode-range: U+20B9;
-}
-@font-face {
-  font-family: "Anek Hindi";
-  src: url("./fonts/anek-hindi.woff2") format("woff2");
-  font-weight: 500;
-  font-display: swap;
-  unicode-range: U+0900-097F, U+200C-200D, U+25CC;
-}
-@font-face {
-  font-family: "Mandi Pulse Noto Sans Devanagari";
-  src: url("./fonts/noto-devanagari.woff2") format("woff2");
-  font-weight: 400;
-  font-display: swap;
-  unicode-range: U+0900-097F, U+200C-200D, U+25CC;
-}
-
 @theme inline {
   --color-canvas: var(--bg);
   --color-surface: var(--card);
@@ -74,43 +38,57 @@
 
 :root {
   color-scheme: light;
-  --app-font: "Anek Rupee", "Anek Latin", "Anek Hindi", "Mandi Pulse Noto Sans Devanagari", "Noto Sans", system-ui, sans-serif;
-  --bg: #f5f6f1;
-  --card: #fff;
-  --sunk: #eef0e8;
-  --ink: #0f1a14;
-  --ink2: #3a4a40;
-  --mut: #58675e;
-  --line: #e3e6dc;
-  --outline: #69766c;
-  --g: #00a859;
-  --g2: #00c96b;
-  --gd: #00704a;
-  --g50: #e3f7ec;
-  --g100: #c2eed6;
-  --h: #ffb300;
-  --h2: #ffc93d;
-  --hd: #785100;
-  --h50: #fff4d6;
-  --sky: #1554c5;
-  --sky50: #e6eeff;
-  --loss: #b93615;
-  --stale: #754600;
-  --focus: var(--ink);
-  --action: #007c47;
-  --action-hover: #00663a;
-  --hero-top: #008350;
-  --hero-mid: #00794a;
-  --hero-end: #006b4e;
-  --map-bg: #eaf0e2;
+  --app-font: "Noto Sans", system-ui, sans-serif;
+  --bg: #fcf8ee;
+  --ambient-sky: #eef3ed;
+  --ambient-straw: #faecd4;
+  --furrow: #eee3d1;
+  --card: #fffcf4;
+  --sunk: #f3ebdc;
+  --ink: #36251e;
+  --ink2: #604d40;
+  --mut: var(--ink2);
+  --line: #e3d6c3;
+  --outline: #7b6252;
+  --g: #28533a;
+  --g2: var(--g);
+  --gd: var(--g);
+  --g50: #e7efda;
+  --g100: #b7c8a5;
+  --h: #f7c779;
+  --h2: #ffe3a8;
+  --hd: #7a461b;
+  --h50: #fae8ca;
+  --stale: var(--hd);
+  --loss: #8b352b;
+  --error-fill: #f8e6df;
+  --sky: #245a75;
+  --sky50: #e5efef;
+  --focus: var(--sky);
+  --action: #743b2c;
+  --action-hover: #642e20;
+  --on-action: #fffbef;
+  --neutral-hero: #f5e9d4;
+  --sun-high: #fff4d7;
+  --sun-middle: #ffe3a8;
+  --sun-low: #f7c779;
+  --sun-band: #fff1d0;
+  --sun-ink: #412a21;
+  --sun-muted: #604636;
+  --sun-track: #f5d7a6;
+  --sun-bar: #795340;
+  --voice-ink: #713829;
+  --voice-fill: #fbebd8;
+  --voice-hover: #f5dec6;
+  --map-bg: #eef0dd;
   --map-field: #dce8cf;
   --map-river: #bfdcf2;
-  --map-road: #fbfef9;
-  --alert-bubble: #dcf7cc;
-  --backdrop: rgb(10 24 16 / 50%);
-  --shadow: 0 1px 2px rgb(16 40 24 / 4%), 0 10px 30px rgb(16 40 24 / 7%);
-  --ease: cubic-bezier(.2,.8,.2,1);
-  --spring: cubic-bezier(.34,1.56,.64,1);
+  --map-road: #fffcf4;
+  --alert-bubble: #e7efda;
+  --backdrop: rgb(41 26 20 / 52%);
+  --shadow: 0 2px 3px #40251c0a, 0 16px 36px -25px #70442650;
+  --ease: cubic-bezier(.22,.78,.24,1);
+  --spring: var(--ease);
   --canvas: var(--bg);
   --surface: var(--card);
   --secondary: var(--ink2);
@@ -118,49 +96,54 @@
   --best: var(--gd);
   --best-tint: var(--g50);
   --stale-tint: var(--h50);
-  --page-width: 31rem;
+  --page-width: 34rem;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0d1611;
-  --card: #14211a;
-  --sunk: #1c2d23;
-  --ink: #eef5f0;
-  --ink2: #c7d6cd;
-  --mut: #a9bcb0;
-  --line: #34463a;
-  --outline: #879e8f;
-  --g: #27d783;
-  --g2: #2ef398;
-  --gd: #7ceab0;
-  --g50: #15382a;
-  --g100: #2d7251;
-  --hd: #ffda7a;
-  --h50: #3a2a0a;
-  --sky: #aabfff;
-  --sky50: #1f3155;
-  --loss: #ff9f84;
-  --stale: #ffd181;
-  --hero-top: #007b4a;
-  --hero-mid: #006e46;
-  --hero-end: #00563f;
-  --map-bg: #1b3024;
-  --map-field: #29402c;
-  --map-river: #2c5169;
-  --map-road: #4e6757;
-  --alert-bubble: #203d2b;
-  --backdrop: rgb(0 0 0 / 67%);
-  --shadow: 0 1px 2px rgb(0 0 0 / 16%), 0 10px 30px rgb(0 0 0 / 24%);
+  --bg: #211914;
+  --ambient-sky: #282825;
+  --ambient-straw: #30231c;
+  --furrow: #392a21;
+  --card: #2d221c;
+  --sunk: #3a2c24;
+  --ink: #fff0da;
+  --ink2: #dfc9b2;
+  --line: #594336;
+  --outline: #c2a58c;
+  --g: #c7e4aa;
+  --g50: #33412c;
+  --g100: #61765a;
+  --hd: #ffd19b;
+  --h50: #4d3220;
+  --sky: #aadcf5;
+  --sky50: #293e46;
+  --loss: #ffc0b1;
+  --error-fill: #512e28;
+  --action: #ffe3b2;
+  --action-hover: #ffebc8;
+  --on-action: #43291f;
+  --neutral-hero: #382b22;
+  --sun-high: #573927;
+  --sun-middle: #4b3024;
+  --sun-low: #35241c;
+  --sun-band: #4b3024;
+  --sun-ink: #fff1d9;
+  --sun-muted: #edcfaa;
+  --sun-track: #694432;
+  --sun-bar: #dec3a3;
+  --voice-ink: #ffdbc0;
+  --voice-fill: #533425;
+  --voice-hover: #603c2b;
+  --map-bg: #2b3629;
+  --map-field: #394835;
+  --map-river: #385a6a;
+  --map-road: #6c6754;
+  --alert-bubble: #33412c;
+  --backdrop: rgb(19 12 9 / 68%);
+  --shadow: 0 2px 3px #120a0780, 0 16px 36px -25px #120a07bb;
 }
 
-:root:lang(hi) { --app-font: "Anek Rupee", "Anek Numerals", "Noto Sans", system-ui, sans-serif; }
-:root:lang(hi) :is(.logo b, h1) { font-family: "Anek Hindi", var(--app-font); }
-:root[data-national]:not(:lang(hi)) {
-  --app-font: "Anek Rupee", "Anek Latin", "Anek Hindi", "Noto Sans", system-ui, sans-serif;
-}
-:root[data-national]:lang(hi) { --app-font: "Noto Sans", system-ui, sans-serif; }
-:root[data-national][data-choose-language]:not(:lang(hi)) { --app-font: "Noto Sans", system-ui, sans-serif; }
 :root[data-text-scale="115"] { font-size: 115%; }
 :root[data-text-scale="130"] { font-size: 130%; }
 
@@ -213,11 +196,11 @@ h3 { @apply text-row; }
   font-size: 0.875rem;
   line-height: 1.4;
   font-weight: 600;
-  transition: background-color 220ms ease, transform 220ms ease;
+  transition: background-color 120ms ease, transform 120ms ease;
 }
 .button:hover:enabled, .icon-button:hover:enabled, .tile:hover { background: var(--canvas); }
 .button:active, .icon-button:active, .tile:active { transform: scale(.96); }
-.button.primary { background: var(--action); color: #fff; border: 1px solid var(--action); box-shadow: 0 5px 14px rgb(0 135 75 / 24%); }
+.button.primary { background: var(--action); color: var(--on-action); border-color: var(--action); }
 .button.primary:hover:enabled { background: var(--action-hover); }
 .button.primary:disabled, .button:disabled { background: var(--divider); color: var(--secondary); border-color: var(--divider); }
 .full { width: 100%; }
@@ -264,8 +247,7 @@ summary::-webkit-details-marker { display: none; }
 .data-note { display: grid; gap: 4px; padding-block-start: 16px; border-block-start: 1px solid var(--divider); }
 .skeleton { height: 112px; background: var(--divider); border-radius: var(--radius-panel); }
 .skeleton-heading { width: 50%; height: 48px; }
-.skeleton-hero { height: 248px; border-radius: 30px; background: #deebe2; }
-:root[data-theme="dark"] .skeleton-hero { background: #20382c; }
+.skeleton-hero { height: 248px; border-radius: 30px; background: var(--neutral-hero); }
 
 .lot-edit { padding-block: 8px 16px; justify-items: start; }
 .lot-edit label { max-width: 100%; }
@@ -274,6 +256,9 @@ summary::-webkit-details-marker { display: none; }
 .table-scroll { max-width: 100%; overflow-x: auto; padding: 4px; }
 .state-panel { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .page :is(h1, h2, h3) { overflow-wrap: anywhere; }
+:lang(hi) :is(h1, h2, h3) { letter-spacing: normal; line-height: 1.45; }
+.state-panel[role="alert"] { color: var(--loss); background: var(--error-fill); }
+button[aria-pressed="true"]:is(.button, .icon-button) { border-color: var(--gd); background: var(--g50); color: var(--gd); }
 .market-heading > div { min-width: 0; }
 table { border-collapse: collapse; min-width: 100%; font-variant-numeric: tabular-nums; }
 th, td { border-block-end: 1px solid var(--divider); padding: 8px; text-align: start; }

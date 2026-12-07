@@ -1,5 +1,6 @@
 /* global self, caches, fetch, Request, Response, URL, MessageChannel, setTimeout, clearTimeout */
 const shell = /* @shell */ []
+const art = /* @art */ []
 const digests = /* @digests */ []
 const version = /* @version */ ''
 const scope = self.registration.scope
@@ -8,6 +9,10 @@ const cacheName = cachePrefix + version
 const shellCache = /^mandi-pulse-shell-[a-f0-9]{16}$/
 const installKey = new URL('__shell/install', scope).href
 const shellUrls = new Set(shell.map((path) => new URL(path, scope).href))
+const artUrls = new Set(art.map((path) => new URL(path, scope).href))
+const regionUrl = new URL('regions/', scope).href
+const optionalScene = /\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[\w-]+\.svg$/
+const regionalAsset = /\.(avif|webp|jpe?g|png|svg)$/i
 const indexUrl = new URL('index.html', scope).href
 const assetsUrl = new URL('assets/', scope).href
 
@@ -153,6 +158,33 @@ async function fromOldShell(request) {
   }
 }
 
+async function optionalArt(request, immutable, current) {
+  try {
+    const cache = await caches.open(cacheName)
+    const cached = await cache.match(request)
+    if (immutable && cached) return cached
+    if (immutable && !current) {
+      const older = await fromOldShell(request)
+      if (older) return older
+    }
+    try {
+      const response = await fetch(request)
+      const type = response.headers.get('Content-Type') || ''
+      const typePattern = request.url.endsWith('.js') ? /^(?:text|application)\/javascript\b/ : /^image\/svg\+xml\b/
+      const accepted = immutable ? typePattern.test(type) : /^(image\/|application\/json)/.test(type)
+      if (accepted && (current || !immutable) && response.ok && response.type === 'basic' && !response.redirected) {
+        await cache.put(request, response.clone()).catch(() => {})
+      }
+      return response
+    } catch (error) {
+      if (cached) return cached
+      throw error
+    }
+  } catch {
+    return Response.error()
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET' || !request.url.startsWith(scope)) return
@@ -160,6 +192,12 @@ self.addEventListener('fetch', (event) => {
   const navigation = request.mode === 'navigate' && (url.origin + url.pathname === scope || url.origin + url.pathname === indexUrl)
   const currentAsset = shellUrls.has(request.url)
   const olderAsset = request.url.startsWith(assetsUrl)
+  const immutableArt = artUrls.has(request.url) || (olderAsset && optionalScene.test(url.pathname))
+  const region = request.url.startsWith(regionUrl) && (request.url === regionUrl + 'manifest.json' || regionalAsset.test(url.pathname))
+  if (immutableArt || region) {
+    event.respondWith(optionalArt(request, immutableArt, artUrls.has(request.url)))
+    return
+  }
   if (!navigation && !currentAsset && !olderAsset) return
   event.respondWith((async () => {
     if (navigation || currentAsset) {

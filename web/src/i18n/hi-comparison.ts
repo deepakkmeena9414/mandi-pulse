@@ -80,7 +80,7 @@ export const hiComparison: ComparisonMessages = {
   chooseLot: 'आपकी उपज',
   lotConfirmed: 'किस्म और ग्रेड की पुष्टि हो गई',
   lotNote: 'जाँच लें कि आप इसी किस्म और ग्रेड की उपज बेचेंगे।',
-  assumedLot: "माल",
+  assumedLot: "अनुमानित माल",
   confirmLotSuffix: " है?",
   confirmAssumedLot: "हाँ, यही मेरी उपज है",
   lotVariety: 'किस्म',
