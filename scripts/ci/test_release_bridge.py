@@ -353,33 +353,38 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual([entry["asset"] for entry in migrated["recentShells"]], [first["pair"]])
         self.assertFalse(self.prepare(self.candidate("pilot", shell="second")))
 
-    def old_format_incident(self):
-        # Recreate the two published records and Release upload metadata, independent of
-        # the repaired writer. The first record contained no link to the legacy ZIP.
+    def old_format_incident(self, *, first_only=False, keep_first_link=False):
+        # Recreate the old records and Release metadata. In the live incident
+        # the first record contained no link to the legacy ZIP.
+        upload = self.storage.upload
+
+        def dated_upload(tag, paths):
+            existing = set(self.assets.get(tag, {}))
+            upload(tag, paths)
+            for name in self.assets[tag].keys() - existing:
+                self.assets[tag][name][0]["created_at"] = bridge.timestamp(self.now)
+
+        self.enterContext(patch.object(self.storage, "upload", side_effect=dated_upload))
         first = self.legacy_rollout()
         monthly = self.assets["data-archive-2026-12"]
         legacy_pair, = (name for name in monthly if bridge.PAIR_ASSET.fullmatch(name) and name != first["pair"])
 
-        stamped_ids = set()
-
         def publish_old_record(record, first_deploy=False):
             meta, _ = monthly.pop(f"deployment-{digest(record)}.json")
             record.pop("recentShells", None)
-            if first_deploy:
+            if first_deploy and not keep_first_link:
                 record.pop("previousShell", None)
             raw = encode(record)
             name = f"deployment-{digest(record)}.json"
             monthly[name] = ({**meta, "name": name, "size": len(raw),
                               "digest": "sha256:" + bridge.sha256(raw).hexdigest()}, raw)
-            for asset, _ in monthly.values():
-                if asset["id"] not in stamped_ids:
-                    asset["created_at"] = bridge.timestamp(self.now)
-                    stamped_ids.add(asset["id"])
             write_json(self.live / bridge.RETENTION, record)
             self.storage.asset_lists.clear()
 
         publish_old_record(first, first_deploy=True)
         self.now += timedelta(minutes=8)
+        if first_only:
+            return legacy_pair, first, None
         second = self.deploy("pilot", shell="second")
         publish_old_record(second)
         for name in self.legacy_assets:
@@ -401,6 +406,83 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(set(deadlines), {legacy_pair, second["previousShell"]})
         self.assertEqual(bridge.parse_timestamp(deadlines[legacy_pair]),
                          bridge.parse_timestamp(first["legacyAt"]) + timedelta(hours=48))
+
+    def test_legacy_download_failure_retries_until_original_deadline(self):
+        legacy_pair, first, second = self.old_format_incident()
+        deadline = bridge.parse_timestamp(first["legacyAt"]) + timedelta(hours=48)
+        download = self.storage.download
+
+        def fail_legacy_zip(asset, path):
+            if asset["name"] == legacy_pair:
+                raise subprocess.CalledProcessError(1, ["gh", "api"])
+            download(asset, path)
+
+        with patch.object(self.storage, "download", side_effect=fail_legacy_zip):
+            pending = self.deploy("pilot", shell="second")
+        self.assertEqual(pending.get("legacyRecoveryUntil"), bridge.timestamp(deadline))
+        self.assertEqual([row["asset"] for row in pending["recentShells"]], [second["previousShell"]])
+        self.assertTrue(all(self.served(Path(name)) is None for name in self.legacy_assets))
+        failed_site = self.live
+        self.now += timedelta(hours=1)
+        with patch.object(self.storage, "download", side_effect=fail_legacy_zip):
+            still_pending = self.deploy("updated-prices", shell="second")
+        self.assertEqual(still_pending["legacyRecoveryUntil"], pending["legacyRecoveryUntil"])
+        self.assertEqual(still_pending["recentShells"], pending["recentShells"])
+        self.now = deadline - timedelta(seconds=1)
+        recovered = self.deploy("prices", shell="second")
+        self.assert_legacy_assets()
+        self.assertNotIn("legacyRecoveryUntil", recovered)
+        self.assertIn({"asset": legacy_pair, "until": bridge.timestamp(deadline)}, recovered["recentShells"])
+
+        # Replay from the same pending origin at expiry. Clearing only the marker
+        # must publish the cleanup even when the shell and data are identical.
+        self.live = failed_site
+        self.now = deadline
+        expired = self.candidate("pilot", shell="second")
+        with patch.object(self.storage, "download", wraps=download) as downloads:
+            self.assertTrue(self.prepare(expired))
+        self.assertNotIn(legacy_pair, [call.args[0]["name"] for call in downloads.call_args_list])
+        self.assertNotIn("legacyRecoveryUntil", read_json(expired / bridge.RETENTION))
+        self.assertTrue(all(not (expired / name).exists() for name in self.legacy_assets))
+
+    def test_migration_recovers_reused_first_bridge_zips(self):
+        legacy_pair, first, _ = self.old_format_incident()
+        monthly = self.assets["data-archive-2026-12"]
+        # A prior attempt uploaded both ZIPs. Only the successful attempt's
+        # deployment record needed a fresh upload.
+        earlier = bridge.parse_timestamp(first["trackedSince"]) - timedelta(hours=1)
+        for name in (legacy_pair, first["pair"]):
+            monthly[name][0]["created_at"] = bridge.timestamp(earlier)
+        self.storage.asset_lists.clear()
+        record = self.deploy("pilot", shell="second")
+        self.assert_legacy_assets()
+        self.assertIn(legacy_pair, [row["asset"] for row in record["recentShells"]])
+
+    def test_migration_prefers_first_record_link_over_upload_order(self):
+        legacy_pair, first, _ = self.old_format_incident(keep_first_link=True)
+        monthly = self.assets["data-archive-2026-12"]
+        earlier = bridge.parse_timestamp(first["trackedSince"]) - timedelta(hours=1)
+        for name in (legacy_pair, first["pair"]):
+            monthly[name][0]["created_at"] = bridge.timestamp(earlier)
+        # A third, unrelated ZIP would make unlinked discovery ambiguous.
+        meta, raw = monthly[legacy_pair]
+        other = f"pages-2026-12-{'a' * 64}.zip"
+        monthly[other] = ({**meta, "id": 0, "name": other}, raw)
+        self.storage.asset_lists.clear()
+        with patch.object(self.storage, "download", wraps=self.storage.download) as downloads:
+            self.deploy("pilot", shell="second")
+        self.assertNotIn(other, [call.args[0]["name"] for call in downloads.call_args_list])
+        self.assert_legacy_assets()
+
+    def test_migration_recovers_first_record_without_previous_shell(self):
+        legacy_pair, first, _ = self.old_format_incident(first_only=True)
+        self.assertNotIn("previousShell", first)
+        self.assertNotIn("recentShells", first)
+        record = self.deploy("pilot", shell="second")
+        self.assert_legacy_assets()
+        self.assertEqual(record["previousShell"], first["pair"])
+        until = bridge.parse_timestamp(first["legacyAt"]) + timedelta(hours=48)
+        self.assertIn({"asset": legacy_pair, "until": bridge.timestamp(until)}, record["recentShells"])
 
     def test_migration_logs_and_skips_tampered_legacy_pair(self):
         legacy_pair, _, second = self.old_format_incident()

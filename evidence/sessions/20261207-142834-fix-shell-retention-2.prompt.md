@@ -1,0 +1,7 @@
+CONTINUE the interrupted FIX run (stage `fix-shell-retention-2`, branch `fix/shell-retention-migration`). Your network connection dropped and the machine restarted after your last full test run passed (314 tests, OK). Your edits to `scripts/ci/releases.py`, `scripts/ci/test_release_bridge.py`, `docs/operations.md` and `EVIDENCE.md` are still in the worktree.
+
+Check where you were against the original task (all three review findings fixed, each with a regression fixture that fails before the fix and passes after, the live path tests still passing), finish anything missing, then run `python3 -m unittest discover -s scripts/ci`, `python3 -m unittest discover -s pipeline/tests` and `ruby scripts/ci/check_capture_workflow.rb` again.
+
+Evidence: the interrupted run's summary `evidence/sessions/20261207-084751-fix-shell-retention-2.md` is empty and will be removed. This resumed run is recorded by the logger as stage `fix-shell-retention-2` with a new timestamp: point the `EVIDENCE.md` Fix row (model `gpt-6.2-astra`, effort `high`, `see ledger`) at `evidence/sessions/<new timestamp>-fix-shell-retention-2.md`; the logger has already written `<new timestamp>-fix-shell-retention-2.prompt.md`, the newest such file, which gives you the timestamp. Keep exactly one Fix row for this stage and the review record in the Reviews table. No git, no network, no writes to `evidence/ledger.csv`.
+
+Finish with: finding → change → test name.
