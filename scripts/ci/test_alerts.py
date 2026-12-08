@@ -5,7 +5,8 @@ import json
 import socket
 import unittest
 from datetime import datetime, timedelta
-from urllib.error import HTTPError
+from http.client import BadStatusLine
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
@@ -208,7 +209,7 @@ class GitHubTests(unittest.TestCase):
         runs = {"workflow_runs": [replay_run, failed, rerun]}
         replay = self.archive_jobs()
         live = {"jobs": [{"steps": [{"name": alerts.LIVE_STEP, "conclusion": "success"}]}]}
-        self.http.side_effect = [response(runs), response(replay), response(live),
+        self.http.side_effect = [response(runs), response({"jobs": []}), response(replay), response(live),
                                  response([self.capture_issue(12)]), response([]), response({}), response({})]
         alerts.capture_result(self.github, failed)
         self.assertIn("/runs/11/attempts/2", self.writes()[0][2]["body"])
@@ -268,6 +269,71 @@ class GitHubTests(unittest.TestCase):
         self.http.side_effect = [response({"workflow_runs": [success]}), response({"jobs": []})]
         with self.assertRaises(ValueError):
             alerts.capture_result(self.github, success)
+        self.assertEqual(self.writes(), [])
+
+    def test_historical_december_6_conflict_allows_newer_live_recovery(self):
+        event = self.run_record(47957118094, "success", updated="2026-12-08T02:00:00Z")
+        event.update(event="schedule", run_started_at="2026-12-08T01:45:00Z")
+        prior = self.run_record(47950000000, "success", updated="2026-12-07T11:50:00Z")
+        old = self.run_record(47691868251, "failure", updated="2026-12-06T19:31:00Z")
+        old.update(event="schedule", head_sha="42137bd")
+        active = self.capture_issue(old["id"])
+        active["body"] += "\n<!-- capture-scope: daily 2026-12-07 -->"
+        prefix = f"/repos/{REPO}/issues/7"
+        recovery = ("A live capture succeeded. "
+                    f"[Capture run]({self.github.web}/actions/runs/{event['id']}/attempts/1).")
+        for open_issue in (False, True):
+            with self.subTest(open_issue=open_issue):
+                self.http.reset_mock()
+                recovery_replies = [response([active] if open_issue else [])]
+                if open_issue:
+                    recovery_replies.extend((response([]), response({}), response({})))
+                self.http.side_effect = [
+                    response({"workflow_runs": [event, prior, old]}),
+                    response(self.outcome_jobs("success", "daily 2026-12-08")),
+                    response(self.outcome_jobs("success", "daily 2026-12-07")),
+                    response(self.conflicting_jobs()), *recovery_replies, response([]),
+                ]
+                alerts.capture_result(self.github, event)
+                self.assertTrue(urlsplit(self.requests()[3].full_url).path.endswith("/47691868251/attempts/1/jobs"))
+                self.assertEqual(self.writes(), [
+                    ("POST", f"{prefix}/comments", {"body": recovery}),
+                    ("PATCH", prefix, {"state": "closed", "state_reason": "completed"}),
+                ] if open_issue else [])
+
+    def test_historical_conflict_without_newer_live_success_is_unscoped_failure(self):
+        old = self.run_record(12, "success")
+        noop = self.run_record(13, "success")
+        self.http.side_effect = [
+            response({"workflow_runs": [noop, old]}), response(self.outcome_jobs("no-op")),
+            response(self.conflicting_jobs()), response([]), response({}), response({}),
+        ]
+        alerts.capture_result(self.github, noop)
+        [(method, path, payload)] = self.writes()
+        self.assertEqual((method, path), ("POST", f"/repos/{REPO}/issues"))
+        self.assertIn("/runs/12/attempts/1) finished with `failure`", payload["body"])
+        self.assertIn("Conflicting capture outcomes", payload["body"])
+        self.assertNotIn("capture-scope", payload["body"])
+
+    def test_conflicting_event_attempt_raises_even_with_newer_success(self):
+        event = {**self.run_record(12, "failure"), "event": "schedule"}
+        newer = self.run_record(13, "success")
+        replies = {
+            "/actions/workflows/capture.yml/runs": {"workflow_runs": [newer, event]},
+            "/actions/runs/13/attempts/1/jobs": {"jobs": [{"steps": [
+                {"name": alerts.LIVE_STEP, "conclusion": "success"},
+            ]}]},
+            "/actions/runs/12/attempts/1/jobs": self.conflicting_jobs(),
+            "/issues": [],
+        }
+
+        def reply(request, **kwargs):
+            path = urlsplit(request.full_url).path.removeprefix(f"/repos/{REPO}")
+            return response(replies[path])
+
+        self.http.side_effect = reply
+        with self.assertRaisesRegex(ValueError, "Conflicting capture outcomes"):
+            alerts.capture_result(self.github, event)
         self.assertEqual(self.writes(), [])
 
     def test_startup_failure_without_jobs_still_alerts(self):
@@ -381,6 +447,14 @@ class GitHubTests(unittest.TestCase):
         return {"jobs": [{"steps": [{"name": f"Capture outcome {outcome} {scope}".rstrip(),
                                      "conclusion": "failure" if outcome == "failure" else "success"}]}]}
 
+    @staticmethod
+    def conflicting_jobs():
+        return {"jobs": [{"steps": [
+            {"name": alerts.LIVE_STEP, "conclusion": "success"},
+            {"name": "Capture outcome success daily 2026-12-07", "conclusion": "success"},
+            {"name": "Capture outcome failure daily 2026-12-07", "conclusion": "failure"},
+        ]}]}
+
     def capture_issue(self, run_id, attempt=1):
         return issue("capture-failed", f"[Capture run]({self.github.web}/actions/runs/{run_id}/attempts/{attempt})")
 
@@ -394,6 +468,30 @@ class GitHubTests(unittest.TestCase):
         return {"id": number, "run_attempt": attempt, "conclusion": conclusion, "status": status,
                 "updated_at": updated or f"2026-12-02T12:{number:02d}:00Z",
                 "head_repository": {"full_name": REPO}}
+
+
+class MainTests(unittest.TestCase):
+    def test_error_line_names_exception_and_reports_safe_details(self):
+        unavailable = HTTPError("https://user:fixture-token@example.test/", 503, "fixture response", None,
+                                io.BytesIO(b"fixture response"))
+        self.addCleanup(unavailable.close)
+        diagnostic_cases = (
+            (alerts.ConflictingCaptureOutcomes("Conflicting capture outcomes"), "Conflicting capture outcomes"),
+            (unavailable, "HTTP 503"),
+            (json.JSONDecodeError("Expecting value", "fixture response", 0), "Invalid JSON at line 1, column 1"),
+            (BadStatusLine("fixture response"), "Check the manifest, configuration and GitHub API availability."),
+            (URLError("https://user:fixture-token@example.test/"),
+             "Check the manifest, configuration and GitHub API availability."),
+        )
+        environment = {"GITHUB_API_URL": "https://api.example", "GITHUB_SERVER_URL": "https://github.example",
+                       "GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "fixture-token", "GITHUB_EVENT_PATH": "event.json"}
+        for error, message in diagnostic_cases:
+            with (self.subTest(error=type(error).__name__), patch.dict("os.environ", environment, clear=True),
+                  patch("sys.argv", ["alerts", "capture-result"]), patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                  patch.object(alerts, "read_json", return_value={"workflow_run": {}}),
+                  patch.object(alerts, "capture_result", side_effect=error)):
+                self.assertEqual(alerts.main(), 1)
+                self.assertEqual(stderr.getvalue(), f"Ops alert check failed. {type(error).__name__}: {message}\n")
 
 
 if __name__ == "__main__":

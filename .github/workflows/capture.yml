@@ -197,18 +197,24 @@ jobs:
         id: bundle
         run: 'true'
       - name: Capture outcome no-op
-        if: steps.mode.outputs.mode == 'skip' || steps.recover_slot.outputs.archive_only == 'true'
+        if: >-
+          (steps.mode.outcome == 'success' && steps.mode.outputs.mode == 'skip') ||
+          (steps.recover_slot.outcome == 'success' && steps.recover_slot.outputs.archive_only == 'true')
         run: 'true'
       - name: Capture outcome verified-recovery
         if: inputs.recover == true && steps.bundle.outcome == 'success'
         run: 'true'
       - name: Capture outcome success ${{ steps.mode.outputs.scope || steps.target.outputs.scope }}
-        if: steps.bundle.outcome == 'success' && (steps.collect.outputs.status == '0' || steps.slot.outputs.status == '0')
+        if: >-
+          steps.bundle.outcome == 'success' &&
+          ((steps.collect.outcome == 'success' && steps.collect.outputs.status == '0') ||
+           (steps.slot.outcome == 'success' && steps.slot.outputs.status == '0'))
         run: 'true'
       - name: Capture outcome failure ${{ steps.mode.outputs.scope || steps.target.outputs.scope }}
         id: result
         if: >-
           always() && !cancelled() &&
           (failure() || steps.aws_failure.outcome == 'success' ||
-           steps.collect.outputs.status == '1' || steps.slot.outputs.status == '1')
+           (steps.collect.outcome == 'success' && steps.collect.outputs.status == '1') ||
+           (steps.slot.outcome == 'success' && steps.slot.outputs.status == '1'))
         run: exit 1
