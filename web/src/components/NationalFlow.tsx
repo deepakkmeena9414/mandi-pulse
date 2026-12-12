@@ -314,7 +314,8 @@ export default function NationalFlow(props: NationalProps) {
 
   function chooseState(stateId: string, districtId?: string) {
     move('state')
-    const pending = areaRefresh.current?.pending
+    const check = areaRefresh.current
+    const pending = !offline && check?.token === active.current ? check.pending : undefined
     run(async (token) => {
       const refreshed = await pending
       if (token !== active.current) return

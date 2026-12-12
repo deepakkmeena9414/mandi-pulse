@@ -36,6 +36,7 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
   const latest = useRef<{ from?: V2Entry; entry: V2Entry; saved?: boolean }>(undefined)
   const lastGood = useRef<{ route: string; result: Result }>(undefined)
   const needsCheck = useRef(offline)
+  const checkedAttempt = useRef(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const focused = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -66,13 +67,11 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
           if (cached) result = { entry: cached.entry, part: cached, index: cached.index }
         }
         if (!active || !result) return false
-        latest.current = { from: entry, entry: result.entry, saved: true }
         show({ ...result, saved: true, retry })
         return true
       }
       const previous = latest.current?.from === entry ? latest.current : undefined
       let current = previous?.entry ?? entry
-      if (offline && await fromCache()) return
       if (offline && !cropId) {
         const directory = await reader.listSavedGross()
         if (directory.some(({ state }) => !stateId || state.id === stateId) || !current) {
@@ -80,28 +79,31 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
           return
         }
       }
-      async function select(current: V2Entry, saved?: boolean) {
+      if (offline && await fromCache()) return
+      async function select(current: V2Entry, saved?: boolean, retry?: boolean) {
         if (!active) return
-        if (!stateId) { show({ entry: current, saved }); return }
+        if (!stateId) { show({ entry: current, saved, retry }); return }
         const index = await reader.loadGrossIndex(current, stateId)
         if (!active) return
         const part = cropId && index ? await reader.loadGross(current, stateId, cropId, partId) : undefined
-        show({ entry: current, index, part, saved })
+        show({ entry: current, index, part, saved, retry })
       }
       let cached = offline || (previous?.saved ?? saved)
+      const retryRequested = attempt !== checkedAttempt.current
       try {
-        if (!offline && (!current || needsCheck.current || !previous && saved || attempt)) {
+        if (!offline && (!current || needsCheck.current || !previous && saved || retryRequested)) {
           const refreshed = await comparison.loadEntry().catch(() => undefined)
           cached = !refreshed
           current = refreshed ?? current
           if (active) {
+            checkedAttempt.current = attempt
             needsCheck.current = false
             if (current) latest.current = { from: entry, entry: current, saved: cached }
           }
         }
         if (!current) { if (!(await fromCache(!offline))) save('error'); return }
         try {
-          await select(current, cached)
+          await select(current, cached, retryRequested && cached)
         } catch (error) {
           if (!active || offline || cached || !(error instanceof comparison.V2LoadError) || error.code !== 'retired') throw error
           const successor = await comparison.loadEntry()

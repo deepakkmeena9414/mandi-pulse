@@ -923,6 +923,31 @@ it('keeps the comparison and its crop picker together when leaving Change area d
   expect(button('Wheat')).toBeTruthy()
 })
 
+it('opens the saved district list offline without waiting for a cancelled Change area check', async () => {
+  saveSettings({ ...loadSettings(), ...selection })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  const latest = delayNext(latestPath)
+  await click('Ujjain, ' + en.changeArea)
+  await latest.started()
+  try {
+    await click(en.backToSaved)
+    online = false
+    await act(async () => window.dispatchEvent(new Event('offline')))
+    await click('Ujjain, ' + en.changeArea)
+    await step(en.chooseState)
+    fetchFile.mockClear()
+    await click('Madhya Pradesh')
+    await step(en.chooseDistrict)
+    expect(button('Ujjain')).toBeTruthy()
+    expect(host.textContent).toContain('Cached as of')
+    showCapture(predecessorCapture)
+    expect(requests()).toEqual([])
+  } finally {
+    await latest.finish()
+  }
+})
+
 async function openReportedIndex() {
   history.replaceState(null, '', '/#/reported/mp')
   await open()
@@ -932,6 +957,36 @@ async function openReportedIndex() {
   await act(async () => window.dispatchEvent(new Event('offline')))
   await until(() => expect(host.textContent).toContain('Cached as of'))
 }
+
+it('opens the saved second page of Tur offline even when the state index is already loaded', async () => {
+  const indexPath = base + 'gross/mp/index.json'
+  const index = fixture<V2GrossIndex>(indexPath)
+  const tur = index.crops[0]!
+  const [first] = tur.parts
+  const second = { id: '002', marketRefs: first!.marketRefs.slice(1) }
+  put(indexPath, { ...index, crops: [{ ...tur, parts: [
+    { ...first, marketRefs: first!.marketRefs.slice(0, 1) }, second,
+  ] }] })
+  const part = fixture<V2GrossPart>(base + 'gross/mp/tur/001.json')
+  const secondMarkets = new Set(second.marketRefs.map((ref) => index.marketIds[ref]))
+  put(base + 'gross/mp/tur/002.json', { ...part, partId: '002',
+    markets: part.markets.filter(({ id }) => secondMarkets.has(id)),
+    rows: part.rows.filter(([id]) => secondMarkets.has(id)) })
+  history.replaceState(null, '', '/#/reported/mp/tur/002')
+  await open()
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  await click(en.back)
+  await until(() => expect(button('Tur')).toBeTruthy())
+  online = false
+  await act(async () => window.dispatchEvent(new Event('offline')))
+  fetchFile.mockClear()
+  await click('Tur')
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  expect(window.location.hash).toBe('#/reported/mp/tur/002')
+  expect(host.querySelector('select')?.value).toBe('002')
+  expect(host.textContent).toContain('Cached as of')
+  expect(requests()).toEqual([])
+})
 
 it('keeps the last validated reported index and its date when the successor index fails', async () => {
   await openReportedIndex()
@@ -953,6 +1008,53 @@ it('keeps the last validated reported index and its date when the successor inde
   showCapture(successorCapture)
   expect(host.textContent).not.toContain('Cached as of')
   expect(host.textContent).not.toContain(en.retry)
+})
+
+it('keeps a failed reported index and retry local while Back shows the successor directory', async () => {
+  await openReportedIndex()
+  publishSuccessor()
+  files.set(successorBase + 'gross/mp/index.json', null)
+  online = true
+  await act(async () => window.dispatchEvent(new Event('online')))
+  await until(() => expect(button(en.retry)).toBeTruthy())
+  showCapture(predecessorCapture)
+  files.set(latestPath, null)
+  const retry = delayNext(latestPath)
+  await click(en.retry)
+  await retry.started()
+  await retry.finish()
+  expect(button(en.retry)).toBeTruthy()
+  expect(button('Tur')).toBeTruthy()
+  expect(host.textContent).toContain('Cached as of')
+  showCapture(predecessorCapture)
+  await click(en.back)
+  await until(() => expect(button('Madhya Pradesh (MP)')).toBeTruthy())
+  showCapture(successorCapture)
+  expect(host.textContent).not.toContain(en.retry)
+})
+
+it('consumes a successful reported index retry before loading the selected crop', async () => {
+  await openReportedIndex()
+  publishSuccessor()
+  const indexPath = 'gross/mp/index.json'
+  const partPath = 'gross/mp/tur/001.json'
+  files.set(successorBase + indexPath, null)
+  online = true
+  await act(async () => window.dispatchEvent(new Event('online')))
+  await until(() => expect(button(en.retry)).toBeTruthy())
+  put(successorBase + indexPath, { ...fixture<V2GrossIndex>(base + indexPath), releaseId: 'b'.repeat(64) })
+  put(successorBase + partPath, { ...fixture<V2GrossPart>(base + partPath), releaseId: 'b'.repeat(64) })
+  fetchFile.mockClear()
+  await click(en.retry)
+  await until(() => showCapture(successorCapture))
+  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(1)
+
+  fetchFile.mockClear()
+  await click('Tur')
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  expect(requests().filter((url) => url.includes('/data/v2/'))).toEqual([
+    expect.stringContaining(successorBase + partPath),
+  ])
 })
 
 it('focuses the heading when a refresh removes the reported crop picker', async () => {
