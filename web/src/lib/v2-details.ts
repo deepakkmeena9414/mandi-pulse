@@ -81,8 +81,7 @@ export async function loadGross(entry: V2Entry, stateId: string, cropId: string,
   return result
 }
 
-/** Gross prices can reopen cold offline without a saved district or entry request. */
-export async function loadSavedGross(stateId: string, cropId: string, partId?: string) {
+async function readSavedGross(stateId: string, cropId: string, partId?: string) {
   const key = grossSelectionKey(stateId, cropId, partId)
   const limit = v2RawLimits.pointer + v2RawLimits.catalogue + v2RawLimits.health + v2RawLimits.smallDetail + v2RawLimits.detail + 2048
   const copy = await saved(key, limit)
@@ -100,6 +99,14 @@ export async function loadSavedGross(stateId: string, cropId: string, partId?: s
   } catch {
     return null
   }
+}
+
+/** Gross prices can reopen cold offline without a saved district or entry request. */
+export async function loadSavedGross(stateId: string, cropId: string, partId?: string) {
+  const exact = await readSavedGross(stateId, cropId, partId)
+  if (exact || partId === undefined) return exact
+  const first = await readSavedGross(stateId, cropId)
+  return first?.document.partId === partId ? first : null
 }
 
 /** List only independently validated saved gross crops in this app's cache. */
