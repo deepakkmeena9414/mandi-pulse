@@ -24,13 +24,33 @@ function watchConnection(change: () => void) {
   return () => network?.removeEventListener('change', change)
 }
 
+function PlaceCredit({ asset, language }: { asset: Extract<RegionAsset, { photo: string }>; language: Language }) {
+  const place = asset.place[language]
+  const hi = language === 'hi'
+  const citation = <>
+    <a href={asset.source} target="_blank" rel="noreferrer">{hi ? 'फ़ोटो: ' : 'Photo: '}
+      {asset.credit}{asset.attribution && asset.attribution !== asset.credit ? ` (${asset.attribution})` : ''}</a>
+    {' · '}<a href={asset.licence.url} target="_blank" rel="noreferrer">{asset.licence.name}</a>
+    {' · '}{hi ? 'आकार बदला गया' : 'resized'}
+  </>
+  return <figcaption className="place-credit">
+    <div className="place-credit-wide"><strong>{place}</strong><div>{citation}</div></div>
+    <details className="place-credit-phone">
+      <summary tabIndex={0} aria-label={`${place} · ${hi ? 'फ़ोटो का श्रेय' : 'Photo credit'}`}>
+        <span className="place-credit-name">{place}</span>
+        <span aria-hidden="true">©</span>
+      </summary>
+      <div className="place-credit-panel"><strong>{place}</strong><div>{citation}</div></div>
+    </details>
+  </figcaption>
+}
+
 function Backdrop({ asset, language, photoAllowed }: { asset: RegionAsset; language: Language; photoAllowed: boolean }) {
   const viewport = useRef<HTMLDivElement>(null)
   const [photoState, setPhotoState] = useState<'pending' | 'ready' | 'failed'>('pending')
   const [artLoaded, setArtLoaded] = useState(false)
   const small = photoAllowed && photoState !== 'failed' && asset.photo ? asset.photoSmall : undefined
   const ready = Boolean(small && photoState === 'ready')
-  const hi = language === 'hi'
   useEffect(() => {
     const node = viewport.current!
     const band = node.closest<HTMLElement>('.place-band')
@@ -62,15 +82,7 @@ function Backdrop({ asset, language, photoAllowed }: { asset: RegionAsset; langu
           fetchPriority="low" data-loaded={artLoaded} onLoad={() => setArtLoaded(true)} onError={() => setArtLoaded(false)} />
       </div></div>
     </div>
-    {ready && asset.photo && <figcaption className="place-credit">
-      <strong>{asset.place[language]}</strong>
-      <div>
-        <a href={asset.source} target="_blank" rel="noreferrer">{hi ? 'फ़ोटो: ' : 'Photo: '}
-          {asset.credit}{asset.attribution && asset.attribution !== asset.credit ? ` (${asset.attribution})` : ''}</a>
-        {' · '}<a href={asset.licence.url} target="_blank" rel="noreferrer">{asset.licence.name}</a>
-        {' · '}{hi ? 'आकार बदला गया' : 'resized'}
-      </div>
-    </figcaption>}
+    {ready && asset.photo && <PlaceCredit asset={asset} language={language} />}
   </figure>
 }
 

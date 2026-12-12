@@ -121,3 +121,4 @@ time,stage,model,effort,rationale,input_tokens,cached_input_tokens,output_tokens
 20261208-102621,fix-capture-report,gpt-6.2-sol,high,Fix daily Report capture result failures (outcome conflict),1932098,1840000,17851,8078,0,01a25402-8a69-7020-9f22-f63f04bde4b8,20261208-102621-fix-capture-report.jsonl
 20261208-224711,fix-review-capture-report,gpt-6.2-sol,high,Fix capture report review findings,4855228,4631424,28399,12848,0,01a25402-8a69-7020-9f22-f63f04bde4b8,20261208-224711-fix-review-capture-report.jsonl
 20261208-223432,build-regional-depth,gpt-6.2-sol,high,Regional photo backdrop with depth on main screens,5173962,5037056,40391,15668,0,01a2569d-34ef-7a03-a29f-2fd9a3fde50c,20261208-223432-build-regional-depth.jsonl
+20261212-195400,fix-regional-depth-phone,gpt-6.2-sol,high,Phone layout polish for regional backdrop,8529180,8186752,57409,23711,0,01a2569d-34ef-7a03-a29f-2fd9a3fde50c,20261212-195400-fix-regional-depth-phone.jsonl

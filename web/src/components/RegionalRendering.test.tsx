@@ -48,8 +48,12 @@ it('reserves the Welcome band and waits for the sample and the after-paint slot 
   await act(async () => root.render(<Welcome language="hi" stateId="mp" now={Date.now()}
     t={hiWelcome} choose={() => {}} start={() => {}} />))
   const band = host.querySelector('.place-band')!
+  const heading = band.querySelector('.place-heading')!
+  const slot = band.querySelector('.place-slot')!
   const sample = host.querySelector('.welcome-sample')!
   expect(sample.textContent).toContain('₹91,592')
+  expect(heading.querySelector('h1')).not.toBeNull()
+  expect(heading.nextElementSibling).toBe(slot)
   expect(band.querySelector('img')).toBeNull()
   expect(fetch).not.toHaveBeenCalled()
 
@@ -70,9 +74,23 @@ it('reserves the Welcome band and waits for the sample and the after-paint slot 
   expect(fetch).toHaveBeenCalledOnce()
   expect(fetch).toHaveBeenCalledWith(base + 'regions/manifest.json', expect.anything())
   expect(host.querySelector('.place-band')).toBe(band)
+  expect(band.querySelector('.place-slot')).toBe(slot)
   expect(host.querySelector('.welcome-sample')).toBe(sample)
   expect(band.querySelector('.place-line')?.getAttribute('src')).toBe(base + entries.mp.art)
   expect(band.querySelector('picture img')?.getAttribute('src')).toBe(base + entries.mp.photoSmall.path)
+})
+
+it('places the heading on the page and reserves a compact photo slot only at phone widths', () => {
+  const shellStyles = readFileSync(new FileURL('../vivid.css', import.meta.url), 'utf8')
+  const phoneStyles = shellStyles.split('@media (max-width: 767.98px)')[1]?.split('@media')[0]
+  expect(phoneStyles).toMatch(/\.place-heading\s*\{[^}]*padding: 0;[^}]*background: none/)
+  expect(phoneStyles).toMatch(/\.place-slot\s*\{[^}]*position: relative;[^}]*block-size: clamp\(168px, 45vw, 192px\)/)
+  expect(phoneStyles).toMatch(/\.today-header \.context-chips\s*\{[^}]*margin-block-start: 8px/)
+
+  const artStyles = readFileSync(new FileURL('./RegionArt.css', import.meta.url), 'utf8')
+  expect(artStyles).toMatch(/\.place-credit-phone\s*\{ display: none; \}/)
+  expect(artStyles.split('@media (max-width: 767.98px)')[1]?.split('@media')[0])
+    .toMatch(/\.place-credit-phone summary\s*\{[^}]*min-inline-size: 48px;[^}]*min-block-size: 48px/)
 })
 
 it('limits the default image to the compact candidate and offers a responsive large candidate on wider fine-pointer devices', async () => {
@@ -135,7 +153,7 @@ it('waits for decode, then displays the local credit and keyboard-accessible lin
 
   await act(async () => resolve())
   expect(host.querySelector('.place-viewport')?.getAttribute('data-photo')).toBe('true')
-  const caption = host.querySelector('figcaption')!
+  const caption = host.querySelector('.place-credit-wide')!
   expect(caption.querySelector('strong')?.textContent).toBe('वेधशाला, उज्जैन')
   expect(caption.textContent).toContain('फ़ोटो: Bernard Gagnon · CC BY-SA 3.0 · आकार बदला गया')
   const links = caption.querySelectorAll('a')
@@ -152,6 +170,39 @@ it('waits for decode, then displays the local credit and keyboard-accessible lin
   await act(async () => root.render(<RegionArt stateId="mp" language="en" />))
   expect(caption.querySelector('strong')?.textContent).toBe('Vedh Shala, Ujjain')
   expect(caption.textContent).toContain('Photo: Bernard Gagnon · CC BY-SA 3.0 · resized')
+})
+
+it.each([
+  ['hi', 'वेधशाला, उज्जैन', 'फ़ोटो का श्रेय', 'फ़ोटो: Bernard Gagnon', 'आकार बदला गया'],
+  ['en', 'Vedh Shala, Ujjain', 'Photo credit', 'Photo: Bernard Gagnon', 'resized'],
+] as const)('offers a collapsed and keyboard-reachable photo credit in %s', async (language, place, label, author, resized) => {
+  await act(async () => root.render(<RegionArt stateId="mp" language={language} />))
+  await act(async () => host.querySelector('picture img')?.dispatchEvent(new Event('load')))
+  const disclosure = host.querySelector<HTMLDetailsElement>('.place-credit-phone')!
+  const summary = disclosure.querySelector('summary')!
+  expect(disclosure.open).toBe(false)
+  expect(summary.textContent).toBe(place + '©')
+  expect(summary.getAttribute('aria-label')).toBe(`${place} · ${label}`)
+  expect(summary.tabIndex).toBe(0)
+  summary.focus()
+  expect(document.activeElement).toBe(summary)
+
+  // Native summary activation, shared by clicks and the keyboard.
+  await act(async () => summary.click())
+  expect(disclosure.open).toBe(true)
+  const panel = disclosure.querySelector('.place-credit-panel')!
+  expect(panel.textContent).toContain(`${author} · CC BY-SA 3.0 · ${resized}`)
+  const links = [...panel.querySelectorAll('a')]
+  expect(links.map((link) => link.href)).toEqual([entries.mp.source, entries.mp.licence.url])
+  for (const link of links) {
+    expect(link.tabIndex).toBe(0)
+    link.focus()
+    expect(document.activeElement).toBe(link)
+  }
+  summary.focus()
+  await act(async () => summary.click())
+  expect(disclosure.open).toBe(false)
+  expect(document.activeElement).toBe(summary)
 })
 
 it('treats a failed decode like a failed request', async () => {

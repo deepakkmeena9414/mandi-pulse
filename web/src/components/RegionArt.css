@@ -68,6 +68,7 @@
   overflow-wrap: anywhere;
 }
 .place-credit strong { display: block; }
+.place-credit-phone { display: none; }
 .place-credit a {
   display: inline-flex;
   align-items: center;
@@ -77,6 +78,57 @@
   padding-block: 4px;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+@media (max-width: 767.98px) {
+  .place-viewport::after { background: linear-gradient(0deg, var(--bg), transparent 18%); opacity: .38; }
+  .place-viewport[data-photo="true"] .place-photo { opacity: 1; }
+  .place-viewport[data-layered="true"] .place-line[data-loaded="true"] { opacity: .26; }
+  :root[data-theme="dark"] .place-photo img { filter: brightness(.8) saturate(.87); }
+  .place-credit {
+    inset-inline: 10px;
+    inset-block-end: 10px;
+    max-width: none;
+    max-block-size: none;
+    overflow: visible;
+    padding: 0;
+    background: none;
+    pointer-events: none;
+  }
+  .place-credit-wide { display: none; }
+  .place-credit-phone { display: block; width: fit-content; max-width: 100%; }
+  .place-credit-phone summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-inline-size: 48px;
+    min-block-size: 48px;
+    padding-inline: 12px;
+    border-radius: 999px;
+    background: var(--place-scrim);
+    font-size: .8125rem;
+    font-weight: 700;
+    line-height: 1.5;
+    list-style: none;
+    pointer-events: auto;
+  }
+  .place-credit-phone summary:focus-visible { box-shadow: 0 0 0 6px var(--card); }
+  .place-credit-phone summary::-webkit-details-marker { display: none; }
+  .place-credit-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .place-credit-panel {
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-end: calc(100% + 8px);
+    width: max-content;
+    max-width: 100%;
+    max-block-size: min(12rem, 40vh);
+    overflow: auto;
+    padding: 6px 10px;
+    border: 1px solid var(--outline);
+    border-radius: 12px;
+    background: var(--card);
+    box-shadow: var(--shadow);
+    pointer-events: auto;
+  }
 }
 @media (min-width: 880px) {
   .place-viewport::after {
