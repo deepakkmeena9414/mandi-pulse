@@ -46,6 +46,16 @@ GRACE = timedelta(hours=4)
 BOT = "github-actions[bot]"
 
 
+class AlertValidationError(ValueError):
+    """An operator-facing diagnostic built from local, trusted text."""
+
+
+class ConflictingCaptureOutcomes(AlertValidationError):
+    def __init__(self, message: str, *, scope: str | None = None) -> None:
+        super().__init__(message)
+        self.scope = scope
+
+
 def request_json(url: str, *, token: str | None = None, method: str = "GET", payload=None):
     request = Request(url, method=method, data=json.dumps(payload).encode() if payload is not None else None,
                       headers={"Accept": "application/json", "User-Agent": "MandiPulse-Operations",
@@ -1241,7 +1251,7 @@ def _capture_attempt(github: GitHub, run_id: int, attempt: int) -> dict:
     run = github.request(f"/actions/runs/{run_id}/attempts/{attempt}")
     if (run["id"] != run_id or run["run_attempt"] != attempt or run["status"] != "completed"
             or not run["conclusion"] or (run.get("head_repository") or {}).get("full_name") != github.repo):
-        raise ValueError("Capture attempt outcome unavailable")
+        raise AlertValidationError("Capture attempt outcome unavailable")
     return run
 
 
@@ -1262,7 +1272,7 @@ def _completed_captures(github: GitHub, event_run: dict) -> list[dict]:
             continue
         run_id, attempt = int(run["id"]), int(run["run_attempt"])
         if run["status"] == "completed" and not run["conclusion"]:
-            raise ValueError("Capture attempt outcome unavailable")
+            raise AlertValidationError("Capture attempt outcome unavailable")
         while run["status"] != "completed" or run["conclusion"] not in FAILED | {"success"}:
             attempt -= 1
             if attempt < 1:
@@ -1287,9 +1297,9 @@ def _validate_scope(scope: str) -> str:
         parse_iso_date(key)
     elif mode == "slot":
         if parse_timestamp(key).astimezone(IST).isoformat(timespec="seconds") != key:
-            raise ValueError("Invalid capture slot scope")
+            raise AlertValidationError("Invalid capture slot scope")
     else:
-        raise ValueError("Unknown capture scope")
+        raise AlertValidationError("Unknown capture scope")
     return scope
 
 
@@ -1299,15 +1309,24 @@ def _reported_outcome(steps: list[dict]) -> tuple[str, str | None] | None:
         match = OUTCOME.fullmatch(step["name"].strip())
         if match is None or step["conclusion"] != ("failure" if match[1] == "failure" else "success"):
             continue
-        outcome, scope = match.groups()
-        if scope:
-            _validate_scope(scope)
-        if outcome == "success" and scope is None:
-            raise ValueError("Live capture scope unavailable")
-        outcomes.append((outcome, scope))
+        outcomes.append(match.groups())
     if len(outcomes) > 1:
-        raise ValueError("Conflicting capture outcomes")
-    return outcomes[0] if outcomes else None
+        scopes = {scope for _, scope in outcomes}
+        scope = scopes.pop() if len(scopes) == 1 else None
+        if scope is not None:
+            try:
+                _validate_scope(scope)
+            except (ValueError, OverflowError):
+                scope = None
+        raise ConflictingCaptureOutcomes("Conflicting capture outcomes", scope=scope)
+    if not outcomes:
+        return None
+    outcome, scope = outcomes[0]
+    if scope:
+        _validate_scope(scope)
+    if outcome == "success" and scope is None:
+        raise AlertValidationError("Live capture scope unavailable")
+    return outcome, scope
 
 
 def _attempt_id(run: dict) -> tuple[int, int]:
@@ -1418,17 +1437,19 @@ def capture_result(github: GitHub, event_run: dict, *, slot_mode: bool = False) 
     pending = list(reversed(runs))
     link_pattern = re.escape(github.web) + r"/actions/runs/(\d+)/attempts/(\d+)"
     recoveries: dict[str, dict] = {}
-    event_steps = None
-    event_archive = False
-    if event_run.get("event") == "workflow_dispatch":
-        try:
-            event_steps = capture_steps(github, event_run)
-        except READ_ERRORS:
-            pass
-        outcome = _reported_outcome(event_steps or [])
-        event_archive = is_archive_request(github, event_run, event_steps or [], outcome)
-        if event_archive:
-            report_archive_request(github, event_run, outcome, runs)
+    event_id = _attempt_id(event_run)
+    dispatched = event_run.get("event") == "workflow_dispatch"
+    event_read_error = None
+    try:
+        event_steps = capture_steps(github, event_run)
+    except READ_ERRORS as error:
+        event_read_error = error
+        event_steps = None
+    # A newer attempt may end the walk before it reaches the triggering attempt.
+    event_outcome = _reported_outcome(event_steps or [])
+    event_archive = dispatched and is_archive_request(github, event_run, event_steps or [], event_outcome)
+    if event_archive:
+        report_archive_request(github, event_run, event_outcome, runs)
 
     def link(run: dict) -> str:
         run_id, attempt = _attempt_id(run)
@@ -1486,26 +1507,43 @@ def capture_result(github: GitHub, event_run: dict, *, slot_mode: bool = False) 
         if conclusion not in FAILED | {"success"}:
             check_previous_attempt()
             continue
-        is_event = (run_id, attempt) == _attempt_id(event_run)
+        is_event = (run_id, attempt) == event_id
         try:
+            if is_event and event_read_error is not None and not dispatched:
+                raise event_read_error
             steps = event_steps if is_event and event_steps is not None else capture_steps(github, run)
         except READ_ERRORS:
             if conclusion == "success":
                 raise
             steps = []
-        outcome = _reported_outcome(steps)
-        archive = (not is_event or event_steps is None) and is_archive_request(github, run, steps, outcome)
+        conflict = None
+        try:
+            outcome = event_outcome if is_event and event_steps is not None else _reported_outcome(steps)
+        except ConflictingCaptureOutcomes as error:
+            if is_event:
+                raise
+            conflict = error
+            result = "success" if error.scope is not None and conclusion == "success" else "failure"
+            outcome = (result, error.scope)
+        archive = ((not is_event or not dispatched or event_steps is None)
+                   and is_archive_request(github, run, steps, outcome))
         if archive:
             if is_event:
                 report_archive_request(github, run, outcome, runs)
             continue
+        if conflict is not None and conflict.scope is None:
+            # Archive evidence has been checked. An ambiguous live failure yields to a newer success.
+            conclusion = "failure"
+            listed[(run_id, attempt)] = {**run, "conclusion": conclusion}
+            if recoveries:
+                break
         if conclusion == "success":
             if outcome is not None:
                 result, scope = outcome
                 if result == "success" and scope is not None:
                     recoveries.setdefault(scope, run)
                 elif result == "failure":
-                    raise ValueError("Capture outcome contradicts run conclusion")
+                    raise AlertValidationError("Capture outcome contradicts run conclusion")
                 else:
                     # A no-op or archive-only rerun can replace a failed attempt in the run listing.
                     check_previous_attempt()
@@ -1515,7 +1553,7 @@ def capture_result(github: GitHub, event_run: dict, *, slot_mode: bool = False) 
             if LIVE_STEP in successful_steps:
                 reconcile_recovery(run, None)
                 break
-            raise ValueError("Successful capture mode unavailable")
+            raise AlertValidationError("Successful capture mode unavailable")
 
         scope = outcome[1] if outcome is not None and outcome[0] == "failure" else None
         for recovered_scope, recovery in recoveries.items():
@@ -1546,7 +1584,9 @@ def capture_result(github: GitHub, event_run: dict, *, slot_mode: bool = False) 
 
         failing = sorted({step["name"] for step in steps if step["conclusion"] in FAILED})
         detail = ", ".join(failing) or "Unavailable in job metadata. Check the run for setup or timeout errors."
-        if "Report the collection result" in failing:
+        if conflict is not None:
+            detail = "Conflicting capture outcomes in job metadata."
+        elif "Report the collection result" in failing:
             detail += f" ({LIVE_STEP} reported an incomplete capture.)"
         scope_marker = f"\n<!-- capture-scope: {scope} -->\n" if scope else ""
         github.reconcile("capture-failed", "Mandi capture failed", incident=(
@@ -1559,6 +1599,19 @@ def capture_result(github: GitHub, event_run: dict, *, slot_mode: bool = False) 
         break
     for scope, run in recoveries.items():
         reconcile_recovery(run, scope)
+
+
+def safe_error_message(error: Exception) -> str:
+    # Network and parser exceptions can embed credentials or response content.
+    if isinstance(error, AlertValidationError):
+        return str(error)
+    if isinstance(error, HTTPError):
+        return f"HTTP {error.code}"
+    if isinstance(error, json.JSONDecodeError):
+        return f"Invalid JSON at line {error.lineno}, column {error.colno}"
+    if isinstance(error, OSError) and error.errno is not None:
+        return os.strerror(error.errno)
+    return "Check the manifest, configuration and GitHub API availability."
 
 
 def main() -> int:
@@ -1577,11 +1630,8 @@ def main() -> int:
         else:
             event = read_json(Path(os.environ["GITHUB_EVENT_PATH"]))
             capture_result(github, event["workflow_run"], slot_mode=os.environ.get("CAPTURE_MODE") == "slot")
-    except HTTPError as error:
-        print(f"Ops alert check failed with HTTP {error.code}.", file=sys.stderr)
-        return 1
-    except (OSError, HTTPException, ValueError, KeyError, TypeError):
-        print("Ops alert check failed. Check the manifest, configuration and GitHub API availability.", file=sys.stderr)
+    except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
+        print(f"Ops alert check failed. {type(error).__name__}: {safe_error_message(error)}", file=sys.stderr)
         return 1
     return 0
 

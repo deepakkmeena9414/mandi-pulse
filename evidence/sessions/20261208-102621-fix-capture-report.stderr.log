@@ -1,0 +1,4 @@
+Reading additional input from stdin...
+2026-12-08T04:58:16.578650Z ERROR codex_core::tools::router: error=apply_patch verification failed: Failed to find expected lines in ~/Desktop/mandi-pulse-worktrees/capreport/EVIDENCE.md:
+| Stage | Codex surface/capability | Model | Effort | Why | Artifacts | Tokens |
+|---|---|---|---|---|---|---|---|

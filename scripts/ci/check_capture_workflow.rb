@@ -105,6 +105,17 @@ abort "Save the failure bundle before reporting a failed run" unless
 
 outcomes = steps.select { |entry| entry.fetch("name", "").start_with?("Capture outcome ") }
                 .to_h { |entry| [entry["name"].split.fetch(2), entry.fetch("if")] }
+# A missing output can compare equal to '0'. Require the guard in the same AND branch.
+guarded_output = /
+  \(\s*steps\.([\w-]+)\.outcome\s*==\s*'success'\s*&&\s*
+  steps\.\1\.outputs\.[\w-]+\s*[!=]=\s*'[^']*'\s*\)
+/x
+outcomes.each do |name, condition|
+  remaining = condition.gsub(guarded_output, "").gsub(/\bsteps\.[\w-]+\.outcome\b/, "")
+  if remaining.match?(/\bsteps\s*(?:\.|\[)/)
+    abort "Capture outcome #{name} must guard each step output with that step's successful outcome"
+  end
+end
 abort "Report capture outcome and scope for both routes" unless
   outcomes.keys.sort == %w[failure no-op success verified-recovery] &&
     outcomes["success"].include?("steps.bundle.outcome == 'success'") &&
