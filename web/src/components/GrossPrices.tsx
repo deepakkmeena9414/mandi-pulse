@@ -33,10 +33,13 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
   const value = load?.route === route ? load.value : undefined
   const directory = Array.isArray(value) ? value : undefined
   const result = value === 'error' || Array.isArray(value) ? undefined : value
+  const dated = directory ? undefined : result?.entry ?? (offline ? undefined : entry)
   const latest = useRef<{ from?: V2Entry; entry: V2Entry; saved?: boolean }>(undefined)
   const lastGood = useRef<{ route: string; result: Result }>(undefined)
+  const fallbackCrop = useRef<{ route: string; entry: V2Entry; attempt: number }>(undefined)
   const needsCheck = useRef(offline)
   const checkedAttempt = useRef(0)
+  const retryRoute = useRef<string>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
   const focused = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -51,12 +54,15 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
   useEffect(() => {
     let active = true
     if (offline) needsCheck.current = true
+    const fallback = cropId && fallbackCrop.current?.route === grossRoute(stateId, cropId) ? fallbackCrop.current : undefined
+    fallbackCrop.current = fallback
     const save = (value: Result | Directory | 'error') => { if (active) setLoad({ route, value }) }
     void Promise.all([loadV2Comparison(), loadV2Details()]).then(async ([comparison, reader]) => {
       if (!active) return
       function show(result: Result) {
         if (!active) return
-        lastGood.current = { route, result }
+        // The saved crop can reopen from its own cache. Keep the fallback index for Back.
+        if (!fallback || !result.saved) lastGood.current = { route, result }
         save(result)
       }
       async function fromCache(retry = false) {
@@ -91,19 +97,26 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
       let cached = offline || (previous?.saved ?? saved)
       const retryRequested = attempt !== checkedAttempt.current
       try {
+        if (fallback && (offline || !needsCheck.current) && fallback.attempt === attempt) {
+          await select(fallback.entry, true)
+          return
+        }
         if (!offline && (!current || needsCheck.current || !previous && saved || retryRequested)) {
           const refreshed = await comparison.loadEntry().catch(() => undefined)
           cached = !refreshed
           current = refreshed ?? current
           if (active) {
-            checkedAttempt.current = attempt
+            if (refreshed) {
+              checkedAttempt.current = attempt
+              fallbackCrop.current = undefined
+            }
             needsCheck.current = false
             if (current) latest.current = { from: entry, entry: current, saved: cached }
           }
         }
         if (!current) { if (!(await fromCache(!offline))) save('error'); return }
         try {
-          await select(current, cached, retryRequested && cached)
+          await select(current, cached, retryRequested && retryRoute.current === route && cached)
         } catch (error) {
           if (!active || offline || cached || !(error instanceof comparison.V2LoadError) || error.code !== 'retired') throw error
           const successor = await comparison.loadEntry()
@@ -117,6 +130,11 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
     return () => { active = false }
   }, [route, attempt, stateId, cropId, partId, entry, saved, offline])
 
+  function retry() {
+    retryRoute.current = route
+    setAttempt(attempt + 1)
+  }
+
   const states = directory
     ? [...new Map(directory.map(({ state }) => [state.id, state])).values()]
     : result?.entry.catalogue.states.filter(({ hasGross }) => hasGross) ?? []
@@ -129,7 +147,7 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
     <header className="national-heading">
       <h1 ref={heading} tabIndex={-1}>{t.reportedPrices}</h1>
       {state && <p>{state.names[language]}{crop && <><TextSep />{crop.names[language]}</>}</p>}
-      {(result?.entry ?? entry) && <CoverageDate entry={(result?.entry ?? entry)!} {...{ currentDate, format, t }}
+      {dated && <CoverageDate entry={dated} {...{ currentDate, format, t }}
         saved={offline || (result?.saved ?? saved)} />}
     </header>
     <div className="national-actions">
@@ -142,11 +160,11 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
     </div>
     {result?.retry && <div className="notice" role="status">
       <p>{t.updateFailed}</p>
-      <button className="button" onClick={() => setAttempt(attempt + 1)}>{t.retry}</button>
+      <button className="button" onClick={retry}>{t.retry}</button>
     </div>}
     {value === 'error' ? <section className="state-panel" role="alert">
       <h2>{t.error}</h2><p>{offline ? t.noSavedPrices : t.errorBody}</p>
-      <button className="button" onClick={() => setAttempt(attempt + 1)}>{t.retry}</button>
+      <button className="button" onClick={retry}>{t.retry}</button>
     </section> : directory && !directory.length ? <p className="state-panel" role="status">{t.noSavedPrices}</p>
       : !value ? <div className="skeleton" role="status" aria-busy="true"><span className="sr-only">{t.loading}</span></div>
       : !stateId ? <NationalChoices key="states" choices={states.map(({ id, names, sourceLabels }) => ({ id, names, aliases: sourceLabels }))}
@@ -162,7 +180,11 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
       : !cropId && result?.index ? <NationalChoices key={stateId} choices={result.index.crops.map((item) => ({
         ...item, aliases: [item.sourceLabel],
       }))} {...{ t, format, language }} categories releaseId={result.entry.pointer.releaseId}
-        searchLabel={t.searchCrop} choose={(id) => { window.location.hash = grossRoute(stateId, id) }} />
+        searchLabel={t.searchCrop} choose={(id) => {
+          const route = grossRoute(stateId, id)
+          fallbackCrop.current = result.saved && result.retry ? { route, entry: result.entry, attempt } : undefined
+          window.location.hash = route
+        }} />
       : part ? <>
         {part.observations.map((row) => {
           const market = part.document.markets.find(({ id }) => id === row.marketId)!
