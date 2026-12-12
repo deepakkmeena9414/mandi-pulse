@@ -11,7 +11,7 @@ import { hiComparison } from './i18n/hi-comparison'
 import { hiWelcome } from './i18n/hi-welcome'
 import { formatters } from './lib/format'
 import { loadSettings, saveSettings, settingsKey } from './lib/settings'
-import type { V2Anchors, V2Catalogue, V2District, V2GrossPart, V2Health, V2Manifest, V2Quotes, V2ReleaseHealth, V2State, V2StateHealth } from './lib/contracts'
+import type { V2Anchors, V2Catalogue, V2District, V2GrossIndex, V2GrossPart, V2Health, V2Manifest, V2Quotes, V2ReleaseHealth, V2State, V2StateHealth } from './lib/contracts'
 
 vi.hoisted(() => { vi.stubEnv('MODE', 'national') })
 
@@ -822,6 +822,75 @@ it('offers the successor choices when reconnect rejects a removed crop', async (
   await until(() => expect(loadSettings().cropId).toBe('buckwheat'))
 })
 
+function removeSuccessorDistrict(districtId: string) {
+  const state = fixture<V2State>(base + 'states/mp.json')
+  put(successorBase + 'states/mp.json', { ...state, releaseId: 'b'.repeat(64),
+    districts: state.districts.filter(({ id }) => id !== districtId) })
+}
+
+it('keeps the attempted crop when reconnect removes its origin district', async () => {
+  const latest = await refreshRace({ reconnect: true })
+  removeSuccessorDistrict('mp-ujjain')
+  const district = fixture<V2District>(base + 'districts/mp-dewas.json')
+  put(successorBase + 'districts/mp-dewas.json', { ...district, releaseId: 'b'.repeat(64),
+    neighbourIds: district.neighbourIds.filter((id) => id !== 'mp-ujjain'),
+    markets: district.markets.filter(({ displayDistrictId }) => displayDistrictId !== 'mp-ujjain'),
+    routes: district.routes.filter(({ marketId }) => marketId !== 'mp-ujjain-nearest') })
+  await click('Soybean')
+  await step(en.chooseCrop)
+  await click('Wheat')
+  await latest.finish()
+  await step(en.chooseDistrict)
+  expect(loadSettings()).toMatchObject(selection)
+  expect(host.querySelector('.national-options')?.textContent).not.toContain('Ujjain')
+  await click('Dewas')
+  await until(() => expect(loadSettings()).toMatchObject({ ...selection, districtId: 'mp-dewas', cropId: 'wheat' }))
+  expect(host.querySelector('.today .context-chips')?.textContent).toContain('Wheat')
+  showCapture(successorCapture)
+})
+
+it('rechecks a nearby-district shortcut and shows the successor picker when that district is gone', async () => {
+  const saved = { ...selection, cropId: 'wheat' }
+  saveSettings({ ...loadSettings(), ...saved })
+  await open()
+  await until(() => expect(button('Dewas')).toBeTruthy())
+  publishSuccessor()
+  removeSuccessorDistrict('mp-dewas')
+  const latest = delayNext(latestPath)
+  fetchFile.mockClear()
+  await click('Dewas')
+  await latest.started()
+  expect(loadSettings()).toMatchObject(saved)
+  await latest.finish()
+  await step(en.chooseDistrict)
+  expect(host.querySelector('.national-options')?.textContent).not.toContain('Dewas')
+  expect(loadSettings()).toMatchObject(saved)
+  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(1)
+  expect(requests()).not.toContainEqual(expect.stringContaining('/districts/mp-dewas.json'))
+  showCapture(successorCapture)
+})
+
+it.each([false, true])('awaits the Change area check before loading the chosen state (failure: %s)', async (failed) => {
+  saveSettings({ ...loadSettings(), ...selection })
+  await open()
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  publishSuccessor()
+  if (failed) files.set(latestPath, null)
+  const latest = delayNext(latestPath)
+  fetchFile.mockClear()
+  await click('Ujjain, ' + en.changeArea)
+  await step(en.chooseState)
+  await click('Madhya Pradesh')
+  await latest.started()
+  expect(host.querySelector('main h1')?.textContent).toBe(en.chooseState)
+  await latest.finish()
+  await step(en.chooseDistrict)
+  expect(button(failed ? 'Ujjain' : 'Ujjain district')).toBeTruthy()
+  showCapture(failed ? predecessorCapture : successorCapture)
+  expect(host.textContent?.includes('Cached as of')).toBe(failed)
+  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(1)
+})
+
 it('checks the catalogue on Change area without a reconnect', async () => {
   saveSettings({ ...loadSettings(), ...selection })
   await open()
@@ -852,6 +921,55 @@ it('keeps the comparison and its crop picker together when leaving Change area d
   await step(en.chooseCrop)
   showCapture(predecessorCapture)
   expect(button('Wheat')).toBeTruthy()
+})
+
+async function openReportedIndex() {
+  history.replaceState(null, '', '/#/reported/mp')
+  await open()
+  await until(() => expect(button('Tur')).toBeTruthy())
+  showCapture(predecessorCapture)
+  online = false
+  await act(async () => window.dispatchEvent(new Event('offline')))
+  await until(() => expect(host.textContent).toContain('Cached as of'))
+}
+
+it('keeps the last validated reported index and its date when the successor index fails', async () => {
+  await openReportedIndex()
+  publishSuccessor()
+  const path = 'gross/mp/index.json'
+  files.set(successorBase + path, null)
+  online = true
+  await act(async () => window.dispatchEvent(new Event('online')))
+  await until(() => expect(button(en.retry)).toBeTruthy())
+  expect(button('Tur')).toBeTruthy()
+  showCapture(predecessorCapture)
+  expect(host.textContent).toContain('Cached as of')
+
+  const index = fixture<V2GrossIndex>(base + path)
+  put(successorBase + path, { ...index, releaseId: 'b'.repeat(64),
+    crops: index.crops.map((crop) => ({ ...crop, names: { ...crop.names, en: 'Tur (updated)' } })) })
+  await click(en.retry)
+  await until(() => expect(button('Tur (updated)')).toBeTruthy())
+  showCapture(successorCapture)
+  expect(host.textContent).not.toContain('Cached as of')
+  expect(host.textContent).not.toContain(en.retry)
+})
+
+it('focuses the heading when a refresh removes the reported crop picker', async () => {
+  await openReportedIndex()
+  const search = host.querySelector<HTMLInputElement>('input[type=search]')!
+  search.focus()
+  publishSuccessor()
+  const path = successorBase + 'catalogue.json'
+  const catalogue = JSON.parse(files.get(path)!) as V2Catalogue
+  put(path, { ...catalogue, states: catalogue.states.map((state) => state.id === 'mp'
+    ? { ...state, hasGross: false } : state) })
+  online = true
+  await act(async () => window.dispatchEvent(new Event('online')))
+  await until(() => expect(host.textContent).toContain(en.noStateReports))
+  showCapture(successorCapture)
+  expect(search.isConnected).toBe(false)
+  expect(document.activeElement).toBe(host.querySelector('main h1'))
 })
 
 it('browses dated reported prices while the latest pointer returns 503', async () => {
