@@ -51,7 +51,9 @@ class AlertValidationError(ValueError):
 
 
 class ConflictingCaptureOutcomes(AlertValidationError):
-    pass
+    def __init__(self, message: str, *, scope: str | None = None) -> None:
+        super().__init__(message)
+        self.scope = scope
 
 
 def request_json(url: str, *, token: str | None = None, method: str = "GET", payload=None):
@@ -1309,7 +1311,14 @@ def _reported_outcome(steps: list[dict]) -> tuple[str, str | None] | None:
             continue
         outcomes.append(match.groups())
     if len(outcomes) > 1:
-        raise ConflictingCaptureOutcomes("Conflicting capture outcomes")
+        scopes = {scope for _, scope in outcomes}
+        scope = scopes.pop() if len(scopes) == 1 else None
+        if scope is not None:
+            try:
+                _validate_scope(scope)
+            except (ValueError, OverflowError):
+                scope = None
+        raise ConflictingCaptureOutcomes("Conflicting capture outcomes", scope=scope)
     if not outcomes:
         return None
     outcome, scope = outcomes[0]
@@ -1507,25 +1516,27 @@ def capture_result(github: GitHub, event_run: dict, *, slot_mode: bool = False) 
             if conclusion == "success":
                 raise
             steps = []
-        conflicting = False
+        conflict = None
         try:
             outcome = event_outcome if is_event and event_steps is not None else _reported_outcome(steps)
-        except ConflictingCaptureOutcomes:
+        except ConflictingCaptureOutcomes as error:
             if is_event:
                 raise
-            conflicting = True
-            conclusion = "failure"
-            listed[(run_id, attempt)] = {**run, "conclusion": conclusion}
-            if recoveries:
-                # Reconcile existing issues normally without opening one from ambiguous history.
-                break
-            outcome = ("failure", None)
-        archive = (not conflicting and (not is_event or not dispatched or event_steps is None)
+            conflict = error
+            result = "success" if error.scope is not None and conclusion == "success" else "failure"
+            outcome = (result, error.scope)
+        archive = ((not is_event or not dispatched or event_steps is None)
                    and is_archive_request(github, run, steps, outcome))
         if archive:
             if is_event:
                 report_archive_request(github, run, outcome, runs)
             continue
+        if conflict is not None and conflict.scope is None:
+            # Archive evidence has been checked. An ambiguous live failure yields to a newer success.
+            conclusion = "failure"
+            listed[(run_id, attempt)] = {**run, "conclusion": conclusion}
+            if recoveries:
+                break
         if conclusion == "success":
             if outcome is not None:
                 result, scope = outcome
@@ -1573,7 +1584,7 @@ def capture_result(github: GitHub, event_run: dict, *, slot_mode: bool = False) 
 
         failing = sorted({step["name"] for step in steps if step["conclusion"] in FAILED})
         detail = ", ".join(failing) or "Unavailable in job metadata. Check the run for setup or timeout errors."
-        if conflicting:
+        if conflict is not None:
             detail = "Conflicting capture outcomes in job metadata."
         elif "Report the collection result" in failing:
             detail += f" ({LIVE_STEP} reported an incomplete capture.)"

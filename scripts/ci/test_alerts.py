@@ -301,19 +301,96 @@ class GitHubTests(unittest.TestCase):
                     ("PATCH", prefix, {"state": "closed", "state_reason": "completed"}),
                 ] if open_issue else [])
 
-    def test_historical_conflict_without_newer_live_success_is_unscoped_failure(self):
+    def test_historical_conflict_with_successful_run_requires_scope_agreement(self):
         old = self.run_record(12, "success")
         noop = self.run_record(13, "success")
+        invalid_slot = "slot 0001-01-01T00:00:00+05:30"
+        for success_scope, failure_scope, scoped in (
+            ("daily 2026-12-07", "daily 2026-12-07", True),
+            ("daily 2026-12-07", "daily 2026-12-06", False),
+            (invalid_slot, invalid_slot, False),
+        ):
+            with self.subTest(success_scope=success_scope, failure_scope=failure_scope):
+                self.http.reset_mock()
+                self.http.side_effect = [
+                    response({"workflow_runs": [noop, old]}), response(self.outcome_jobs("no-op")),
+                    response(self.conflicting_jobs(success_scope=success_scope, failure_scope=failure_scope)),
+                    response([]), response({}), response({}),
+                ]
+                alerts.capture_result(self.github, noop)
+                if scoped:
+                    self.assertEqual(self.writes(), [])
+                    self.assertTrue(urlsplit(self.requests()[-1].full_url).path.endswith("/issues"))
+                else:
+                    [(method, path, payload)] = self.writes()
+                    self.assertEqual((method, path), ("POST", f"/repos/{REPO}/issues"))
+                    self.assertIn("/runs/12/attempts/1) finished with `failure`", payload["body"])
+                    self.assertIn("Conflicting capture outcomes", payload["body"])
+                    self.assertNotIn("capture-scope", payload["body"])
+
+    def test_historical_daily_conflict_opens_then_later_live_success_closes(self):
+        old = self.run_record(12, "failure", updated="2026-12-06T19:31:00Z")
+        noop = self.run_record(13, "success", updated="2026-12-07T10:46:00Z")
+        live = self.run_record(14, "success", updated="2026-12-08T02:00:00Z")
+        live.update(event="schedule", run_started_at="2026-12-08T01:45:00Z")
         self.http.side_effect = [
             response({"workflow_runs": [noop, old]}), response(self.outcome_jobs("no-op")),
             response(self.conflicting_jobs()), response([]), response({}), response({}),
         ]
         alerts.capture_result(self.github, noop)
-        [(method, path, payload)] = self.writes()
-        self.assertEqual((method, path), ("POST", f"/repos/{REPO}/issues"))
-        self.assertIn("/runs/12/attempts/1) finished with `failure`", payload["body"])
-        self.assertIn("Conflicting capture outcomes", payload["body"])
-        self.assertNotIn("capture-scope", payload["body"])
+        [(method, path, created)] = self.writes()
+        prefix = f"/repos/{REPO}/issues"
+        self.assertEqual((method, path, created["labels"]), ("POST", prefix, ["capture-failed"]))
+        self.assertIn("<!-- capture-scope: daily 2026-12-07 -->", created["body"])
+
+        active = {**issue("capture-failed"), "body": created["body"]}
+        self.http.reset_mock()
+        self.http.side_effect = [
+            response({"workflow_runs": [live, noop, old]}),
+            response(self.outcome_jobs("success", "daily 2026-12-08")), response(self.outcome_jobs("no-op")),
+            response(self.conflicting_jobs()), response([active]), response([]), response({}), response({}),
+        ]
+        alerts.capture_result(self.github, live)
+        recovery = f"A live capture succeeded. [Capture run]({self.github.web}/actions/runs/14/attempts/1)."
+        self.assertEqual(self.writes(), [
+            ("POST", f"{prefix}/7/comments", {"body": recovery}),
+            ("PATCH", f"{prefix}/7", {"state": "closed", "state_reason": "completed"}),
+        ])
+
+    def test_historical_archive_recovery_conflict_stays_out_of_live_alerts(self):
+        archive_run = {**self.run_record(12, "success"), "event": "workflow_dispatch"}
+        noop = self.run_record(13, "success")
+        archive = self.archive_jobs()
+        archive["jobs"][0]["steps"].extend([
+            {"name": "Capture outcome verified-recovery", "conclusion": "success"},
+            {"name": "Capture outcome success daily 2026-12-07", "conclusion": "success"},
+        ])
+        self.http.side_effect = [
+            response({"workflow_runs": [noop, archive_run]}), response(self.outcome_jobs("no-op")),
+            response(archive), response([]), response({}), response({}),
+        ]
+        alerts.capture_result(self.github, noop)
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(len(self.requests()), 3)
+
+    def test_historical_partial_slot_conflict_delegates_to_source_watchdog(self):
+        partial = self.run_record(12, "failure")
+        noop = self.run_record(13, "success")
+        scope = "slot 2026-12-02T15:15:00+05:30"
+        steps = [
+            {"name": alerts.SLOT_LIVE_STEP, "conclusion": "success"},
+            {"name": alerts.SAVED_BUNDLE, "conclusion": "success"},
+            {"name": f"Capture outcome success {scope}", "conclusion": "success"},
+            {"name": f"Capture outcome failure {scope}", "conclusion": "failure"},
+        ]
+        self.http.side_effect = [
+            response({"workflow_runs": [noop, partial]}), response(self.outcome_jobs("no-op")),
+            response({"jobs": [{"steps": steps}]}), response([]), response({}), response({}),
+        ]
+        with patch.object(alerts, "summary") as summary:
+            alerts.capture_result(self.github, noop, slot_mode=True)
+        self.assertEqual(self.writes(), [])
+        summary.assert_called_once_with(f"{scope} saved partial health. The watchdog owns the source deadline incidents.")
 
     def test_conflicting_event_attempt_raises_even_with_newer_success(self):
         event = {**self.run_record(12, "failure"), "event": "schedule"}
@@ -448,11 +525,11 @@ class GitHubTests(unittest.TestCase):
                                      "conclusion": "failure" if outcome == "failure" else "success"}]}]}
 
     @staticmethod
-    def conflicting_jobs():
+    def conflicting_jobs(*, success_scope="daily 2026-12-07", failure_scope="daily 2026-12-07"):
         return {"jobs": [{"steps": [
             {"name": alerts.LIVE_STEP, "conclusion": "success"},
-            {"name": "Capture outcome success daily 2026-12-07", "conclusion": "success"},
-            {"name": "Capture outcome failure daily 2026-12-07", "conclusion": "failure"},
+            {"name": f"Capture outcome success {success_scope}", "conclusion": "success"},
+            {"name": f"Capture outcome failure {failure_scope}", "conclusion": "failure"},
         ]}]}
 
     def capture_issue(self, run_id, attempt=1):
