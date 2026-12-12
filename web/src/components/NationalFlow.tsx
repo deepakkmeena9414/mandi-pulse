@@ -1,21 +1,23 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ComparisonMessages as Messages } from '../i18n/en-comparison'
 import { fill } from '../i18n/fill'
 import type { Formatters } from '../lib/format'
-import type { Manifest, V2District, V2State, V2StateHealth } from '../lib/contracts'
-import { loadV2Comparison, loadV2Details } from '../lib/v2-reader'
+import type { Manifest, V2District, V2State } from '../lib/contracts'
+import { loadV2Comparison } from '../lib/v2-reader'
 import type { V2Entry, V2Selection, V2SelectionSnapshot } from '../lib/published-v2'
 import type { DistrictChoice, DistrictSuggestion, LocationFailure, LocationFix } from '../lib/resolve-district'
 import type { Settings } from '../lib/settings'
 import { ScreenCopy } from '../i18n/ScreenCopy'
 import { CoverageDate } from './NationalDated'
-import { matchesChoice, NationalChoices, popularCrops } from './NationalChoices'
+import { NationalChoices, popularCrops } from './NationalChoices'
 import { asManifest, restoredStateId } from '../lib/national-manifest'
 import { NationalToday } from './NationalToday'
+import type { Exclusions } from './NationalExclusions'
 import './National.css'
 
 const GrossPrices = lazy(() => import('./GrossPrices'))
 const NationalHealth = lazy(() => import('./NationalHealth'))
+const NationalExclusions = lazy(() => import('./NationalExclusions'))
 
 type Reader = typeof import('../lib/v2-comparison')
 type Picker = Awaited<ReturnType<Reader['openPicker']>>
@@ -33,8 +35,16 @@ export type NationalProps = {
   onManifest: (value: Manifest) => void
 }
 
-type Session = { picker: Picker }
-type SelectionDraft = { state?: V2State; district?: V2District; cropId?: string }
+type DisplayedRelease = Readonly<{
+  entry: V2Entry
+  saved: boolean
+  state?: V2State
+  district?: V2District
+  exclusions?: Exclusions
+  location?: DistrictSuggestion
+  // A comparison can be parked while browsing another area. Returning restores its entire release.
+  comparison?: V2SelectionSnapshot
+}>
 
 function initialSelection(settings: Settings) {
   const { districtId, cropId } = settings
@@ -46,34 +56,49 @@ export default function NationalFlow(props: NationalProps) {
   const { language } = settings
   const initial = useRef(initialSelection(settings))
   const [step, setStep] = useState<Step>('state')
-  const [session, setSession] = useState<Session>()
-  const [draft, setDraft] = useState<SelectionDraft>({})
-  const [entry, setEntry] = useState<V2Entry>()
-  const [snapshot, setSnapshot] = useState<V2SelectionSnapshot>()
+  const [display, setDisplay] = useState<DisplayedRelease>()
+  const displayed = useRef<DisplayedRelease>(undefined)
+  // Async location and detail reads see the new release as soon as it is queued for display.
+  const publish = useCallback((next: DisplayedRelease) => {
+    displayed.current = next
+    setDisplay(next)
+  }, [])
+  const { entry, saved, state, district, comparison: snapshot, exclusions, location } = display ?? {}
   const [busy, setBusy] = useState(!route.startsWith('#/reported') && route !== '#/health')
   const [failed, setFailed] = useState(false)
-  const [missing, setMissing] = useState(false)
-  const [location, setLocation] = useState<DistrictSuggestion>()
+  const [recovery, setRecovery] = useState<ReturnType<typeof initialSelection>>()
   const [locating, setLocating] = useState(false)
-  const [exclusions, setExclusions] = useState<V2StateHealth['exclusions']>()
-  const [exclusionQuery, setExclusionQuery] = useState('')
+  const [showExclusions, setShowExclusions] = useState(false)
   const active = useRef(0)
+  const areaRefresh = useRef<{ token: number; pending: Promise<Picker | undefined> }>(undefined)
   const locationRequest = useRef(0)
   const locationFix = useRef<LocationFix | null>(null)
   const retry = useRef<() => void>(undefined)
   const readerRequest = useRef<Promise<Reader> | undefined>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
+  const locationRetry = useRef<HTMLButtonElement>(null)
+  const exclusionsTrigger = useRef<HTMLButtonElement>(null)
+  const focusReplacement = useRef<{ from: HTMLElement; to: () => HTMLElement | null }>(undefined)
   const offlinePreviously = useRef(offline)
-  const starting = useRef<Promise<Session> | undefined>(undefined)
+  const pickerCache = useRef<Picker>(undefined)
+  const [refreshing, setRefreshing] = useState(false)
   const hasEntered = useRef(false)
   const gross = route.startsWith('#/reported')
   const health = route === '#/health'
-  const { state, district } = draft
+
+  useLayoutEffect(() => {
+    const focus = focusReplacement.current
+    if (!focus || focus.from.isConnected) return
+    focusReplacement.current = undefined
+    if (document.activeElement === document.body) focus.to()?.focus()
+  })
 
   function move(next: Step) {
     locationRequest.current++
     locationFix.current = null
     setLocating(false)
+    const current = displayed.current
+    if (current?.location) publish({ ...current, location: undefined })
     setStep(next)
   }
 
@@ -81,7 +106,7 @@ export default function NationalFlow(props: NationalProps) {
     if (gross || health || busy) return
     if (document.scrollingElement) document.scrollingElement.scrollTop = 0
     if (step !== 'today') heading.current?.focus({ preventScroll: true })
-  }, [step, busy, gross, health, location])
+  }, [step, busy, gross, health])
 
   useEffect(() => {
     if (gross || health) {
@@ -100,105 +125,116 @@ export default function NationalFlow(props: NationalProps) {
 
   const read = () => readerRequest.current ??= loadV2Comparison()
 
-  async function open(token: number, from?: V2Entry) {
-    if (from && session?.picker.entry.pointer.releaseId !== from.pointer.releaseId) starting.current = undefined
-    const pending = starting.current ??= read().then(async (reader) => ({ picker: await reader.openPicker(from) }))
-    try {
-      const value = await pending
-      if (token === active.current) {
-        setSession(value)
-        setEntry(value.picker.entry)
-        onManifest(asManifest(value.picker.entry))
-      }
-      return value
-    } catch (error) {
-      if (starting.current === pending) starting.current = undefined
-      throw error
-    }
+  async function open(seed?: V2Entry) {
+    if (seed && pickerCache.current?.entry.pointer === seed.pointer) return pickerCache.current
+    const reader = await read()
+    const picker = await reader.openPicker(seed)
+    pickerCache.current = picker
+    return picker
   }
 
-  function run(action: (token: number) => Promise<void>) {
+  useEffect(() => {
+    if (entry) onManifest(asManifest(entry))
+  }, [entry, onManifest])
+
+  const updateExclusions = useCallback((entry: V2Entry, state: V2State, exclusions: Exclusions) => {
+    const current = displayed.current
+    if (current?.entry === entry && current.state === state) publish({ ...current, exclusions })
+  }, [publish])
+
+  function run(action: (token: number) => Promise<void>, background = false) {
     const token = ++active.current
-    retry.current = () => run(action)
-    setBusy(true)
-    setLocating(false)
+    retry.current = () => run(action, background)
+    setRefreshing(background)
+    if (!background) {
+      setBusy(true)
+      setLocating(false)
+    }
     setFailed(false)
     void action(token).catch(() => {
       if (token === active.current) setFailed(true)
     }).finally(() => {
-      if (token === active.current) setBusy(false)
+      if (token === active.current) {
+        setRefreshing(false)
+        setBusy(false)
+      }
     })
   }
 
   function ready(result: V2SelectionSnapshot, token: number, save = false, showComparison = true) {
     if (token !== active.current) return
     const { entry, state, district, cropId } = result.comparison
-    setEntry(entry)
-    onManifest(asManifest(entry))
-    setSnapshot(result)
-    setDraft({ state, district, cropId })
-    if (!showComparison && session?.picker.entry.pointer.releaseId !== entry.pointer.releaseId) {
-      starting.current = undefined
-      setSession(undefined)
-      setExclusions(undefined)
-    }
+    const current = displayed.current
+    publish({
+      entry, saved: result.saved, state, district, comparison: result,
+      location: current?.entry.pointer.releaseId === entry.pointer.releaseId ? current.location : undefined,
+      exclusions: current?.state?.releaseId === state.releaseId && current.state.stateId === state.stateId
+        ? current.exclusions : undefined,
+    })
     if (showComparison) {
-      setLocation(undefined)
-      setMissing(false)
-      setStep('today')
+      setRecovery(undefined)
+      move('today')
     }
-    if (save) {
+    if (save && !result.saved) {
       update({ stateId: state.stateId, districtId: district.districtId, cropId, nationalLanguageChosen: true })
       if (showComparison && window.location.hash === '#/onboarding') window.location.hash = '#/'
     }
   }
 
-  function select(value: V2Selection) {
+  function select(value: V2Selection, reuse = true) {
     move(step)
     run(async (token) => {
-      if (offline) {
-        const current = snapshot?.comparison
-        if (snapshot && current?.state.stateId === value.stateId &&
-            current.district.districtId === value.districtId && current.cropId === value.cropId) {
-          ready(snapshot, token)
-        } else {
-          const reader = await read()
-          if (token === active.current) ready(await reader.loadSelection(value), token, true)
-        }
+      const current = snapshot?.comparison
+      if (offline && snapshot && current?.state.stateId === value.stateId &&
+          current.district.districtId === value.districtId && current.cropId === value.cropId) {
+        ready({ ...snapshot, saved: true }, token)
         return
       }
-      const { picker } = await open(token, entry)
-      if (token !== active.current) return
-      ready(await picker.select(value), token, true)
+      await confirm(await open(entry), value, token, reuse)
     })
   }
 
+  async function confirm(picker: Picker, value: V2Selection, token: number, reuse = true) {
+    if (token !== active.current) return
+    try {
+      const result = await picker.confirm(value, reuse && !offline && !saved && !refreshing && picker.entry.pointer === entry?.pointer)
+      if (token !== active.current) return
+      if ('area' in result) {
+        const { step, ...area } = result.area
+        publish({ ...area, saved: false, comparison: snapshot && { ...snapshot, saved: true } })
+        setRecovery(value)
+        move(step)
+      } else {
+        ready(result, token, true)
+      }
+    } catch (error) {
+      if (token === active.current) keepSaved()
+      throw error
+    }
+  }
+
+  function keepSaved() {
+    const current = displayed.current
+    if (!current) return
+    publish({ ...current, saved: true,
+      comparison: current.comparison && { ...current.comparison, saved: true } })
+  }
+
   async function pickState(picker: Picker, stateId: string, token: number, districtId?: string | null, cropId?: string | null) {
-    const next = await picker.loadState(stateId)
-    if (token !== active.current) return
-    setEntry(picker.entry)
-    setExclusions(undefined)
-    setExclusionQuery('')
-    setDraft({ state: next, cropId: cropId ?? undefined })
-    const info = picker.entry.catalogue.states.find(({ id }) => id === stateId)!
-    if (!info.hasComparison && !info.hasGross) {
-      move('coverage')
-      return
+    const current = displayed.current
+    const known = current && {
+      state: current.state?.stateId === stateId ? current.state : current.comparison?.comparison.state,
+      district: current.district?.districtId === districtId ? current.district : current.comparison?.comparison.district,
     }
-    if (!districtId || !next.districts.some(({ id }) => id === districtId)) {
-      move(next.districts.length ? 'district' : 'coverage')
-      return
-    }
-    const network = await picker.loadDistrict(next, districtId)
+    const { entry, state, district, step } = await picker.loadArea(stateId, districtId, known)
     if (token !== active.current) return
-    const selectedState = network.releaseId === next.releaseId ? next : await picker.loadState(stateId)
-    if (token !== active.current) return
-    setEntry(picker.entry)
-    setDraft({ state: selectedState, district: network, cropId: cropId ?? undefined })
-    if (cropId && selectedState.crops.some(({ id }) => id === cropId)) {
-      ready(await picker.select({ stateId, districtId, cropId }), token, true)
+    setShowExclusions(false)
+    if (district && cropId && state?.crops.some(({ id }) => id === cropId)) {
+      await confirm(picker, { stateId, districtId: district.districtId, cropId }, token)
     } else {
-      move('crop')
+      const saved = offline || Boolean(current?.saved && current.entry.pointer === entry.pointer)
+      publish({ entry, saved, state, district, comparison: current?.comparison })
+      move(step)
     }
   }
 
@@ -208,24 +244,26 @@ export default function NationalFlow(props: NationalProps) {
       const stateId = ids.stateId
       if (stateId && ids.districtId && ids.cropId) {
         const reader = await read()
-        let displayed = snapshot
+        let previous = snapshot
         try {
           const selection = { stateId, districtId: ids.districtId, cropId: ids.cropId }
           const result = await reader.loadSelection(selection, {
             reconnect, showSaved: (saved) => {
-              if (token === active.current) {
-                ready(saved, token, false, !displayed)
-                displayed = saved
+              if (token === active.current && !previous) {
+                ready(saved, token)
+                previous = saved
+                setRefreshing(true)
                 setBusy(false)
               }
             },
           })
           // Once a comparison is displayed, a refresh owns the data and the farmer owns navigation.
-          ready(result, token, Boolean(settings.stateId && stateId !== settings.stateId), !displayed)
+          const next = result.saved && previous ? { ...previous, saved: true, error: result.error } : result
+          ready(next, token, Boolean(settings.stateId && stateId !== settings.stateId), !previous)
           return
         } catch (error) {
-          if (displayed && error instanceof reader.V2LoadError) {
-            ready({ ...displayed, saved: true, error }, token, false, false)
+          if (previous && error instanceof reader.V2LoadError) {
+            ready({ ...previous, saved: true, error }, token, false, false)
             return
           }
           if (!(error instanceof reader.V2LoadError && error.code === 'scope' &&
@@ -233,16 +271,17 @@ export default function NationalFlow(props: NationalProps) {
         }
       }
       if (token !== active.current) return
-      const { picker } = await open(token)
+      const picker = await open()
       if (token !== active.current) return
       if (stateId && picker.entry.catalogue.states.some(({ id }) => id === stateId)) {
-        setMissing(Boolean(ids.districtId || ids.cropId))
+        setRecovery(ids.districtId || ids.cropId ? ids : undefined)
         await pickState(picker, stateId, token, ids.districtId, ids.cropId)
       } else {
-        setMissing(Boolean(stateId || ids.districtId || ids.cropId))
+        setRecovery(stateId || ids.districtId || ids.cropId ? ids : undefined)
+        publish({ entry: picker.entry, saved: false })
         move('state')
       }
-    })
+    }, Boolean(snapshot))
   }
 
   // Entry work belongs to this navigation, never to location or render.
@@ -269,48 +308,70 @@ export default function NationalFlow(props: NationalProps) {
     } else if (snapshot && !busy && step === 'today') {
       const { state, district, cropId } = snapshot.comparison
       initial.current = { stateId: state.stateId, districtId: district.districtId, cropId }
-      starting.current = undefined
       lifecycle.current.start(true)
     }
   }, [offline, gross, health, step, snapshot, busy, failed])
 
   function chooseState(stateId: string, districtId?: string) {
-    setLocation(undefined)
     move('state')
+    const pending = areaRefresh.current?.pending
     run(async (token) => {
-      const { picker } = await open(token)
+      const refreshed = await pending
       if (token !== active.current) return
-      await pickState(picker, stateId, token, districtId ?? (missing ? initial.current.districtId : undefined),
-        missing ? (draft.cropId ?? initial.current.cropId) : undefined)
+      if (pending && refreshed?.entry.pointer.releaseId !== displayed.current?.entry.pointer.releaseId) keepSaved()
+      const picker = refreshed ?? await open(displayed.current?.entry)
+      if (token !== active.current) return
+      await pickState(picker, stateId, token, districtId ?? recovery?.districtId, recovery?.cropId)
     })
   }
 
-  function chooseDistrict(districtId: string, retainedCrop?: string) {
+  function changeArea() {
+    move('state')
+    if (route !== '#/') window.location.hash = '#/'
+    if (offline || busy || refreshing) return
+    run(async (token) => {
+      const pending = open().catch(() => undefined)
+      areaRefresh.current = { token, pending }
+      try {
+        const picker = await pending
+        const current = displayed.current
+        if (token !== active.current || !current) return
+        if (!picker) { keepSaved(); return }
+        const { entry } = picker
+        if (entry.pointer.releaseId === current.entry.pointer.releaseId) publish({ ...current, entry, saved: false })
+        else publish({ entry, saved: false, comparison: current.comparison && { ...current.comparison, saved: true } })
+      } finally {
+        if (areaRefresh.current?.token === token) areaRefresh.current = undefined
+      }
+    }, true)
+  }
+
+  function chooseDistrict(districtId: string) {
     if (!state) return
-    setLocation(undefined)
     move('district')
     run(async (token) => {
-      const { picker } = await open(token)
+      const picker = await open(entry)
       if (token !== active.current) return
-      await pickState(picker, state.stateId, token, districtId, retainedCrop ?? (missing ? draft.cropId : undefined))
+      await pickState(picker, state.stateId, token, districtId, recovery?.cropId)
     })
   }
 
   function locate() {
-    if (!session) return
-    const { picker } = session
+    if (locating) return
     const request = ++locationRequest.current
     const isActive = () => locationRequest.current === request
-    const show = (value: DistrictSuggestion) => {
+    const show = (value: DistrictSuggestion, source?: V2Entry) => {
       if (!isActive()) return
       locationFix.current = null
       setLocating(false)
-      setLocation(value)
+      const current = displayed.current
+      if (current) publish(source && source.pointer.releaseId !== current.entry.pointer.releaseId
+        ? { entry: source, saved: false, comparison: current.comparison, location: value }
+        : { ...current, location: value })
       if ('choices' in value) setStep('suggestions')
     }
     const fail = (reason: LocationFailure) => show({ reason })
     setLocating(true)
-    setLocation(undefined)
     if (!navigator.geolocation) {
       fail('locationUnavailable')
       return
@@ -319,8 +380,8 @@ export default function NationalFlow(props: NationalProps) {
       if (!isActive()) return
       locationFix.current = { longitude: coords.longitude, latitude: coords.latitude, accuracy: coords.accuracy }
       const fix = () => isActive() ? locationFix.current : null
-      void import('../lib/national-location').then(({ findDistrict }) => findDistrict(picker, fix))
-        .then(show, () => fail('locationUnavailable'))
+      void import('../lib/national-location').then(({ locateDistrict }) => locateDistrict(() => displayed.current, open, fix))
+        .then((match) => { if (match) show(...match) }, () => fail('locationUnavailable'))
     }, ({ code }) => fail(code === 1 ? 'locationDenied' : code === 3 ? 'locationTimeout' : 'locationUnavailable'), { maximumAge: 0, timeout: 8_000, enableHighAccuracy: true })
   }
 
@@ -334,42 +395,37 @@ export default function NationalFlow(props: NationalProps) {
     id, names, category, aliases: [sourceLabel, ...searchAliases], note: local.has(id) ? t.localCrop
       : fill(t.popularCrop, { count: format.number(reportingMarkets) }),
   }))
-  const locationButton = <button className="button" disabled={locating} onClick={locate}>{locating ? t.finding : t.location}</button>
+  const locationButton = <button ref={locationRetry} className="button" aria-disabled={locating} onClick={locate}
+    onFocus={({ currentTarget }) => { focusReplacement.current = { from: currentTarget, to: () => heading.current } }}
+  >{locating ? t.finding : t.location}</button>
   const homeHash = '#/'
   function openGross(stateId?: string) {
     move(step)
-    setLocation(undefined)
     window.location.hash = stateId ? `#/reported/${stateId}` : '#/reported'
   }
 
   if (gross || health) return <Suspense fallback={<NationalLoading t={t} />}>
-    <ScreenCopy t={t} language={language}>{(t) => gross ? <GrossPrices {...{ route, offline, currentDate, format, t, language, entry }}
+    <ScreenCopy t={t} language={language}>{(t) => gross ? <GrossPrices {...{ route, offline, currentDate, format, t, language, entry, saved }}
       back={() => { window.location.hash = homeHash }} />
-      : <NationalHealth {...{ entry, offline, currentDate, format, t, onManifest }} />}</ScreenCopy>
+      : <NationalHealth {...{ entry, saved, offline, currentDate, format, t, onManifest }} />}</ScreenCopy>
   </Suspense>
 
   if (step === 'today' && snapshot) return <NationalToday {...props} snapshot={snapshot}
-    pending={busy}
+    pending={busy || refreshing}
     retry={failed ? retry.current : snapshot.error ? () => {
       const { state, district, cropId } = snapshot.comparison
       initial.current = { stateId: state.stateId, districtId: district.districtId, cropId }
       start(true)
     } : undefined}
-    changeArea={() => {
-      const { state, district } = snapshot.comparison
-      setDraft({ state, district })
-      move('state')
-      if (!offline) run(async (token) => { await open(token) })
-      if (route !== homeHash) window.location.hash = homeHash
-    }}
+    changeArea={changeArea}
     changeCrop={() => {
-      const { state, district, cropId } = snapshot.comparison
-      setDraft({ state, district, cropId })
       move('crop')
       if (route !== homeHash) window.location.hash = homeHash
     }}
     openGross={openGross}
-    chooseDistrict={(id) => chooseDistrict(id, snapshot.comparison.cropId)}
+    chooseDistrict={(districtId) => select({
+      stateId: snapshot.comparison.state.stateId, districtId, cropId: snapshot.comparison.cropId,
+    }, false)}
     selectCrop={(cropId) => select({ stateId: snapshot.comparison.state.stateId,
       districtId: snapshot.comparison.district.districtId, cropId })} />
 
@@ -378,14 +434,14 @@ export default function NationalFlow(props: NationalProps) {
       : step === 'suggestions' && location && 'choices' in location
         ? location.polygon ? t.locationConfirm : t.locationNearby : stateInfo?.names[language] ?? t.chooseState
   const back = step === 'district' || step === 'coverage' || step === 'suggestions'
-    ? () => { setLocation(undefined); move('state') } : step === 'crop' ? () => move('district') : undefined
+    ? () => move('state') : step === 'crop' ? () => move('district') : undefined
 
   return <section className="national national-area stack">
     <header className="national-heading">
       <h1 className={step === 'coverage' && stateInfo ? "catalogue-heading" : undefined} ref={heading} tabIndex={-1}>{title}</h1>
       {stateInfo && (step === 'district' || step === 'crop') && <p>{stateInfo.names[language]}
         {step === 'crop' && district && <> · {state?.districts.find(({ id }) => id === district.districtId)?.names[language]}</>}</p>}
-      {entry && <CoverageDate {...{ entry, currentDate, format, t }} saved={offline} />}
+      {entry && <CoverageDate {...{ entry, currentDate, format, t }} saved={offline || saved} />}
     </header>
     {back && !busy && <div className="national-actions">
       <button className="button" onClick={back}>{step === 'suggestions' ? t.locationManual
@@ -393,20 +449,25 @@ export default function NationalFlow(props: NationalProps) {
     </div>}
     {snapshot && <div className="national-actions">
       <button className="button" onClick={() => {
-        const token = ++active.current
-        setBusy(false)
+        if (busy || areaRefresh.current?.token === active.current) {
+          active.current++
+          setBusy(false)
+          setRefreshing(false)
+        }
+        const token = active.current
         setFailed(false)
         ready(snapshot, token)
-        move('today')
       }}>{t.backToSaved}</button>
     </div>}
     {offline && step === 'state' && <button className="button" onClick={() => openGross()}>{t.reportedPrices}</button>}
-    {missing && <p className="notice" role="status">{t.missingSelection}</p>}
+    {saved && <p className="notice" role="status">{t.savedQuotes}</p>}
+    {recovery && <p className="notice" role="status">{t.missingSelection}</p>}
     {location && 'reason' in location && <p className="notice" role="status">{t[location.reason]}</p>}
     {failed ? <section className="state-panel" role="alert">
       <h2>{t.error}</h2><p>{offline ? t.noSavedPrices : t.errorBody}</p>
       <button className="button" onClick={() => retry.current?.()}>{t.retry}</button>
-    </section> : busy ? <NationalLoading t={t} /> : <>
+    </section> : null}
+    {busy ? <NationalLoading t={t} /> : <>
       {step === 'state' && entry && <>
         <div className="national-actions">{locationButton}
           {!offline && entry.catalogue.states.some(({ hasGross }) => hasGross) && <button className="button" onClick={() => openGross()}>{t.reportedPrices}</button>}
@@ -416,9 +477,11 @@ export default function NationalFlow(props: NationalProps) {
       {step === 'district' && state && <>
         <div className="national-actions">{locationButton}</div>
         <NationalChoices key={state.stateId} choices={districtChoices} {...{ language, format, t }}
-          searchLabel={t.searchDistrict} choose={chooseDistrict} />
+          releaseId={state.releaseId} searchLabel={t.searchDistrict} choose={chooseDistrict} />
       </>}
-      {step === 'suggestions' && location && 'choices' in location && <ul className="national-options" role="list">
+      {step === 'suggestions' && (!location || 'reason' in location) && locationButton}
+      {step === 'suggestions' && location && 'choices' in location && <ul className="national-options" role="list"
+        onFocus={({ target }) => { focusReplacement.current = { from: target, to: () => locationRetry.current } }}>
         {location.choices.map(({ stateId, districtId, names }: DistrictChoice) => <li key={`${stateId}/${districtId}`}>
           <button className="button" onClick={() => chooseState(stateId, districtId)}>
             <span>{names[language]}</span><small>{entry?.catalogue.states.find(({ id }) => id === stateId)?.names[language]}</small>
@@ -433,23 +496,13 @@ export default function NationalFlow(props: NationalProps) {
         {!local.size && stateInfo?.hasGross && <button className="button"
           onClick={() => openGross(stateInfo.id)}>{t.reportedPrices}</button>}
         <NationalChoices key={district.districtId} choices={cropChoices} {...{ language, format, t }} categories
-          searchLabel={t.searchCrop} choose={(cropId) => select({ stateId: state.stateId, districtId: district.districtId, cropId })} />
-        {!exclusions && <button className="button" onClick={() => run(async (token) => {
-          const [{ picker }, reader] = await Promise.all([open(token, entry), loadV2Details()])
-          if (token !== active.current) return
-          const index = await picker.loadState(state.stateId)
-          if (token !== active.current) return
-          const report = await reader.loadStateHealth(picker.entry, index)
-          if (token === active.current) setExclusions(report.exclusions)
-        })}>{t.excludedCrops}</button>}
-        {exclusions && <section className="state-panel stack compact">
-          <h2>{t.excludedCrops}</h2>
-          <label className="national-field">{t.searchCrop}<input type="search" value={exclusionQuery}
-            onChange={({ target }) => setExclusionQuery(target.value)} /></label>
-          {exclusions.length ? <ul role="list">{exclusions.filter(({ sourceLabel }) => matchesChoice(exclusionQuery, sourceLabel)).slice(0, 20)
-            .map(({ sourceLabel, reason }) => <li key={`${sourceLabel}/${reason}`}><strong>{sourceLabel}</strong>
-              <p>{reason.includes('unit') ? t.excludedUnit : t.excludedOther}</p></li>)}</ul> : <p>{t.noExcludedCrops}</p>}
-        </section>}
+          releaseId={state.releaseId} searchLabel={t.searchCrop} choose={(cropId) => select({ stateId: state.stateId, districtId: district.districtId, cropId })} />
+        <button ref={exclusionsTrigger} className="button" aria-expanded={showExclusions}
+          onClick={() => setShowExclusions(!showExclusions)}>{t.excludedCrops}</button>
+        {showExclusions && entry && <Suspense fallback={<p role="status">{t.loading}</p>}>
+          <NationalExclusions entry={entry} state={state} exclusions={exclusions}
+            update={updateExclusions} trigger={exclusionsTrigger} t={t} />
+        </Suspense>}
       </>}
     </>}
   </section>

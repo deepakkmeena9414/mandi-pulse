@@ -1,0 +1,21 @@
+# Codex review · national refresh snapshot hardening
+
+`codex review` · gpt-6.2-sol · high · base origin/main · head 7656f9d
+
+All 434 existing web tests passed, but additional offline fixtures reproduced a removed crop being saved during reconnect, loss of usable fallback data, and keyboard focus regressions.
+
+Full review comments:
+- [P2] Validate picker choices against the reconnect refresh — ~/Desktop/mandi-pulse-worktrees/natrefresh/web/src/components/NationalFlow.tsx:189-193
+  In `refreshRace({ reconnect: true })`, open the crop picker and select Wheat before releasing the delayed `latest.json` response. `select()` supersedes the refresh and uses the predecessor because it is still marked live, so Wheat is saved and shown even though the successor removed it. Let the choice wait for the pending pointer check or revalidate independently before saving it as live ([AGENTS.md:44](AGENTS.md#L44)).
+- [P2] Recheck the latest release when opening Change area — ~/Desktop/mandi-pulse-worktrees/natrefresh/web/src/components/NationalFlow.tsx:376-379
+  Restore Ujjain Soybean online, publish a successor that renames Madhya Pradesh, then tap Change area without disconnecting. The picker stays on the old catalogue because this handler no longer checks `latest.json`, and subsequent choices seed from the old entry. The rollout deliberately keeps predecessor shards readable, so nothing forces a retry. Refresh the catalogue on entry when no check is already in flight ([nationwide plan:46](docs/03-nationwide-plan.md#L46)).
+- [P2] Keep reported prices browsable when the pointer is unavailable — ~/Desktop/mandi-pulse-worktrees/natrefresh/web/src/components/NationalFlow.tsx:363-365
+  If `latest.json` returns 503 but the previous release is still readable, reopening saved Ujjain Soybean and visiting Reported prices now shows an error instead of the state directory. Passing `undefined` discards the validated fallback entry, and the directory has no per-crop cache fallback. Try the live pointer first, then use the last-good entry with a saved-data label if that check fails ([AGENTS.md:44](AGENTS.md#L44)).
+- [P2] Use readable geography when a reconnect check fails — ~/Desktop/mandi-pulse-worktrees/natrefresh/web/src/components/NationalFlow.tsx:328-334
+  After manually opening Ujjain Soybean, let only `latest.json` return 503 on reconnect, then go from the crop picker back to districts and request location with the Ujjain polygon fixture. The lookup now reports location unavailable without reading the still-usable geography: `open(current)` requires a fresh pointer once the comparison is marked saved. Resolve the shortlist from the validated displayed release when needed, and keep the fresh-pointer requirement for committing a comparison ([AGENTS.md:44](AGENTS.md#L44)).
+- [P3] Move focus to the location retry when a shortlist is cleared — ~/Desktop/mandi-pulse-worktrees/natrefresh/web/src/components/NationalFlow.tsx:434-437
+  If the Ujjain GPS shortlist finishes before the delayed successor arrives, a keyboard user can be focused on Ujjain when the refresh removes that button. Focus falls to the document body even though Use my current location replaces the shortlist. Move focus to that retry control when a focused suggestion is invalidated ([AGENTS.md:45](AGENTS.md#L45)).
+- [P3] Preserve focus when opening crop exclusions — ~/Desktop/mandi-pulse-worktrees/natrefresh/web/src/components/NationalFlow.tsx:451-454
+  In the Ujjain crop picker, activating Excluded crops with the keyboard removes the focused button without focusing the new panel. Focus remains on the document body even after the Egg fixture loads. Keep the trigger mounted as a disclosure, or move focus to the panel heading or search field when it opens ([AGENTS.md:45](AGENTS.md#L45)).
+- [P3] Preserve Health retry focus across release changes — ~/Desktop/mandi-pulse-worktrees/natrefresh/web/src/components/NationalHealth.tsx:24-25
+  When both predecessor and successor release-specific `health.json` requests fail, focus Retry on Data Health before releasing the delayed successor pointer. The entry change unmounts Retry during loading, so focus stays on the document body when Retry returns. Preserve or restore the focused control without showing the predecessor’s coverage count under the successor’s date ([AGENTS.md:45](AGENTS.md#L45)).
