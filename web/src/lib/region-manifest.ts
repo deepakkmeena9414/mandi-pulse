@@ -5,6 +5,7 @@ interface PhotoCredit {
   photo: string
   width: number
   height: number
+  photoSmall?: { path: string; width: number; height: number }
   title: string
   credit: string
   attribution?: string
@@ -50,7 +51,7 @@ export function validateRegionManifest(value: unknown): RegionManifest | null {
   const result: Record<string, RegionAsset> = Object.create(null)
   for (const [id, entry] of Object.entries(value)) {
     if (!stateKey.test(id) || !record(entry)) return null
-    const { art, place, photo, width, height, title, credit, attribution, licence, source } = entry
+    const { art, place, photo, photoSmall, width, height, title, credit, attribution, licence, source } = entry
     if (!assetPath(art, `regions/art/${id}-`, '.svg') || !record(place) || !label(place.en) || !label(place.hi)) return null
     const names = { en: place.en, hi: place.hi }
     if (photo === undefined && Object.keys(entry).length === 2) {
@@ -60,7 +61,15 @@ export function validateRegionManifest(value: unknown): RegionManifest | null {
     if (!assetPath(photo, `regions/photo/${id}-`, '.jpg') || !dimension(width) || !dimension(height)
       || !label(title) || !label(credit) || (attribution !== undefined && !label(attribution)) || !https(source)
       || !record(licence) || !label(licence.name) || !licenceName.test(licence.name) || !https(licence.url)) return null
-    result[id] = { art, place: names, photo, width, height, title, credit, attribution, licence: { name: licence.name, url: licence.url }, source }
+    const asset: RegionAsset = { art, place: names, photo, width, height, title, credit, attribution, licence: { name: licence.name, url: licence.url }, source }
+    // Older archived shells published a single size.
+    if (Object.hasOwn(entry, 'photoSmall')) {
+      if (!record(photoSmall) || !assetPath(photoSmall.path, `regions/photo/${id}-`, '.jpg')
+        || photoSmall.path === photo || width !== 1280 || photoSmall.width !== 640
+        || !dimension(photoSmall.height) || Math.abs(photoSmall.height * 2 - height) > 1) return null
+      asset.photoSmall = { path: photoSmall.path, width: photoSmall.width, height: photoSmall.height }
+    }
+    result[id] = asset
   }
   return result
 }

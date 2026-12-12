@@ -1,15 +1,12 @@
-import { lazy, Suspense, useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { greeting } from '../lib/greeting'
 import type { Language } from '../lib/contracts'
 import type { WelcomeMessages } from '../i18n/welcome'
-import { AfterPaint } from './AfterPaint'
+import { afterComparisonPaint } from '../lib/after-paint'
+import { PlaceBand } from './PlaceBand'
 import { Dawn } from './Dawn'
 import { LanguageGrid } from './LanguageGrid'
-import { PanelBoundary } from './LazyPanel'
-import { LazyScene } from './LazyScene'
 import './Welcome.css'
-
-const RegionArt = lazy(() => import('./RegionArt'))
 
 export default function Welcome({ language, stateId, now, t, choose, start }: {
   language: Language; stateId: string; now: number; t: WelcomeMessages
@@ -17,15 +14,22 @@ export default function Welcome({ language, stateId, now, t, choose, start }: {
 }) {
   const hi = language === 'hi'
   const heading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
+  const sample = useRef<HTMLElement>(null)
+  const [painted, setPainted] = useState(false)
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true })
+    return afterComparisonPaint(sample.current!, () => setPainted(true))
+  }, [])
   return <section className="welcome">
     <header className="welcome-intro">
-      <p className="meta">{greeting(now, language)}</p>
-      <h1 ref={heading} tabIndex={-1}>{hi ? 'आपकी फसल, आपकी मेहनत का दाम।' : 'Your harvest. A fair price.'}</h1>
-      <p>{hi ? 'निकलने से पहले देख लें, भाड़ा और मंडी शुल्क कटने पर किस मंडी से कितने रुपये घर ला सकते हैं।'
-        : 'Before you set out, compare what you could bring home after freight and fees.'}</p>
+      <PlaceBand stateId={stateId} language={language} enabled={painted}>
+        <p className="meta">{greeting(now, language)}</p>
+        <h1 ref={heading} tabIndex={-1}>{hi ? 'आपकी फसल, आपकी मेहनत का दाम।' : 'Your harvest. A fair price.'}</h1>
+        <p>{hi ? 'निकलने से पहले देख लें, भाड़ा और मंडी शुल्क कटने पर किस मंडी से कितने रुपये घर ला सकते हैं।'
+          : 'Before you set out, compare what you could bring home after freight and fees.'}</p>
+      </PlaceBand>
     </header>
-    <section className="hero welcome-sample" data-sunrise="true">
+    <section ref={sample} className="hero welcome-sample" data-sunrise="true">
       <div className="hero-tag">{hi ? 'तुलना का नमूना' : 'Sample comparison'} · <time dateTime="2026-12-07">{hi ? '7 दिसंबर 2026' : '7 Dec 2026'}</time></div>
       <div className="hero-summary"><h2>{hi ? 'बड़नगर मंडी' : 'Badnagar Mandi'}</h2><Dawn /></div>
       <strong className="hero-money amount">₹91,592</strong>
@@ -38,10 +42,6 @@ export default function Welcome({ language, stateId, now, t, choose, start }: {
       <button className="button primary full" onClick={start}>{t.next}</button>
       <p className="meta">{t.languageTrust}</p>
     </div>
-    <AfterPaint className="welcome-scene" minWidth={1024} idle>
-      {__REGION_ART__ ? <PanelBoundary fallback={<LazyScene name="road" />}><Suspense fallback={null}><RegionArt stateId={stateId} language={language} kind="photo" /></Suspense></PanelBoundary>
-        : <LazyScene name="road" />}
-    </AfterPaint>
     <a className="button welcome-data" href="#/health">{t.dataNav}</a>
   </section>
 }

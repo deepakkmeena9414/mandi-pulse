@@ -39,7 +39,8 @@ function offlineShell(mode: string): Plugin {
       handler(_options, bundle) {
         const art = Object.keys(bundle).filter((path) =>
           /^assets\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(path) ||
-          /^assets\/(?:RegionArt|region-manifest|Scene)-[^/]+\.js$/.test(path))
+          /^assets\/(?:RegionArt|ImageCredits|region-manifest|Scene)-[^/]+\.js$/.test(path) ||
+          /^assets\/RegionArt-[^/]+\.css$/.test(path))
         const assets = Object.keys(bundle).filter((path) => path === 'index.html' || (path.startsWith('assets/') && !path.endsWith('.map') && !art.includes(path))).sort()
         // Public files are opt-in here. Keep regions/** on the worker's demand path.
         const publicAssets = [
@@ -56,12 +57,13 @@ function offlineShell(mode: string): Plugin {
         }
         const optional = [...art, 'favicon.svg']
         if (hasRegions) {
-          const regions: Record<string, { art: string; photo?: string }> =
+          const regions: Record<string, { art: string; photo?: string; photoSmall?: { path: string } }> =
             JSON.parse(readFileSync(new URL(regionManifest, publicRoot), 'utf8'))
           optional.push(regionManifest)
-          for (const { art, photo } of Object.values(regions)) {
+          for (const { art, photo, photoSmall } of Object.values(regions)) {
             optional.push(art)
             if (photo) optional.push(photo)
+            if (photoSmall) optional.push(photoSmall.path)
           }
         }
         const inventory = JSON.stringify({ version: 1, files: Object.fromEntries(optional.sort().map((path) => [path, digest(path)])) })

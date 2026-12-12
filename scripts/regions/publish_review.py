@@ -6,37 +6,50 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 from scripts.regions.fetch_commons import (
     FILE_PAGE, PHOTO_LIMIT, PHOTO_WIDTH, PUBLIC, ROOT, SITE_LIMIT, accepted_licence,
-    atomic_write, canonical_json, image_size, state_ids, subjects, write_json,
+    atomic_write, canonical_json, encode_jpeg, image_size, state_ids, subjects, write_json,
 )
 
 from scripts.regions.withdrawals import WITHDRAWAL_LIST, photo_hashes, read_withdrawals
 
 REVIEW = Path(__file__).with_name("commons-review.json")
 CREDITS = ROOT / "docs/regional-imagery.md"
+SMALL_WIDTH = 640
+SMALL_LIMIT = 36_000
 CREDITS_HEADER = """# Regional imagery
 
 The illustrations are original Mandi Pulse drawings made for the v10 palette.
-The Commons photographs retain their listed licence. Mandi Pulse resized each
-photograph to 1,280 px wide, recompressed it as JPEG and removed embedded
-metadata.
+The Commons photographs retain their listed licence. Mandi Pulse resized them
+to 1,280 px wide, recompressed them as JPEG and removed embedded metadata. The
+640 px variants are derived locally from those reviewed JPEGs with macOS
+`sips`. The publisher strips metadata and caps each variant at 36,000 bytes.
 
-The manifest uses paths relative to the app base. Each published `art` and
-`photo` filename includes the first 10 hexadecimal digits of its SHA-256,
+The manifest uses paths relative to the app base. Each published illustration
+and photo filename includes the first 10 hexadecimal digits of its SHA-256,
 so a change to the bytes gives the asset a new URL. Every entry has an `art` path
 and a `place` object with reviewed `en` and `hi` names.
 Entries with photography also supply `photo`, `width` and `height` in pixels,
-`title`, `credit`, `licence` (an object with `name` and `url`) and `source` (the
-Commons file page). If `attribution` is present, display it alongside the
-author credit. Show the localized place, author, licence and source link
-with the desktop photo, and identify the resize and recompression. Use the
-Commons file title in the About credits. Keep the manifest and illustrations
-optional and off the first-comparison request path
-and service-worker install list. Fetch only the selected region’s illustration
-or desktop welcome photo as needed. Use art for a missing or failed photo.
+`photoSmall` (with its own `path`, `width` and `height`), `title`, `credit`,
+`licence` (with `name` and `url`) and `source` (the Commons file page). An
+optional `attribution` field records creator-specified credit.
+
+Today uses the selected district’s state on every screen width. Welcome uses
+the saved state or Madhya Pradesh and loads after its sample has painted.
+Today starts loading after the actual comparison has painted. Screens below
+768 CSS px and touch-first devices use the small variant at every pixel density.
+Wider screens with a fine pointer choose a variant using the rendered width
+and pixel density. Save-Data,
+slow-2g and 2g use line art alone, as do missing or failed photos. The
+manifest, drawings and both photo sizes are optional and stay outside the
+service worker’s installation cache.
+
+The band gives the localized place name, photographer, creator-specified
+credit when present, source, licence and resize note. About lists the Commons
+file title and credits both variants.
 
 ## Replace a photograph
 
@@ -77,15 +90,15 @@ The publisher turns the draft into the versioned public file.
 ## Remove a photograph
 
 Identify the registry ID from the Commons source URL, save the rights holder’s
-request privately and run the removal command. It records the JPEG’s full
-SHA-256 in `scripts/regions/withdrawn.json`, removes the JPEG and its credit,
+request privately and run the removal command. It records both JPEGs’ full
+SHA-256 hashes in `scripts/regions/withdrawn.json`, removes the photos and their credit,
 and keeps the local illustration. Commit the updated withdrawal list with the
 manifest and reviewed credits. Validate and redeploy the updated site. Pages
-excludes that hash from current and retained files, including on rollback.
+excludes the hashes from current and retained files, including on rollback.
 Ordinary photo replacements leave this list unchanged.
 
-If the affected photo was already replaced, add its full SHA-256 from the
-archived pair’s verified inventory to the same list. Keep prior entries.
+If the affected photo was already replaced, add the full SHA-256 of each
+published variant from the archived pairs’ verified inventories. Keep prior entries.
 For copies in historical Release ZIPs, CDN caches or offline browser storage,
 coordinate removal or invalidation separately.
 
@@ -98,7 +111,7 @@ python3 -m unittest scripts.regions.test_regions
 
 `SVG` shows source bytes and gzip level 6 bytes. Photo sizes are bytes on disk.
 
-| State or UT | Original illustration | SVG bytes / gzip | Commons photograph | Licence | Author / requested attribution | JPEG bytes |
+| State or UT | Original illustration | SVG bytes / gzip | Commons photograph | Licence | Author / requested attribution | JPEG bytes (1,280 / 640 px) |
 | --- | --- | ---: | --- | --- | --- | ---: |
 """
 
@@ -146,6 +159,24 @@ def asset_metadata(candidate: dict, data: bytes, state: str) -> dict:
     return entry
 
 
+def small_photo(photo: bytes, state: str, height: int, prior: dict) -> tuple[dict, bytes]:
+    if prior:
+        data = (PUBLIC / "photo" / Path(prior["path"]).name).read_bytes()
+    else:
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "reviewed.jpg"
+            source.write_bytes(photo)
+            data, _, _ = encode_jpeg(source, source.with_name("small.jpg"), SMALL_WIDTH, SMALL_LIMIT)
+    fmt, width, small_height = image_size(data)
+    if fmt != "jpeg" or width != SMALL_WIDTH or abs(small_height * 2 - height) > 1 or len(data) > SMALL_LIMIT:
+        raise ValueError(f"{state}: invalid compact JPEG")
+    sha256 = hashlib.sha256(data).hexdigest()
+    entry = {"path": asset_path("photo", state, sha256), "width": width, "height": small_height}
+    if prior and prior != entry:
+        raise ValueError(f"{state}: compact JPEG differs from its manifest")
+    return entry, data
+
+
 def inventory(manifest: dict, review: dict) -> str:
     names = state_names()
     scenes = subjects()
@@ -159,10 +190,11 @@ def inventory(manifest: dict, review: dict) -> str:
             author = table_text(entry["credit"])
             if "attribution" in entry:
                 author += f" / {table_text(entry['attribution'])}"
+            small_bytes = (PUBLIC.parent / entry["photoSmall"]["path"]).stat().st_size
             parts.extend([
                 f"[{title}](<{entry['source']}>)",
                 f"[{entry['licence']['name']}]({entry['licence']['url']})",
-                author, f"{review[state]['candidate']['bytes']:,}",
+                author, f"{review[state]['candidate']['bytes']:,} / {small_bytes:,}",
             ])
         else:
             parts.extend(["Art only", "", "", ""])
@@ -182,15 +214,22 @@ def publish(review_dir: Path | None, approvals: list[str], removals: list[str]) 
             raise ValueError(f"{state}: no completed candidate to approve")
         replacements[state] = (review_dir / f"{state}.jpg").read_bytes()
         approved[state] = record
+    manifest_path = PUBLIC / "manifest.json"
+    previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
     for state in removals:
         previous_review = approved.pop(state, None)
         if previous_review:
             withdrawn.add(previous_review["candidate"]["sha256"])
+            small = previous.get(state, {}).get("photoSmall")
+            if small:
+                data = (PUBLIC / "photo" / Path(small["path"]).name).read_bytes()
+                checksum = hashlib.sha256(data).hexdigest()
+                if small["path"] != asset_path("photo", state, checksum):
+                    raise ValueError(f"{state}: compact JPEG differs from its manifest")
+                withdrawn.add(checksum)
     withdrawal_record = sorted(withdrawn)
     photo_hashes(withdrawal_record)
 
-    manifest_path = PUBLIC / "manifest.json"
-    previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
     assets: dict[Path, bytes] = {}
     superseded: set[Path] = set()
     manifest = {}
@@ -203,6 +242,9 @@ def publish(review_dir: Path | None, approvals: list[str], removals: list[str]) 
         previous_art = art_dir / Path(prior.get("art", draft.name)).name
         previous_photo = photo_dir / Path(prior.get("photo", f"{state}.jpg")).name
         superseded.update((draft, previous_art, previous_photo))
+        previous_small = prior.get("photoSmall", {})
+        if previous_small:
+            superseded.add(photo_dir / Path(previous_small["path"]).name)
         svg = (draft if draft.is_file() else previous_art).read_bytes()
         art = asset_path("art", state, hashlib.sha256(svg).hexdigest())
         assets[art_dir / Path(art).name] = svg
@@ -214,6 +256,12 @@ def publish(review_dir: Path | None, approvals: list[str], removals: list[str]) 
             if candidate["sha256"] in withdrawn:
                 raise ValueError(f"{state}: cannot publish withdrawn photo bytes")
             assets[photo_dir / Path(entry["photo"]).name] = photo
+            small, data = small_photo(photo, state, entry["height"],
+                                      previous_small if entry["photo"] == prior.get("photo") else {})
+            if hashlib.sha256(data).hexdigest() in withdrawn:
+                raise ValueError(f"{state}: cannot publish withdrawn photo bytes")
+            entry["photoSmall"] = small
+            assets[photo_dir / Path(small["path"]).name] = data
         manifest[state] = entry
 
     total_bytes = len(canonical_json(manifest).encode("utf-8")) + sum(map(len, assets.values()))

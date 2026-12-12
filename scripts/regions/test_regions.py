@@ -14,16 +14,16 @@ import xml.etree.ElementTree as ET
 
 from scripts.regions.fetch_commons import (
     FILE_PAGE, PHOTO_LIMIT, PUBLIC, SITE_LIMIT, Commons, NoRedirect, accepted_licence,
-    candidate_metadata, canonical_json, image_size, stage, state_ids, subjects,
+    candidate_metadata, canonical_json, image_size, stage, state_ids, subjects, without_metadata,
 )
 from scripts.regions import publish_review
-from scripts.regions.publish_review import CREDITS, REVIEW, asset_metadata, inventory
+from scripts.regions.publish_review import CREDITS, REVIEW, SMALL_LIMIT, asset_metadata, inventory, small_photo
 from scripts.regions.withdrawals import WITHDRAWAL_LIST, read_withdrawals
 
 SVG_LIMIT = 3 * 1024
 SVG_NS = "{http://www.w3.org/2000/svg}"
 SVG_ELEMENTS = {"svg", "defs", "linearGradient", "stop", "path", "circle", "g"}
-PHOTO_KEYS = {"place", "photo", "width", "height", "title", "credit", "licence", "source"}
+PHOTO_KEYS = {"place", "photo", "photoSmall", "width", "height", "title", "credit", "licence", "source"}
 SVG_ATTRIBUTES = {
     "viewBox", "preserveAspectRatio", "aria-hidden", "id", "x2", "y2", "offset",
     "stop-color", "fill", "d", "cx", "cy", "r", "stroke", "stroke-width",
@@ -95,8 +95,16 @@ class PublishedImageryTests(unittest.TestCase):
                 self.assertEqual(entry["photo"], f"regions/photo/{state}-{hashlib.sha256(raw).hexdigest()[:10]}.jpg")
                 self.assertLessEqual(len(raw), PHOTO_LIMIT)
                 self.assertEqual(asset_metadata(candidate, raw, state), {
-                    key: value for key, value in entry.items() if key != "art"
+                    key: value for key, value in entry.items() if key not in {"art", "photoSmall"}
                 })
+                small = entry["photoSmall"]
+                small_raw = (PUBLIC.parent / small["path"]).read_bytes()
+                self.assertEqual(small["path"], f"regions/photo/{state}-{hashlib.sha256(small_raw).hexdigest()[:10]}.jpg")
+                self.assertEqual(image_size(small_raw), ("jpeg", 640, small["height"]))
+                self.assertEqual(small["width"], 640)
+                self.assertLessEqual(abs(2 * small["height"] - entry["height"]), 1)
+                self.assertLessEqual(len(small_raw), SMALL_LIMIT)
+                self.assertEqual(small_raw, without_metadata(small_raw))
                 self.assertEqual(entry["credit"], candidate["metadata"]["Artist"])
                 self.assertEqual(entry["place"], candidate["place"])
                 for label in entry["place"].values():
@@ -114,7 +122,19 @@ class PublishedImageryTests(unittest.TestCase):
             with self.subTest(place=place), self.assertRaisesRegex(ValueError, "reviewed place names"):
                 asset_metadata({**approved["candidate"], "place": place}, photo, state)
 
-    def test_rights_holder_removal_records_the_hash_and_blocks_republishing(self):
+    @unittest.skipUnless(shutil.which("sips"), "macOS JPEG encoder unavailable")
+    def test_generates_a_compact_jpeg_from_reviewed_local_bytes(self):
+        state = "mp"
+        entry = self.manifest[state]
+        original = (PUBLIC.parent / entry["photo"]).read_bytes()
+        variant, data = small_photo(original, state, entry["height"], {})
+        self.assertEqual(variant["width"], 640)
+        self.assertEqual(image_size(data), ("jpeg", 640, variant["height"]))
+        self.assertLessEqual(len(data), SMALL_LIMIT)
+        self.assertEqual(data, without_metadata(data))
+        self.assertEqual(variant["path"], f"regions/photo/{state}-{hashlib.sha256(data).hexdigest()[:10]}.jpg")
+
+    def test_rights_holder_removal_records_both_hashes_and_blocks_republishing(self):
         state = next(iter(self.review), None)
         if state is None:
             self.skipTest("No published photo is available for the offline round trip")
@@ -128,8 +148,10 @@ class PublishedImageryTests(unittest.TestCase):
             shutil.copyfile(REVIEW, review)
             shutil.copyfile(REVIEW, staged / "review.json")
             photo = public.parent / self.manifest[state]["photo"]
+            small = public.parent / self.manifest[state]["photoSmall"]["path"]
             art = self.manifest[state]["art"]
             photo_hash = hashlib.sha256(photo.read_bytes()).hexdigest()
+            small_hash = hashlib.sha256(small.read_bytes()).hexdigest()
             shutil.copyfile(photo, staged / f"{state}.jpg")
             withdrawal_file = root / WITHDRAWAL_LIST.name
             prior_hash = "f" * 64
@@ -139,16 +161,17 @@ class PublishedImageryTests(unittest.TestCase):
                 edited = json.loads((public / "manifest.json").read_bytes())
                 self.assertEqual(edited[state], {"art": art, "place": publish_review.state_names()[state]})
                 self.assertFalse(photo.exists())
+                self.assertFalse(small.exists())
                 self.assertTrue((public.parent / art).exists())
-                self.assertEqual(read_withdrawals(withdrawal_file), {prior_hash, photo_hash})
+                self.assertEqual(read_withdrawals(withdrawal_file), {prior_hash, photo_hash, small_hash})
                 with self.assertRaisesRegex(ValueError, "cannot publish withdrawn photo"):
                     publish_review.publish(staged, [state], [])
                 publish_review.publish(None, [], [state])
-            self.assertEqual(read_withdrawals(withdrawal_file), {prior_hash, photo_hash})
+            self.assertEqual(read_withdrawals(withdrawal_file), {prior_hash, photo_hash, small_hash})
             self.assertEqual(json.loads((public / "manifest.json").read_bytes()), edited)
             self.assertNotIn(state, json.loads(review.read_text()))
 
-    def test_publisher_replaces_both_urls_when_the_bytes_change(self):
+    def test_publisher_replaces_all_changed_urls_and_rejects_a_withdrawn_variant(self):
         if len(self.review) < 2:
             self.skipTest("Two reviewed photos are needed for the offline replacement")
         state, replacement = list(self.review)[:2]
@@ -164,12 +187,19 @@ class PublishedImageryTests(unittest.TestCase):
             record["candidate"]["entry"]["photo"] = f"regions/photo/{state}.jpg"
             (staged / "review.json").write_text(canonical_json({state: record}))
             photo = (PUBLIC.parent / self.manifest[replacement]["photo"]).read_bytes()
+            small = (PUBLIC.parent / self.manifest[replacement]["photoSmall"]["path"]).read_bytes()
             (staged / f"{state}.jpg").write_bytes(photo)
             old = self.manifest[state]
             art = (root / old["art"]).read_bytes() + b"\n"
             draft = public / "art" / f"{state}.svg"
             draft.write_bytes(art)
-            with patch.multiple(publish_review, PUBLIC=public, REVIEW=review, CREDITS=root / "credits.md"):
+            with (patch.multiple(publish_review, PUBLIC=public, REVIEW=review, CREDITS=root / "credits.md"),
+                  patch.object(publish_review, "encode_jpeg", return_value=(small, *image_size(small)[1:]))):
+                withdrawal_file = root / WITHDRAWAL_LIST.name
+                withdrawal_file.write_text(canonical_json([hashlib.sha256(small).hexdigest()]))
+                with self.assertRaisesRegex(ValueError, "cannot publish withdrawn photo"):
+                    publish_review.publish(staged, [state], [])
+                withdrawal_file.write_text(canonical_json([]))
                 publish_review.publish(staged, [state], [])
             updated = json.loads((public / "manifest.json").read_bytes())[state]
             self.assertEqual(read_withdrawals(root / WITHDRAWAL_LIST.name), set())
@@ -179,6 +209,9 @@ class PublishedImageryTests(unittest.TestCase):
                 self.assertFalse((root / old[kind]).exists())
                 self.assertEqual(updated[kind], f"regions/{kind}/{state}-{hashlib.sha256(data).hexdigest()[:10]}.{extension}")
                 self.assertEqual((root / updated[kind]).read_bytes(), data)
+            self.assertFalse((root / old["photoSmall"]["path"]).exists())
+            self.assertEqual(updated["photoSmall"]["path"], f"regions/photo/{state}-{hashlib.sha256(small).hexdigest()[:10]}.jpg")
+            self.assertEqual((root / updated["photoSmall"]["path"]).read_bytes(), small)
 
     def test_tree_contains_only_referenced_assets_and_fits_aggregate_budget(self):
         withdrawn = read_withdrawals(WITHDRAWAL_LIST)
@@ -188,9 +221,12 @@ class PublishedImageryTests(unittest.TestCase):
             entry[key].removeprefix("regions/")
             for entry in self.manifest.values()
             for key in ("art", "photo") if key in entry
+        } | {
+            entry["photoSmall"]["path"].removeprefix("regions/") for entry in self.manifest.values() if "photoSmall" in entry
         } | {"manifest.json"}
         self.assertEqual({path.relative_to(PUBLIC).as_posix() for path in paths}, expected)
         self.assertTrue(all(not path.is_symlink() for path in paths))
+        self.assertFalse(any(hashlib.sha256(path.read_bytes()).hexdigest() in withdrawn for path in (PUBLIC / "photo").iterdir()))
         self.assertLessEqual(sum(path.stat().st_size for path in paths), SITE_LIMIT)
 
 

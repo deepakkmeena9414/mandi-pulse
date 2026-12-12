@@ -66,7 +66,8 @@ REGIONAL_MANIFEST = "regions/manifest.json"
 REGIONAL_FILE = re.compile(rf"regions/(?:art/{ID}-[0-9a-f]{{10}}\.svg|photo/{ID}-[0-9a-f]{{10}}\.jpg)")
 OPTIONAL_CHUNK = re.compile(
     r"assets/(?:(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[a-zA-Z0-9_-]+\.svg"
-    r"|(?:RegionArt|region-manifest|Scene)-[a-zA-Z0-9_-]+\.js)"
+    r"|(?:RegionArt|ImageCredits|region-manifest|Scene)-[a-zA-Z0-9_-]+\.js"
+    r"|RegionArt-[a-zA-Z0-9_-]+\.css)"
 )
 PAIR_ASSET = re.compile(rf"pages-(\d{{4}}-\d{{2}})-({HASH})\.zip")
 # Read the earlier attempt-suffixed names as decisions of the original run.
@@ -865,10 +866,18 @@ def regional_paths(raw: bytes) -> set[str]:
     for state, entry in manifest.items():
         if not re.fullmatch(ID, state) or not isinstance(entry, dict) or "art" not in entry:
             raise ValueError("Invalid regional manifest entry")
-        for kind, extension in (("art", "svg"), ("photo", "jpg")):
-            if kind not in entry:
-                continue
-            name = entry[kind]
+        objects = [("art", "svg", entry["art"])]
+        if "photo" in entry:
+            objects.append(("photo", "jpg", entry["photo"]))
+        if "photoSmall" in entry:
+            small = entry["photoSmall"]
+            if (not isinstance(small, dict) or "photo" not in entry or small.get("path") == entry["photo"]
+                    or entry.get("width") != 1280 or small.get("width") != 640
+                    or type(small.get("height")) is not int or type(entry.get("height")) is not int
+                    or not 0 < small["height"] <= 640 or abs(small["height"] * 2 - entry["height"]) > 1):
+                raise ValueError("Invalid regional photo variant")
+            objects.append(("photo", "jpg", small.get("path")))
+        for kind, extension, name in objects:
             if not isinstance(name, str) or not re.fullmatch(rf"regions/{kind}/{state}-[a-f0-9]{{10}}\.{extension}", name):
                 raise ValueError("Invalid regional manifest path")
             paths.add(name)
@@ -877,6 +886,23 @@ def regional_paths(raw: bytes) -> set[str]:
 
 def is_withdrawn_photo(name: str, checksum: str, withdrawn: set[str]) -> bool:
     return name.startswith("regions/photo/") and checksum in withdrawn
+
+
+def regional_photos(entry: dict) -> set[str]:
+    paths = {entry["photo"]} if "photo" in entry else set()
+    if "photoSmall" in entry:
+        paths.add(entry["photoSmall"]["path"])
+    return paths
+
+
+def blocked_regional_photos(site: Path, hashes: dict[str, str], withdrawn: set[str]) -> set[str]:
+    blocked = {name for name, checksum in hashes.items() if is_withdrawn_photo(name, checksum, withdrawn)}
+    if blocked and REGIONAL_MANIFEST in hashes:
+        for entry in read_json(site / REGIONAL_MANIFEST).values():
+            variants = regional_photos(entry)
+            if blocked & variants:
+                blocked.update(variants)
+    return blocked
 
 
 def shell_inventory(site: Path, required: bool) -> dict[str, str]:
@@ -919,7 +945,7 @@ def shell_inventory(site: Path, required: bool) -> dict[str, str]:
 
 
 def copy_shell(candidate: Path, output: Path, shell: dict[str, str], withdrawn: set[str]) -> dict[str, str]:
-    blocked = {name for name, checksum in shell.items() if is_withdrawn_photo(name, checksum, withdrawn)}
+    blocked = blocked_regional_photos(candidate, shell, withdrawn)
     for name in shell:
         if name not in blocked:
             copy_object(candidate / name, output / name)
@@ -930,7 +956,7 @@ def copy_shell(candidate: Path, output: Path, shell: dict[str, str], withdrawn: 
     manifest_path = output / REGIONAL_MANIFEST
     manifest = read_json(manifest_path)
     for state, entry in manifest.items():
-        if entry.get("photo") in blocked:
+        if blocked & regional_photos(entry):
             manifest[state] = {key: entry[key] for key in ("art", "place") if key in entry}
     write_json(manifest_path, manifest)
     inventory_path = output / OPTIONAL_INVENTORY
@@ -1351,13 +1377,14 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
         for asset, roots in prefixes.items():
             source = cache.restore(asset)
             objects = cache.inventories[asset]
+            blocked_photos = blocked_regional_photos(source, objects, withdrawn)
             for prefix in roots:
                 if prefix + "manifest.json" not in objects:
                     raise ValueError(f"Missing retained release {prefix}")
             families = ("assets/", *roots)
             for name, checksum in objects.items():
                 if (not (name.startswith(families) or REGIONAL_FILE.fullmatch(name))
-                        or is_withdrawn_photo(name, checksum, withdrawn)):
+                        or name in blocked_photos):
                     continue
                 if name in expected:
                     if expected[name] != checksum:

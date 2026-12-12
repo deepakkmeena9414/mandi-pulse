@@ -1,56 +1,82 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Language } from '../lib/contracts'
+import { observePlaceMotion } from '../lib/place-motion'
 import { useRegionManifest } from '../lib/region-manifest'
+import type { RegionAsset } from '../lib/region-manifest'
+import './RegionArt.css'
 
 const base = import.meta.env.BASE_URL
 
-/** Mount inside an after-paint slot. Only the selected asset can be requested. */
-export default function RegionArt({ stateId, language, kind = 'line' }: {
-  stateId: string
-  language: Language
-  kind?: 'line' | 'photo'
-}) {
-  const data = useRegionManifest()
-  const [failedPhoto, setFailedPhoto] = useState('')
-  const [loadedPhoto, setLoadedPhoto] = useState('')
-  const [failedArt, setFailedArt] = useState('')
-  const [loadedArt, setLoadedArt] = useState('')
-  const asset = data?.[stateId]
-  if (!asset) return null
-
-  if (kind === 'photo' && asset.photo && failedPhoto !== asset.photo) {
-    const { photo, width, height, place, credit, attribution, licence, source } = asset
-    const hi = language === 'hi'
-    const loaded = loadedPhoto === photo
-    return <figure className="regional-photo">
-      <div className="regional-photo-frame">
-        <img key={photo} src={base + photo} alt="" width={width} height={height} loading="lazy" decoding="async"
-          data-loaded={loaded} onLoad={() => setLoadedPhoto(photo)} onError={() => setFailedPhoto(photo)} />
-      </div>
-      {loaded && <figcaption className="meta">
-        <span className="photo-place">{place[language]}</span>
-        {hi ? 'फ़ोटो: ' : 'Photo: '}
-        <a href={source} target="_blank" rel="noreferrer">{credit}{attribution && attribution !== credit ? ` (${attribution})` : ''}</a>
-        {' · '}<a href={licence.url} target="_blank" rel="noreferrer">{licence.name}</a>
-        {' · '}{hi ? 'आकार बदला गया' : 'resized'}
-      </figcaption>}
-    </figure>
-  }
-  return failedArt === asset.art ? null : <img className="regional-line" src={base + asset.art}
-    alt="" aria-hidden="true" decoding="async" data-loaded={loadedArt === asset.art}
-    onLoad={() => setLoadedArt(asset.art)} onError={() => setFailedArt(asset.art)} />
+function connection() {
+  return (navigator as Navigator & {
+    connection?: EventTarget & { saveData?: boolean; effectiveType?: string }
+  }).connection
 }
 
-export function ImageCredits({ language }: { language: Language }) {
-  const manifest = useRegionManifest()
+function allowPhoto() {
+  const network = connection()
+  return !network?.saveData && network?.effectiveType !== 'slow-2g' && network?.effectiveType !== '2g'
+}
+
+function watchConnection(change: () => void) {
+  const network = connection()
+  network?.addEventListener('change', change)
+  return () => network?.removeEventListener('change', change)
+}
+
+function Backdrop({ asset, language, photoAllowed }: { asset: RegionAsset; language: Language; photoAllowed: boolean }) {
+  const viewport = useRef<HTMLDivElement>(null)
+  const [photoState, setPhotoState] = useState<'pending' | 'ready' | 'failed'>('pending')
+  const [artLoaded, setArtLoaded] = useState(false)
+  const small = photoAllowed && photoState !== 'failed' && asset.photo ? asset.photoSmall : undefined
+  const ready = Boolean(small && photoState === 'ready')
   const hi = language === 'hi'
-  if (!manifest) return null
-  return <ul role="list">
-    {Object.entries(manifest).map(([id, asset]) => asset.photo && <li key={id}>
-      <strong>{asset.title}</strong>
-      <p>{asset.credit}{asset.attribution && asset.attribution !== asset.credit ? ` (${asset.attribution})` : ''}</p>
-      <a className="about-link" href={asset.licence.url} target="_blank" rel="noreferrer">{asset.licence.name}</a>
-      {' · '}<a className="about-link" href={asset.source} target="_blank" rel="noreferrer">{hi ? 'कॉमन्स स्रोत' : 'Commons source'}</a>
-    </li>)}
-  </ul>
+  useEffect(() => {
+    const node = viewport.current!
+    const band = node.closest<HTMLElement>('.place-band')
+    return band ? observePlaceMotion(node, band) : undefined
+  }, [])
+
+  function reveal(image: HTMLImageElement) {
+    const source = image.currentSrc
+    function decoded(state: 'ready' | 'failed') {
+      if (image.isConnected && source === image.currentSrc) {
+        setPhotoState((previous) => previous === 'failed' ? previous : state)
+      }
+    }
+    if (typeof image.decode !== 'function') { decoded('ready'); return }
+    void image.decode().then(() => decoded('ready'), () => decoded('failed'))
+  }
+
+  return <figure className="place-figure">
+    <div className="place-viewport" ref={viewport} aria-hidden="true" data-photo={ready} data-layered={Boolean(small)}>
+      <div className="place-perspective"><div className="place-tilt">
+        {small && asset.photo && <picture className="place-photo">
+          <source media="(min-width: 768px) and (pointer: fine)" srcSet={`${base + small.path} ${small.width}w, ${base + asset.photo} ${asset.width}w`}
+            sizes="(min-width: 928px) 896px, calc(100vw - 32px)" />
+          <img src={base + small.path} srcSet={`${base + small.path} ${small.width}w`} sizes="100vw" alt=""
+            width={small.width} height={small.height} decoding="async" fetchPriority="low"
+            onLoad={(event) => reveal(event.currentTarget)} onError={() => setPhotoState('failed')} />
+        </picture>}
+        <img className="place-line" src={base + asset.art} alt="" width="400" height="180" decoding="async"
+          fetchPriority="low" data-loaded={artLoaded} onLoad={() => setArtLoaded(true)} onError={() => setArtLoaded(false)} />
+      </div></div>
+    </div>
+    {ready && asset.photo && <figcaption className="place-credit">
+      <strong>{asset.place[language]}</strong>
+      <div>
+        <a href={asset.source} target="_blank" rel="noreferrer">{hi ? 'फ़ोटो: ' : 'Photo: '}
+          {asset.credit}{asset.attribution && asset.attribution !== asset.credit ? ` (${asset.attribution})` : ''}</a>
+        {' · '}<a href={asset.licence.url} target="_blank" rel="noreferrer">{asset.licence.name}</a>
+        {' · '}{hi ? 'आकार बदला गया' : 'resized'}
+      </div>
+    </figcaption>}
+  </figure>
+}
+
+/** Mount inside an after-paint slot. Only the selected region can be requested. */
+export default function RegionArt({ stateId, language }: { stateId: string; language: Language }) {
+  const asset = useRegionManifest()?.[stateId]
+  const photoAllowed = useSyncExternalStore(watchConnection, allowPhoto)
+  return asset ? <Backdrop key={`${stateId}/${photoAllowed}`} asset={asset} language={language} photoAllowed={photoAllowed} /> : null
 }

@@ -20,6 +20,7 @@ import { fill } from '../i18n/fill'
 import { ScreenCopy } from '../i18n/ScreenCopy'
 import { AfterPaint } from './AfterPaint'
 import { Dawn } from './Dawn'
+import { PlaceBand } from './PlaceBand'
 import { LazyScene } from './LazyScene'
 import { afterComparisonPaint } from '../lib/after-paint'
 import { greeting } from '../lib/greeting'
@@ -38,7 +39,6 @@ const MandiDetail = lazy(() => import('./MandiDetail').then(({ MandiDetail }) =>
 
 const MarketMap = lazy(() => import('./MarketMap').then(({ ComparisonMap }) => ({ default: ComparisonMap })))
 const Alerts = lazy(() => import('./Alerts').then(({ Alerts }) => ({ default: Alerts })))
-const RegionArt = lazy(() => import('./RegionArt'))
 const CompactMap = lazy(() => import('./MarketMap').then(({ CompactMap }) => ({ default: CompactMap })))
 const VoicePractice = lazy(() => import('./VoicePractice'))
 const Sparkline = lazy(() => import('./Sparkline'))
@@ -566,10 +566,12 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
   return (
     <article className="today stack">
       <header className="today-header">
-        <div className="today-greeting">
-          {titleText !== greetingText && <p>{greetingText}</p>}
-          <h1 ref={title} tabIndex={-1}>{titleText}</h1>
-        </div>
+        <PlaceBand stateId={district.stateId} language={language} enabled={comparisonPainted}>
+          <div className="today-greeting">
+            {titleText !== greetingText && <p>{greetingText}</p>}
+            <h1 ref={title} tabIndex={-1}>{titleText}</h1>
+          </div>
+        </PlaceBand>
         <div className="context-chips">
           <button className="chip" aria-label={`${districtName}, ${t.changeArea}`} onClick={changeArea}><MapPin size={17} aria-hidden="true" />{districtName}</button>
           <button className="chip" onClick={changeCrop}><Leaf size={17} aria-hidden="true" />{cropName}</button>
@@ -718,9 +720,6 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       </>}
       </div>
       <aside className="today-rail">
-        {__REGION_ART__ && <AfterPaint enabled={comparisonPainted} idle className="regional-slot">
-          <PanelBoundary fallback={null}><Suspense fallback={null}><RegionArt stateId={district.stateId} language={language} /></Suspense></PanelBoundary>
-        </AfterPaint>}
         {ranking}
         {saved && <AfterPaint enabled={comparisonPainted} idle className="scene-yard"><LazyScene name="yard" /></AfterPaint>}
         {quotes.length > 0 && <div className="actions rail-actions">

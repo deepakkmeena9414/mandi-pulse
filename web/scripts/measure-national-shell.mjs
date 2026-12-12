@@ -142,7 +142,9 @@ async function pickComparison(page, origin, journey, language, verifyFocus = fal
   await choice.click()
 }
 
-const regionalPath = (path) => path.startsWith('regions/') || /^assets\/(?:RegionArt|region-manifest)-[^/]+\.js$/.test(path)
+const regionalPath = (path) => path.startsWith('regions/') ||
+  /^assets\/(?:RegionArt|ImageCredits|region-manifest)-[^/]+\.js$/.test(path) ||
+  /^assets\/RegionArt-[^/]+\.css$/.test(path)
 
 async function measure(browser, origin, workerScripts, precache, journey, language, theme, width, entry, worker) {
   const context = await browser.newContext({ viewport: { width, height: 810 }, isMobile: true,
@@ -171,7 +173,17 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
       if (settings && !globalThis.localStorage.getItem('mandi-pulse.settings.v1')) {
         globalThis.localStorage.setItem('mandi-pulse.settings.v1', JSON.stringify(settings))
       }
+      let welcome
       const observer = new MutationObserver(() => {
+        const sample = document.querySelector('.welcome-sample')
+        if (!welcome && sample?.getClientRects().length) {
+          welcome = sample
+          globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(() => {
+            if (sample.isConnected) performance.mark('audit-welcome-paint')
+          }))
+        } else if (welcome && !welcome.isConnected && !performance.getEntriesByName('audit-welcome-end').length) {
+          performance.mark('audit-welcome-end')
+        }
         const comparison = document.querySelector('.today .hero, .today .state-panel')
         if (!comparison || !comparison.getClientRects().length) return
         observer.disconnect()
@@ -224,6 +236,8 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
         return {
           origin: performance.timeOrigin,
           painted: performance.getEntriesByName('audit-comparison-paint')[0].startTime,
+          welcomePainted: performance.getEntriesByName('audit-welcome-paint')[0]?.startTime,
+          welcomeEnded: performance.getEntriesByName('audit-welcome-end')[0]?.startTime,
           started: entry === 'saved' ? 0 : performance.getEntriesByName('audit-selection')[0].startTime,
         }
       }, entry)
@@ -250,7 +264,12 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     await page.waitForLoadState('networkidle')
     assert.deepEqual(errors, [], 'Page errors during comparison')
     for (const request of optionalRequests) {
-      assert(request.timing().startTime >= paint.origin + paint.painted, `Optional artwork or code requested before comparison paint: ${new URL(request.url()).pathname}`)
+      const started = request.timing().startTime - paint.origin
+      // Welcome has its own comparison sample. Only regional work while that painted screen
+      // is still mounted can precede the selected comparison.
+      const paintedWelcome = regional(request.url()) && started >= paint.welcomePainted && started < paint.welcomeEnded
+      assert(paintedWelcome || started >= paint.painted,
+        `Optional artwork or code requested before comparison paint: ${new URL(request.url()).pathname}`)
     }
     const entries = await Promise.all(requests.map(async (response) => {
       assert(response.ok(), `${response.status()} from ${new URL(response.url()).pathname}`)

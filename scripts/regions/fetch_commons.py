@@ -280,15 +280,18 @@ def resize(data: bytes, directory: Path) -> tuple[bytes, int, int]:
     for key, value in (("format", image_format), ("pixelWidth", width), ("pixelHeight", height)):
         if not re.search(rf"^\s*{key}: {value}$", properties, re.MULTILINE):
             raise ValueError("Decoder disagrees with the image header")
-    target = directory / "output.jpg"
+    return encode_jpeg(source, directory / "output.jpg", PHOTO_WIDTH, PHOTO_LIMIT)
+
+
+def encode_jpeg(source: Path, target: Path, width: int, limit: int) -> tuple[bytes, int, int]:
     for quality in (75, 65, 55, 45, 35, 25, 15, 8, 1):
         target.unlink(missing_ok=True)
-        sips("--resampleWidth", str(PHOTO_WIDTH), "-s", "format", "jpeg",
+        sips("--resampleWidth", str(width), "-s", "format", "jpeg",
              "-s", "formatOptions", str(quality), str(source), "--out", str(target))
         output = without_metadata(target.read_bytes())
-        if len(output) <= PHOTO_LIMIT:
+        if len(output) <= limit:
             fmt, out_width, out_height = image_size(output)
-            if fmt != "jpeg" or out_width != PHOTO_WIDTH or not 1 <= out_height <= out_width:
+            if fmt != "jpeg" or out_width != width or not 1 <= out_height <= out_width:
                 raise ValueError("Invalid resized JPEG")
             return output, out_width, out_height
     raise ValueError("Resized JPEG exceeds its byte limit")

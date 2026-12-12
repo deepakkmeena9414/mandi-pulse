@@ -191,7 +191,7 @@ class BridgeTests(unittest.TestCase):
         self.assertIn(old_art, bridge.shell_inventory(rollback, True))
         self.assertNotIn(new_art, bridge.shell_inventory(rollback, True))
 
-    def photo_pair(self):
+    def photo_pair(self, compact=False):
         site = self.candidate("pilot")
         art = self.region_art(site, b"<svg/>")
         raw = b"synthetic reviewed image"
@@ -200,20 +200,28 @@ class BridgeTests(unittest.TestCase):
         (site / photo).parent.mkdir()
         (site / photo).write_bytes(raw)
         place = {"en": "Vedh Shala, Ujjain", "hi": "वेधशाला, उज्जैन"}
-        write_json(site / bridge.REGIONAL_MANIFEST, {"mp": {
+        entry = {
             "art": art, "place": place, "photo": photo, "title": "Original.jpg", "credit": "Example author",
             "licence": {"name": "CC BY 4.0", "url": "https://creativecommons.org/licenses/by/4.0/"},
             "source": "https://example.test/original", "width": 1280, "height": 850,
-        }})
+        }
+        small = None
+        if compact:
+            compact_bytes = b"synthetic compact image"
+            small = f"regions/photo/mp-{bridge.sha256(compact_bytes).hexdigest()[:10]}.jpg"
+            (site / small).write_bytes(compact_bytes)
+            entry["photoSmall"] = {"path": small, "width": 640, "height": 425}
+        write_json(site / bridge.REGIONAL_MANIFEST, {"mp": entry})
         with (site / "sw.js").open("ab") as worker:
             worker.write(b'const version = "0123456789abcdef"\n')
-        self.advertise_optional(site, [art, photo, bridge.REGIONAL_MANIFEST])
+        self.advertise_optional(site, [art, photo, bridge.REGIONAL_MANIFEST] + ([small] if small else []))
         self.assertTrue(self.prepare(site))
         self.live = site
-        return checksum, art, photo, place
+        return checksum, art, photo, place, small
 
     def test_withdrawn_photo_is_not_retained_when_redeploying(self):
-        checksum, art, photo, place = self.photo_pair()
+        _, art, photo, place, small = self.photo_pair(compact=True)
+        checksum = bridge.sha256(self.served(Path(small))).hexdigest()
         original = self.served(bridge.RETENTION)["pair"]
         next_site = self.candidate("pilot", shell="after-withdrawal")
         self.assertEqual(self.region_art(next_site, b"<svg/>"), art)
@@ -228,7 +236,9 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(record["previousShell"], original)
         self.assertEqual(record["withdrawnPhotoHashes"], [checksum])
         self.assertFalse((next_site / photo).exists())
+        self.assertFalse((next_site / small).exists())
         self.assertNotIn(photo, record.get("retainedRegionAssets", {}))
+        self.assertNotIn(small, record.get("retainedRegionAssets", {}))
         self.assertEqual(self.served(Path(bridge.REGIONAL_MANIFEST)), encode({"mp": {"art": art, "place": place}}))
         self.assertIn(art, bridge.shell_inventory(next_site, True))
 
@@ -239,9 +249,11 @@ class BridgeTests(unittest.TestCase):
         with patch.object(bridge, "WITHDRAWAL_LIST", policy):
             self.assertTrue(self.prepare(rollback, pin=original))
         self.assert_photo_removed_on_rollback(rollback, original, checksum, art, photo, place)
+        self.assertFalse((rollback / small).exists())
+        self.assertNotIn(small, read_json(rollback / bridge.OPTIONAL_INVENTORY)["files"])
 
     def test_committed_withdrawal_also_applies_when_pin_skips_the_build(self):
-        checksum, art, photo, place = self.photo_pair()
+        checksum, art, photo, place, _ = self.photo_pair()
         original = self.served(bridge.RETENTION)["pair"]
         policy = self.root / "withdrawn.json"
         write_json(policy, [checksum])
@@ -281,6 +293,19 @@ class BridgeTests(unittest.TestCase):
             bridge.shell_inventory(site, True)
         self.advertise_optional(site, [art, bridge.REGIONAL_MANIFEST])
         with self.assertRaisesRegex(ValueError, "filename hash"):
+            bridge.shell_inventory(site, True)
+
+    def test_shell_gate_requires_the_compact_variant_in_the_optional_inventory(self):
+        _, art, photo, _, small = self.photo_pair(compact=True)
+        site = self.live
+        self.advertise_optional(site, [art, photo, bridge.REGIONAL_MANIFEST])
+        with self.assertRaisesRegex(ValueError, "differs from optional asset inventory"):
+            bridge.shell_inventory(site, True)
+        manifest = read_json(site / bridge.REGIONAL_MANIFEST)
+        manifest["mp"]["photoSmall"]["height"] += 2
+        write_json(site / bridge.REGIONAL_MANIFEST, manifest)
+        self.advertise_optional(site, [art, photo, small, bridge.REGIONAL_MANIFEST])
+        with self.assertRaisesRegex(ValueError, "Invalid regional photo variant"):
             bridge.shell_inventory(site, True)
 
     def test_candidate_build_gates_the_selected_shell(self):
