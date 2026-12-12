@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Language } from '../lib/contracts'
+import { readCachedRegion } from '../lib/cached-region'
+import type { CachedRegion } from '../lib/cached-region'
 import { observePlaceMotion } from '../lib/place-motion'
 import { useRegionManifest } from '../lib/region-manifest'
 import type { RegionAsset } from '../lib/region-manifest'
@@ -45,12 +47,16 @@ function PlaceCredit({ asset, language }: { asset: Extract<RegionAsset, { photo:
   </figcaption>
 }
 
-function Backdrop({ asset, language, photoAllowed }: { asset: RegionAsset; language: Language; photoAllowed: boolean }) {
+function Backdrop({ asset, language, photoAllowed, cached }: {
+  asset: RegionAsset; language: Language; photoAllowed: boolean; cached?: CachedRegion
+}) {
   const viewport = useRef<HTMLDivElement>(null)
   const [photoState, setPhotoState] = useState<'pending' | 'ready' | 'failed'>('pending')
   const [artLoaded, setArtLoaded] = useState(false)
   const small = photoAllowed && photoState !== 'failed' && asset.photo ? asset.photoSmall : undefined
-  const ready = Boolean(small && photoState === 'ready')
+  const photo = small && (cached ? cached.photo : base + small.path)
+  const art = cached ? cached.art : base + asset.art
+  const ready = Boolean(photo && photoState === 'ready')
   useEffect(() => {
     const node = viewport.current!
     const band = node.closest<HTMLElement>('.place-band')
@@ -69,26 +75,44 @@ function Backdrop({ asset, language, photoAllowed }: { asset: RegionAsset; langu
   }
 
   return <figure className="place-figure">
-    <div className="place-viewport" ref={viewport} aria-hidden="true" data-photo={ready} data-layered={Boolean(small)}>
+    <div className="place-viewport" ref={viewport} aria-hidden="true" data-photo={ready} data-layered={Boolean(photo)}>
       <div className="place-perspective"><div className="place-tilt">
-        {small && asset.photo && <picture className="place-photo">
-          <source media="(min-width: 768px) and (pointer: fine)" srcSet={`${base + small.path} ${small.width}w, ${base + asset.photo} ${asset.width}w`}
-            sizes="(min-width: 928px) 896px, calc(100vw - 32px)" />
-          <img src={base + small.path} srcSet={`${base + small.path} ${small.width}w`} sizes="100vw" alt=""
+        {photo && small && asset.photo && <picture className="place-photo">
+          {!cached && <source media="(min-width: 768px) and (pointer: fine)" srcSet={`${photo} ${small.width}w, ${base + asset.photo} ${asset.width}w`}
+            sizes="(min-width: 928px) 896px, calc(100vw - 32px)" />}
+          <img src={photo} srcSet={cached ? undefined : `${photo} ${small.width}w`} sizes="100vw" alt=""
             width={small.width} height={small.height} decoding="async" fetchPriority="low"
             onLoad={(event) => reveal(event.currentTarget)} onError={() => setPhotoState('failed')} />
         </picture>}
-        <img className="place-line" src={base + asset.art} alt="" width="400" height="180" decoding="async"
-          fetchPriority="low" data-loaded={artLoaded} onLoad={() => setArtLoaded(true)} onError={() => setArtLoaded(false)} />
+        {art && <img className="place-line" src={art} alt="" width="400" height="180" decoding="async"
+          fetchPriority="low" data-loaded={artLoaded} onLoad={() => setArtLoaded(true)} onError={() => setArtLoaded(false)} />}
       </div></div>
     </div>
-    {ready && asset.photo && <PlaceCredit asset={asset} language={language} />}
+    {ready && asset.photo ? <PlaceCredit asset={asset} language={language} /> :
+      cached && <figcaption className="chip welcome-place">{asset.place[language]}</figcaption>}
   </figure>
 }
 
 /** Mount inside an after-paint slot. Only the selected region can be requested. */
-export default function RegionArt({ stateId, language }: { stateId: string; language: Language }) {
-  const asset = useRegionManifest()?.[stateId]
+export default function RegionArt({ stateId, language, cachedPlace }: {
+  stateId: string; language: Language; cachedPlace?: string
+}) {
+  const cacheOnly = cachedPlace !== undefined
+  const asset = useRegionManifest(!cacheOnly)?.[stateId]
   const photoAllowed = useSyncExternalStore(watchConnection, allowPhoto)
+  const [cached, setCached] = useState<{ stateId: string; data: CachedRegion }>()
+  useEffect(() => {
+    if (!cacheOnly) return undefined
+    let active = true
+    void readCachedRegion(stateId, photoAllowed).then((data) => {
+      if (active) setCached(data && { stateId, data })
+    })
+    return () => { active = false }
+  }, [cacheOnly, stateId, photoAllowed])
+  if (cacheOnly) {
+    const data = cached?.stateId === stateId ? cached.data : undefined
+    return data ? <Backdrop key={`${stateId}/${photoAllowed}`} asset={data.asset} language={language} photoAllowed={photoAllowed} cached={data} />
+      : cachedPlace ? <span className="chip welcome-place">{cachedPlace}</span> : null
+  }
   return asset ? <Backdrop key={`${stateId}/${photoAllowed}`} asset={asset} language={language} photoAllowed={photoAllowed} /> : null
 }

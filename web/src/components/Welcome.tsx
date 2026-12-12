@@ -8,6 +8,8 @@ import { Dawn } from './Dawn'
 import { LanguageGrid } from './LanguageGrid'
 import './Welcome.css'
 
+const [states, englishPlaces, hindiPlaces] = __WELCOME_PLACES__
+
 export default function Welcome({ language, stateId, now, t, choose, start }: {
   language: Language; stateId: string; now: number; t: WelcomeMessages
   choose: (language: Language) => void; start: () => void
@@ -15,19 +17,24 @@ export default function Welcome({ language, stateId, now, t, choose, start }: {
   const hi = language === 'hi'
   const heading = useRef<HTMLHeadingElement>(null)
   const sample = useRef<HTMLElement>(null)
-  const [painted, setPainted] = useState(false)
+  const [cached, setCached] = useState(false)
+  const place = (hi ? hindiPlaces : englishPlaces).split('\n')[states.split(' ').indexOf(stateId)]
   useEffect(() => {
     heading.current?.focus({ preventScroll: true })
-    return afterComparisonPaint(sample.current!, () => setPainted(true))
+    return afterComparisonPaint(sample.current!, () => {
+      void globalThis.caches?.match(`${import.meta.env.BASE_URL}regions/manifest.json`)
+        .then((response) => { if (response?.ok) setCached(true) }, () => {})
+    })
   }, [])
   return <section className="welcome">
     <header className="welcome-intro">
-      <PlaceBand stateId={stateId} language={language} enabled={painted}>
+      <PlaceBand stateId={stateId} language={language} enabled={cached} cachedPlace={place ?? ''}>
         <p className="meta">{greeting(now, language)}</p>
         <h1 ref={heading} tabIndex={-1}>{hi ? 'आपकी फसल, आपकी मेहनत का दाम।' : 'Your harvest. A fair price.'}</h1>
         <p>{hi ? 'निकलने से पहले देख लें, भाड़ा और मंडी शुल्क कटने पर किस मंडी से कितने रुपये घर ला सकते हैं।'
           : 'Before you set out, compare what you could bring home after freight and fees.'}</p>
       </PlaceBand>
+      {!cached && place && <span className="chip welcome-place">{place}</span>}
     </header>
     <section ref={sample} className="hero welcome-sample" data-sunrise="true">
       <div className="hero-tag">{hi ? 'तुलना का नमूना' : 'Sample comparison'} · <time dateTime="2026-12-07">{hi ? '7 दिसंबर 2026' : '7 Dec 2026'}</time></div>

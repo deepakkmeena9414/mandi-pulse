@@ -1,9 +1,14 @@
 .welcome { display: grid; gap: 16px; align-items: start; }
 .welcome .place-heading { display: grid; gap: 8px; }
 .welcome h1 { font-size: clamp(2rem, 1.4rem + 3vw, 4.1rem); }
+.welcome-intro { position: relative; }
+.welcome-place { position: absolute; inset: auto auto 10px 10px; }
 .welcome-intro p { max-width: 48ch; }
 .welcome-setup { background: var(--card); border-radius: var(--radius-panel); padding: 16px; }
 .welcome-data { justify-self: start; }
+@media (min-width: 880px) {
+  .welcome-place { inset-inline: auto 12px; }
+}
 @media (min-width: 1024px) {
   .welcome { grid-template-columns: minmax(0, 1fr) minmax(0, .94fr); gap: 20px 24px; }
   .welcome-intro { grid-column: 1 / -1; }

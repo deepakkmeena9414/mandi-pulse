@@ -10,6 +10,12 @@ import { contentSecurityPolicy } from './build/csp'
 const publicRoot = new URL('./public/', import.meta.url)
 const regionManifest = 'regions/manifest.json'
 const hasRegions = existsSync(new URL(regionManifest, publicRoot))
+const regions: Record<string, { art: string; place: { en: string; hi: string }; photo?: string; photoSmall?: { path: string } }> =
+  hasRegions ? JSON.parse(readFileSync(new URL(regionManifest, publicRoot), 'utf8')) : {}
+const welcomePlaces = [
+  Object.keys(regions).join(' '),
+  ...(['en', 'hi'] as const).map((language) => Object.values(regions).map(({ place }) => place[language]).join('\n')),
+]
 
 function inlineFavicon(): Plugin {
   const svg = readFileSync(new URL('./public/favicon.svg', import.meta.url), 'utf8').trim()
@@ -57,8 +63,6 @@ function offlineShell(mode: string): Plugin {
         }
         const optional = [...art, 'favicon.svg']
         if (hasRegions) {
-          const regions: Record<string, { art: string; photo?: string; photoSmall?: { path: string } }> =
-            JSON.parse(readFileSync(new URL(regionManifest, publicRoot), 'utf8'))
           optional.push(regionManifest)
           for (const { art, photo, photoSmall } of Object.values(regions)) {
             optional.push(art)
@@ -123,6 +127,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwind(), inlineFavicon(), mode === 'national' && nationalLocale(), contentSecurityPolicy(), offlineShell(mode)],
   define: {
     __REGION_ART__: JSON.stringify(hasRegions),
+    __WELCOME_PLACES__: JSON.stringify(welcomePlaces),
     __APP_BUILD__: JSON.stringify(/^[a-f0-9]{40}$/i.test(commit) ? commit.slice(0, 7) : 'dev'),
   },
   test: { setupFiles: ['./src/test-setup.ts'] },

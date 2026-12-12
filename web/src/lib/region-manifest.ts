@@ -83,9 +83,10 @@ async function loadManifest() {
   } catch { return null }
 }
 
-export function useRegionManifest() {
+export function useRegionManifest(enabled = true) {
   const [data, setData] = useState<RegionManifest | null>(null)
   useEffect(() => {
+    if (!enabled) return undefined
     let active = true
     manifest ??= loadManifest().then((result) => {
       if (!result) manifest = undefined
@@ -93,6 +94,6 @@ export function useRegionManifest() {
     })
     void manifest.then((result) => { if (active) setData(result) })
     return () => { active = false }
-  }, [])
+  }, [enabled])
   return data
 }

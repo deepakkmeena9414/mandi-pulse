@@ -122,7 +122,11 @@ async function pickComparison(page, origin, journey, language, verifyFocus = fal
   const [state, district, crop] = journey.labels.map((names) => names[language])
   const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' })
   await page.goto(origin + base, { waitUntil: 'commit' })
-  await button(hindi ? 'हिन्दी Hindi' : 'English English').click()
+  const chooseLanguage = button(hindi ? 'हिन्दी Hindi' : 'English English')
+  await chooseLanguage.waitFor()
+  // Exercise deferred Welcome work before leaving it, even with fast click automation.
+  await page.waitForLoadState('networkidle')
+  await chooseLanguage.click()
   await button(hindi ? 'आगे बढ़ें' : 'Continue').click()
   const stateHeading = page.getByRole('heading', { name: hindi ? 'अपना राज्य या केंद्र शासित प्रदेश चुनें' : 'Choose your state or UT' })
   await stateHeading.waitFor()
@@ -216,10 +220,8 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     const scriptCount = workerScripts.length
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('request', (request) => {
+      if (request.url().startsWith(origin + base) && request.url() !== origin + base + 'sw.js') requests.push(request)
       if (optional(request.url())) optionalRequests.push(request)
-    })
-    page.on('response', (response) => {
-      if (response.url() !== origin + base + 'sw.js' && !regional(response.url())) requests.push(response)
     })
     context.on('response', (response) => {
       if (response.request().serviceWorker() && response.url() !== origin + base + 'sw.js') {
@@ -263,20 +265,25 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     }
     await page.waitForLoadState('networkidle')
     assert.deepEqual(errors, [], 'Page errors during comparison')
+    const paintTime = paint.origin + paint.painted
     for (const request of optionalRequests) {
       const started = request.timing().startTime - paint.origin
+      const pathname = new URL(request.url()).pathname
       // Welcome has its own comparison sample. Only regional work while that painted screen
       // is still mounted can precede the selected comparison.
       const paintedWelcome = regional(request.url()) && started >= paint.welcomePainted && started < paint.welcomeEnded
       assert(paintedWelcome || started >= paint.painted,
-        `Optional artwork or code requested before comparison paint: ${new URL(request.url()).pathname}`)
+        `Optional artwork or code requested before comparison paint: ${pathname}`)
     }
-    const entries = await Promise.all(requests.map(async (response) => {
-      assert(response.ok(), `${response.status()} from ${new URL(response.url()).pathname}`)
-      const name = new URL(response.url()).pathname.slice(base.length) || 'index.html'
+    // A request started before useful paint is foreground even if its body arrives later.
+    const foreground = requests.filter((request) => !optional(request.url()) || request.timing().startTime < paintTime)
+    const entries = await Promise.all(foreground.map(async (request) => {
+      const response = await request.response()
+      const name = new URL(request.url()).pathname.slice(base.length) || 'index.html'
+      assert(response?.ok(), `Foreground request failed: ${name} (${response?.status() ?? 'no response'})`)
       const raw = await response.body()
       const family = name.startsWith('data/v2/') ? 'data' : name.endsWith('.woff2') ? 'fonts' : 'shell'
-      return { name, family, bytes: /\.(woff2|png)$/.test(name) ? raw.length : gzipBytes(raw) }
+      return { name, family, bytes: /\.(woff2|png|jpg)$/.test(name) ? raw.length : gzipBytes(raw) }
     }))
     const sum = (family) => entries.filter((row) => row.family === family).reduce((total, row) => total + row.bytes, 0)
     assert.equal(entries.filter((row) => row.family === 'data').length, 6)
@@ -494,6 +501,7 @@ async function run() {
       for (const result of results) {
         assert(result.entries.length <= 20 && result.bytes <= 145_000, `${result.language} comparison exceeds cold budget`)
         const files = result.entries.map(({ name }) => name)
+        assert(!files.some((name) => name.startsWith('regions/photo/')), 'Cold Welcome must use cached photos only')
         const inactiveLanguage = result.language === 'en' ? 'hi' : 'en'
         assert(files.some((file) => file.startsWith(`assets/${result.language}-comparison-`)))
         assert(!files.some((file) => file.startsWith(`assets/${inactiveLanguage}-comparison-`) || /-screens-[^/]+\.js$/.test(file)),

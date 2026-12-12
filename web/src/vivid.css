@@ -11,10 +11,14 @@ body {
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
+body::before, .welcome .place-slot:empty::before {
+  content:""; position:absolute; inset:0; pointer-events:none; background:var(--furrow);
+}
 body::before {
-  content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; background:var(--furrow);
+  z-index:-1;
   mask: no-repeat 51% 26px / min(100%,76rem) auto var(--furrow-mask);
 }
+.welcome .place-slot:empty::before { border-radius: inherit; mask: center / cover no-repeat var(--furrow-mask); }
 body:has(dialog[open]) { overflow: hidden; }
 :focus-visible { outline-color: var(--focus); }
 .topbar, .page { width: min(100%, var(--page-width)); margin-inline: auto; padding-inline: 16px; }

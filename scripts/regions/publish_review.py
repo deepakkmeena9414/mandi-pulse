@@ -37,9 +37,11 @@ Entries with photography also supply `photo`, `width` and `height` in pixels,
 `licence` (with `name` and `url`) and `source` (the Commons file page). An
 optional `attribution` field records creator-specified credit.
 
-Today uses the selected district’s state on every screen width. Welcome uses
-the saved state or Madhya Pradesh and loads after its sample has painted.
-Today starts loading after the actual comparison has painted. Screens below
+Today uses the selected district’s state on every screen width and loads the
+artwork after the comparison has painted. Welcome uses the saved state or
+Madhya Pradesh. It shows the place name with the in-shell furrows and uses
+regional artwork from the active shell cache after its sample has painted.
+Screens below
 768 CSS px and touch-first devices use the small variant at every pixel density.
 Wider screens with a fine pointer choose a variant using the rendered width
 and pixel density. Save-Data,
@@ -94,7 +96,8 @@ request privately and run the removal command. It records both JPEGs’ full
 SHA-256 hashes in `scripts/regions/withdrawn.json`, removes the photos and their credit,
 and keeps the local illustration. Commit the updated withdrawal list with the
 manifest and reviewed credits. Validate and redeploy the updated site. Pages
-excludes the hashes from current and retained files, including on rollback.
+resolves companion hashes from verified archives and excludes both sizes
+from current and retained files, including on rollback.
 Ordinary photo replacements leave this list unchanged.
 
 If the affected photo was already replaced, add the full SHA-256 of each

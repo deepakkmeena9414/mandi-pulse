@@ -55,7 +55,7 @@ it('waits through loading and hidden layout before importing Today artwork', asy
   vi.stubGlobal('fetch', fetchOptional)
   const host = document.createElement('div')
   document.body.append(host)
-  let comparisonVisible = false
+  let comparisonVisible = true
   const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(() =>
     (comparisonVisible ? [{ width: 320, height: 200 }] : []) as unknown as DOMRectList)
   const root = createRoot(host)
@@ -66,6 +66,7 @@ it('waits through loading and hidden layout before importing Today artwork', asy
   }
 
   try {
+    vi.stubGlobal('caches', { match: vi.fn(async () => undefined) })
     await act(async () => root.render(<Welcome language="en" stateId="mp" now={now}
       t={en} choose={noop} start={noop} />))
     frame()
@@ -74,7 +75,9 @@ it('waits through loading and hidden layout before importing Today artwork', asy
     expect(idle).not.toHaveBeenCalled()
     expect(loadArtCode).not.toHaveBeenCalled()
     expect(fetchOptional).not.toHaveBeenCalled()
+    expect(host.querySelector('.welcome-place')?.textContent).toBe('Vedh Shala, Ujjain')
 
+    comparisonVisible = false
     let finish!: (value: typeof release) => void
     const pending = new Promise<typeof release>((resolve) => { finish = resolve })
     await act(async () => root.render(<Suspense fallback={<p role="status">Loading comparison</p>}><LoadingToday pending={pending} now={now} /></Suspense>))

@@ -35,9 +35,11 @@ afterEach(async () => {
   vi.useRealTimers()
 })
 
-it('reserves the Welcome band and waits for the sample and the after-paint slot before requesting regional assets', async () => {
+it('reserves and labels the cold Welcome band without requesting regional assets', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('IntersectionObserver', undefined)
+  const matchCached = vi.fn(async () => undefined)
+  vi.stubGlobal('caches', { match: matchCached })
   const frames: FrameRequestCallback[] = []
   vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame))
   vi.stubGlobal('cancelAnimationFrame', vi.fn())
@@ -54,6 +56,7 @@ it('reserves the Welcome band and waits for the sample and the after-paint slot 
   expect(sample.textContent).toContain('₹91,592')
   expect(heading.querySelector('h1')).not.toBeNull()
   expect(heading.nextElementSibling).toBe(slot)
+  expect(host.querySelector('.welcome-place')?.textContent).toBe('वेधशाला, उज्जैन')
   expect(band.querySelector('img')).toBeNull()
   expect(fetch).not.toHaveBeenCalled()
 
@@ -63,21 +66,47 @@ it('reserves the Welcome band and waits for the sample and the after-paint slot 
   await act(async () => vi.runOnlyPendingTimers())
   expect(fetch).not.toHaveBeenCalled()
 
-  act(() => frames.shift()!(3))
-  act(() => frames.shift()!(4))
-  expect(fetch).not.toHaveBeenCalled()
-  await act(async () => {
-    await vi.runAllTimersAsync()
-    await import('./RegionArt')
-    await import('./PlaceBand')
-  })
-  expect(fetch).toHaveBeenCalledOnce()
-  expect(fetch).toHaveBeenCalledWith(base + 'regions/manifest.json', expect.anything())
+  expect(matchCached).toHaveBeenCalledOnce()
+  expect(matchCached).toHaveBeenCalledWith(base + 'regions/manifest.json')
+  expect(frames).toHaveLength(0)
   expect(host.querySelector('.place-band')).toBe(band)
   expect(band.querySelector('.place-slot')).toBe(slot)
   expect(host.querySelector('.welcome-sample')).toBe(sample)
-  expect(band.querySelector('.place-line')?.getAttribute('src')).toBe(base + entries.mp.art)
-  expect(band.querySelector('picture img')?.getAttribute('src')).toBe(base + entries.mp.photoSmall.path)
+  expect(band.querySelector('img')).toBeNull()
+})
+
+it.each([true, false])('loads only artwork in the active Welcome cache (photo present: %s)', async (hasPhoto) => {
+  const current = 'mandi-pulse-shell-1234567890abcdef'
+  const old = 'mandi-pulse-shell-0000000000000000'
+  const jpg = () => new Response(new Uint8Array([255, 216, 255, 217]), { headers: { 'Content-Type': 'image/jpeg' } })
+  const match = vi.fn(async (url: string, options?: CacheQueryOptions & { cacheName: string }) => {
+    const cacheName = options?.cacheName
+    if (url === base + '__shell/install') return Response.json({ activation: cacheName === current ? 2 : 1 })
+    if (url === base + 'regions/manifest.json') return Response.json(manifest)
+    if (url === base + entries.mp.photoSmall.path && (hasPhoto || cacheName === old)) return jpg()
+    if (url === base + entries.mp.art) {
+      return new Response('<svg/>', { headers: { 'Content-Type': 'image/svg+xml' } })
+    }
+    return undefined
+  })
+  vi.stubGlobal('caches', { keys: async () => [old, current], match })
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+  await act(async () => root.render(<RegionArt stateId="mp" language="hi" cachedPlace="वेधशाला, उज्जैन" />))
+
+  expect(fetch).not.toHaveBeenCalled()
+  expect(match).toHaveBeenCalledWith(base + entries.mp.photoSmall.path, { cacheName: current })
+  expect(match).not.toHaveBeenCalledWith(base + entries.mp.photoSmall.path, { cacheName: old })
+  expect(host.querySelector('.place-line')?.getAttribute('src')).toMatch(/^data:image\/svg\+xml;base64,/)
+  const photo = host.querySelector('picture img')
+  if (hasPhoto) {
+    expect(photo?.getAttribute('src')).toMatch(/^data:image\/jpeg;base64,/)
+    expect(host.querySelector('picture source')).toBeNull()
+    await act(async () => photo?.dispatchEvent(new Event('load')))
+    expect(host.querySelector('.place-credit-wide')?.textContent).toContain('वेधशाला, उज्जैन')
+  } else {
+    expect(photo).toBeNull()
+    expect(host.querySelector('.welcome-place')?.textContent).toBe('वेधशाला, उज्जैन')
+  }
 })
 
 it('places the heading on the page and reserves a compact photo slot only at phone widths', () => {

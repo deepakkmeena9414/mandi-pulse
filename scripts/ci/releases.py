@@ -230,6 +230,12 @@ class Releases:
                        and (not name or filename == name)]
             yield from sorted(bundles, key=lambda asset: (asset["created_at"], asset["id"]), reverse=True)
 
+    def archived_pairs(self) -> Iterator[str]:
+        for tag in sorted(self.releases):
+            for name, asset in self.assets(tag).items():
+                if PAIR_ASSET.fullmatch(name) and asset["state"] == "uploaded":
+                    yield name
+
     def lists_pilot(self, asset: dict, release: str) -> bool:
         month = BUNDLE_ASSET.fullmatch(asset["name"])[1]
         url = f"https://github.com/{self.repo}/releases/download/data-archive-{month}/{asset['name']}"
@@ -895,14 +901,40 @@ def regional_photos(entry: dict) -> set[str]:
     return paths
 
 
-def blocked_regional_photos(site: Path, hashes: dict[str, str], withdrawn: set[str]) -> set[str]:
-    blocked = {name for name, checksum in hashes.items() if is_withdrawn_photo(name, checksum, withdrawn)}
-    if blocked and REGIONAL_MANIFEST in hashes:
+def resolve_photo_withdrawals(candidate: Path, shell: dict[str, str], cache: BundleCache,
+                              withdrawn: set[str]) -> set[str]:
+    if not withdrawn:
+        return withdrawn
+
+    companions = defaultdict(set)
+
+    def link_variants(site: Path, verified: dict[str, str]) -> None:
+        if REGIONAL_MANIFEST not in verified:
+            return
         for entry in read_json(site / REGIONAL_MANIFEST).values():
-            variants = regional_photos(entry)
-            if blocked & variants:
-                blocked.update(variants)
-    return blocked
+            variants = {verified[path] for path in regional_photos(entry)}
+            for checksum in variants:
+                companions[checksum].update(variants - {checksum})
+
+    link_variants(candidate, shell)
+    for name, root in cache.roots.items():
+        if PAIR_ASSET.fullmatch(name):
+            link_variants(root, cache.inventories[name])
+    for name in cache.storage.archived_pairs():
+        if name in cache.roots:
+            continue
+        # Verify every historical pair, but keep only the pairs the assembly actually uses.
+        with TemporaryDirectory(dir=cache.root) as directory:
+            archive = BundleCache(cache.storage, Path(directory), require_shell=True)
+            link_variants(archive.restore(name), archive.inventories[name])
+
+    resolved = set(withdrawn)
+    pending = list(withdrawn)
+    while pending:
+        linked = companions.get(pending.pop(), set()) - resolved
+        resolved.update(linked)
+        pending.extend(linked)
+    return resolved
 
 
 def shell_inventory(site: Path, required: bool) -> dict[str, str]:
@@ -945,19 +977,23 @@ def shell_inventory(site: Path, required: bool) -> dict[str, str]:
 
 
 def copy_shell(candidate: Path, output: Path, shell: dict[str, str], withdrawn: set[str]) -> dict[str, str]:
-    blocked = blocked_regional_photos(candidate, shell, withdrawn)
+    blocked = {name for name, checksum in shell.items() if is_withdrawn_photo(name, checksum, withdrawn)}
+    manifest = None
+    if blocked:
+        manifest = read_json(candidate / REGIONAL_MANIFEST)
+        for state, entry in manifest.items():
+            variants = regional_photos(entry)
+            if blocked & variants:
+                blocked.update(variants)
+                manifest[state] = {key: entry[key] for key in ("art", "place") if key in entry}
     for name in shell:
         if name not in blocked:
             copy_object(candidate / name, output / name)
-    if not blocked:
+    if manifest is None:
         return shell
 
     # Archived pairs are immutable. Rebind the filtered manifest and worker in the new pair.
     manifest_path = output / REGIONAL_MANIFEST
-    manifest = read_json(manifest_path)
-    for state, entry in manifest.items():
-        if blocked & regional_photos(entry):
-            manifest[state] = {key: entry[key] for key in ("art", "place") if key in entry}
     write_json(manifest_path, manifest)
     inventory_path = output / OPTIONAL_INVENTORY
     metadata = read_json(inventory_path)
@@ -1202,12 +1238,12 @@ def check_waterfalls(site, journeys):
         data = [name for name in paths if name.startswith("data/")]
         if (sorted(data) != sorted(required) or "index.html" not in paths
                 or not any(name.endswith(".js") for name in paths)
-                or not all(allowed(name, shell=True) for name in paths)):
+                or not all(allowed(name, shell=True) or optional_asset(name) for name in paths)):
             raise ValueError(f"Incomplete or unexpected cold request waterfall for {scenario}")
         sizes = []
         for name in paths:
             raw = (site / name).read_bytes()
-            size = len(raw) if name.endswith((".woff2", ".png")) else v2.gzip_bytes(raw)
+            size = len(raw) if name.endswith((".woff2", ".png", ".jpg")) else v2.gzip_bytes(raw)
             sizes.append(size)
             print(f"cold {scenario} {name} {size} bytes")
         if len(paths) > 20 or sum(sizes) > 150_000:
@@ -1277,7 +1313,6 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
         # Work beside the build. A rejected restore or gate never replaces it.
         output = work / "assembled"
         output.mkdir()
-        shell = copy_shell(candidate, output, shell, withdrawn)
         ids = release_ids(data_source)
         chains = old.get("chains")
         legacy_pair = None
@@ -1287,6 +1322,8 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
                 head = chains["v1"][0]
                 legacy_pair = recover_legacy_pair(cache, served, data_source, head, now)
                 head["asset"] = legacy_pair
+        withdrawn = resolve_photo_withdrawals(candidate, shell, cache, withdrawn)
+        shell = copy_shell(candidate, output, shell, withdrawn)
         sources = {"v1": data_source}
         frozen_pair = None
         if freeze:
@@ -1377,14 +1414,13 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
         for asset, roots in prefixes.items():
             source = cache.restore(asset)
             objects = cache.inventories[asset]
-            blocked_photos = blocked_regional_photos(source, objects, withdrawn)
             for prefix in roots:
                 if prefix + "manifest.json" not in objects:
                     raise ValueError(f"Missing retained release {prefix}")
             families = ("assets/", *roots)
             for name, checksum in objects.items():
                 if (not (name.startswith(families) or REGIONAL_FILE.fullmatch(name))
-                        or name in blocked_photos):
+                        or is_withdrawn_photo(name, checksum, withdrawn)):
                     continue
                 if name in expected:
                     if expected[name] != checksum:
