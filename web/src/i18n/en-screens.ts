@@ -5,6 +5,7 @@ export const enScreens = {
   unverifiedMarket: "Market type not verified",
   nationalCompare: "Compare mandi prices",
   reportedPages: "Price pages",
+  savedPageUnavailable: "This page wasn’t saved. Connect to download it.",
   awaitingFinal: "Waiting for the final feed",
   feedUnchanged: "No change in the feed",
   dailyFeed: "Daily feed",
