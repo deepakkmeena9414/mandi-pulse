@@ -1093,6 +1093,69 @@ it('loads a crop linked by the dated fallback index and keeps the successor cata
   showCapture(successorCapture)
 })
 
+it('retries the latest release once when a crop linked by a dated fallback is retired', async () => {
+  await openReportedIndex()
+  publishSuccessor()
+  const indexPath = 'gross/mp/index.json'
+  const partPath = 'gross/mp/tur/001.json'
+  files.set(successorBase + indexPath, null)
+  online = true
+  await act(async () => window.dispatchEvent(new Event('online')))
+  await until(() => expect(button(en.retry)).toBeTruthy())
+  showCapture(predecessorCapture)
+
+  const transport = fetchFile.getMockImplementation()!
+  fetchFile.mockImplementation((url, init) => String(url).endsWith(base + partPath)
+    ? Promise.resolve(new Response(null, { status: 404 })) : transport(url, init))
+  put(successorBase + indexPath, { ...fixture<V2GrossIndex>(base + indexPath), releaseId: 'b'.repeat(64) })
+  put(successorBase + partPath, { ...fixture<V2GrossPart>(base + partPath), releaseId: 'b'.repeat(64) })
+  fetchFile.mockClear()
+  await click('Tur')
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  showCapture(successorCapture)
+  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(1)
+  const parts = requests().filter((url) => url.endsWith(partPath))
+  expect(parts).toEqual([expect.stringContaining(base + partPath), expect.stringContaining(successorBase + partPath)])
+})
+
+it('keeps offline page selection in the displayed release when another release saved page one', async () => {
+  history.replaceState(null, '', '/#/reported/mp/tur')
+  await open()
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  showCapture(predecessorCapture)
+  await act(async () => root.unmount())
+  root = createRoot(host)
+
+  publishSuccessor()
+  giveTurTwoPages()
+  for (const path of ['gross/mp/index.json', 'gross/mp/tur/002.json']) {
+    files.set(successorBase + path, files.get(base + path)!.replaceAll('a'.repeat(64), 'b'.repeat(64)))
+  }
+  history.replaceState(null, '', '/#/reported/mp/tur/002')
+  await open()
+  await until(() => expect(host.querySelector('select')?.value).toBe('002'))
+  showCapture(successorCapture)
+  online = false
+  await act(async () => window.dispatchEvent(new Event('offline')))
+  fetchFile.mockClear()
+  const choosePage = (id: string) => act(async () => {
+    const selector = host.querySelector('select')!
+    selector.value = id
+    selector.dispatchEvent(new Event('change', { bubbles: true }))
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  await choosePage('001')
+  await until(() => expect(host.textContent).toContain(en.savedPageUnavailable))
+  showCapture(successorCapture)
+  expect(host.querySelector('select')?.value).toBe('001')
+  expect(host.querySelector('.national-gross article')).toBeNull()
+  await choosePage('002')
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  showCapture(successorCapture)
+  expect(host.querySelector('select')?.value).toBe('002')
+  expect(requests()).toEqual([])
+})
+
 it('checks once on Back after a failed Retry and picks up the rolled-back catalogue', async () => {
   await openReportedIndex()
   publishSuccessor()
@@ -1114,6 +1177,34 @@ it('checks once on Back after a failed Retry and picks up the rolled-back catalo
   await until(() => expect(button('Madhya Pradesh')).toBeTruthy())
   showCapture(predecessorCapture)
   expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(1)
+})
+
+it('allows one automatic pointer follow-up after a failed Retry during an ongoing outage', async () => {
+  await openReportedIndex()
+  publishSuccessor()
+  files.set(successorBase + 'gross/mp/index.json', null)
+  online = true
+  await act(async () => window.dispatchEvent(new Event('online')))
+  await until(() => expect(button(en.retry)).toBeTruthy())
+  files.set(latestPath, null)
+  const retry = delayNext(latestPath)
+  await click(en.retry)
+  await retry.started()
+  await retry.finish()
+  expect(button(en.retry)).toBeTruthy()
+
+  fetchFile.mockClear()
+  await click(en.back)
+  await until(() => expect(button('Madhya Pradesh (MP)')).toBeTruthy())
+  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(1)
+  files.delete(successorBase + 'gross/mp/index.json')
+  await click('Madhya Pradesh (MP)')
+  await until(() => expect(button('Tur')).toBeTruthy())
+  showCapture(predecessorCapture)
+  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(1)
+  expect(requests().filter((url) => url.endsWith(stableHealth))).toHaveLength(1)
+  await click(en.retry)
+  await until(() => expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(2))
 })
 
 it('omits the comparison capture header from an offline directory with a different saved release', async () => {

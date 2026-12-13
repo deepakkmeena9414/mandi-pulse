@@ -1,3 +1,13 @@
+/**
+ * The directory uses the latest validated catalogue. Crop and page links carry the
+ * displayed index's release, including a dated fallback, without replacing that catalogue.
+ * Check the pointer when entering without a live entry, reconnecting, or retrying.
+ * A retired shard uses that same check once unless a failed follow-up paused checks.
+ * Saved pages use the immutable release, state, crop and part path. Cold-entry aliases
+ * locate saved results, but the page selector stays within its displayed release.
+ * Retry is consumed on success. A failed Retry allows one check on later navigation
+ * outside the dated crop, then waits for a new Retry or reconnect.
+ */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Language, V2GrossIndex } from '../lib/contracts'
 import { loadV2Comparison, loadV2Details } from '../lib/v2-reader'
@@ -10,7 +20,17 @@ import { NationalChoices } from './NationalChoices'
 
 type Reader = typeof import('../lib/published-v2')
 type GrossPart = NonNullable<Awaited<ReturnType<Reader['loadGross']>>>
-type Result = { entry: V2Entry; index?: V2GrossIndex | null; part?: GrossPart | null; saved?: boolean; retry?: boolean }
+type Result = {
+  entry: V2Entry
+  index?: V2GrossIndex | null
+  part?: GrossPart | null
+  saved?: boolean
+  retry?: boolean
+  unavailable?: boolean
+}
+type Remembered = { route: string; result: Result }
+type CropScope = { route: string; entry: V2Entry; index: V2GrossIndex; saved?: boolean }
+type RetryCheck = { route: string; kind: 'explicit' | 'follow-up' | 'paused' }
 type Directory = Awaited<ReturnType<Reader['listSavedGross']>>
 
 function grossRoute(stateId?: string, cropId?: string, partId?: string) {
@@ -34,12 +54,11 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
   const directory = Array.isArray(value) ? value : undefined
   const result = value === 'error' || Array.isArray(value) ? undefined : value
   const dated = directory ? undefined : result?.entry ?? (offline ? undefined : entry)
-  const latest = useRef<{ from?: V2Entry; entry: V2Entry; saved?: boolean }>(undefined)
-  const lastGood = useRef<{ route: string; result: Result }>(undefined)
-  const fallbackCrop = useRef<{ route: string; entry: V2Entry; attempt: number }>(undefined)
+  const latest = useRef<{ from?: V2Entry; entry?: V2Entry; saved: boolean }>(undefined)
+  const lastGood = useRef<{ index?: Remembered; other?: Remembered }>({})
+  const cropScope = useRef<CropScope>(undefined)
   const needsCheck = useRef(offline)
-  const checkedAttempt = useRef(0)
-  const retryRoute = useRef<string>(undefined)
+  const retryCheck = useRef<RetryCheck>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
   const focused = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -54,22 +73,23 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
   useEffect(() => {
     let active = true
     if (offline) needsCheck.current = true
-    const fallback = cropId && fallbackCrop.current?.route === grossRoute(stateId, cropId) ? fallbackCrop.current : undefined
-    fallbackCrop.current = fallback
+    const scope = cropId && cropScope.current?.route === grossRoute(stateId, cropId) ? cropScope.current : undefined
+    cropScope.current = scope
+    const slot = stateId && !cropId ? 'index' : 'other'
     const save = (value: Result | Directory | 'error') => { if (active) setLoad({ route, value }) }
     void Promise.all([loadV2Comparison(), loadV2Details()]).then(async ([comparison, reader]) => {
       if (!active) return
       function show(result: Result) {
         if (!active) return
-        // The saved crop can reopen from its own cache. Keep the fallback index for Back.
-        if (!fallback || !result.saved) lastGood.current = { route, result }
+        lastGood.current[slot] = { route, result }
         save(result)
       }
       async function fromCache(retry = false) {
-        if (!active) return false
-        let result = lastGood.current?.route === route ? lastGood.current.result : undefined
+        const stored = lastGood.current[slot]
+        let result = stored?.route === route && (!scope || stored.result.entry.pointer.releaseId === scope.entry.pointer.releaseId)
+          ? stored.result : undefined
         if (!result && stateId && cropId) {
-          const cached = await reader.loadSavedGross(stateId, cropId, partId)
+          const cached = await reader.loadSavedGross(stateId, cropId, partId, scope)
           if (cached) result = { entry: cached.entry, part: cached, index: cached.index }
         }
         if (!active || !result) return false
@@ -77,7 +97,8 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
         return true
       }
       const previous = latest.current?.from === entry ? latest.current : undefined
-      let current = previous?.entry ?? entry
+      const catalogueEntry = previous?.entry ?? entry
+      let current = scope?.entry ?? catalogueEntry
       if (offline && !cropId) {
         const directory = await reader.listSavedGross()
         if (directory.some(({ state }) => !stateId || state.id === stateId) || !current) {
@@ -85,43 +106,57 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
           return
         }
       }
-      if (offline && await fromCache()) return
-      async function select(current: V2Entry, saved?: boolean, retry?: boolean) {
-        if (!active) return
-        if (!stateId) { show({ entry: current, saved, retry }); return }
-        const index = await reader.loadGrossIndex(current, stateId)
-        if (!active) return
-        const part = cropId && index ? await reader.loadGross(current, stateId, cropId, partId) : undefined
-        show({ entry: current, index, part, saved, retry })
-      }
-      let cached = offline || (previous?.saved ?? saved)
-      const retryRequested = attempt !== checkedAttempt.current
-      try {
-        if (fallback && (offline || !needsCheck.current) && fallback.attempt === attempt) {
-          await select(fallback.entry, true)
+      if (offline) {
+        if (await fromCache()) return
+        if (scope) {
+          save({ entry: scope.entry, index: scope.index, saved: true, unavailable: true })
           return
         }
-        if (!offline && (!current || needsCheck.current || !previous && saved || retryRequested)) {
-          const refreshed = await comparison.loadEntry().catch(() => undefined)
-          cached = !refreshed
-          current = refreshed ?? current
-          if (active) {
-            if (refreshed) {
-              checkedAttempt.current = attempt
-              fallbackCrop.current = undefined
-            }
-            needsCheck.current = false
-            if (current) latest.current = { from: entry, entry: current, saved: cached }
+      }
+
+      const requested = retryCheck.current
+      let checked = false
+      async function checkLatest() {
+        checked = true
+        const refreshed = await comparison.loadEntry().catch(() => undefined)
+        if (active) {
+          needsCheck.current = false
+          latest.current = { from: entry, entry: refreshed ?? catalogueEntry, saved: !refreshed }
+          if (refreshed) cropScope.current = undefined
+          if (retryCheck.current === requested) {
+            retryCheck.current = refreshed || !requested ? undefined
+              : { route: requested.route, kind: requested.kind === 'explicit' ? 'follow-up' : 'paused' }
           }
+        }
+        return refreshed
+      }
+      async function select(current: V2Entry, saved: boolean, retry = false) {
+        if (!active) return
+        const index = stateId ? await reader.loadGrossIndex(current, stateId) : undefined
+        if (!active) return
+        const part = stateId && cropId && index ? await reader.loadGross(current, stateId, cropId, partId) : undefined
+        show({ entry: current, index, part, saved, retry })
+      }
+
+      let cached = offline || Boolean(scope?.saved ?? previous?.saved ?? saved)
+      const followUp = requested?.kind === 'follow-up' && requested.route !== route && !scope?.saved
+      const paused = requested?.kind === 'paused'
+      try {
+        if (!offline && (needsCheck.current || !paused && !previous && (!entry || saved) && !scope?.saved ||
+            requested?.kind === 'explicit' || followUp)) {
+          const refreshed = await checkLatest()
+          current = refreshed ?? current
+          cached = !refreshed
         }
         if (!current) { if (!(await fromCache(!offline))) save('error'); return }
         try {
-          await select(current, cached, retryRequested && retryRoute.current === route && cached)
+          await select(current, cached, cached && requested?.route === route)
         } catch (error) {
-          if (!active || offline || cached || !(error instanceof comparison.V2LoadError) || error.code !== 'retired') throw error
-          const successor = await comparison.loadEntry()
-          if (active) latest.current = { from: entry, entry: successor }
-          await select(successor, false)
+          if (!active || offline || retryCheck.current?.kind === 'paused' || (checked && cached) ||
+              !(error instanceof comparison.V2LoadError) || error.code !== 'retired') throw error
+          const refreshed = await checkLatest()
+          if (!refreshed) throw error
+          await select(refreshed, false)
         }
       } catch {
         if (active && !(await fromCache(!offline))) save('error')
@@ -131,8 +166,15 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
   }, [route, attempt, stateId, cropId, partId, entry, saved, offline])
 
   function retry() {
-    retryRoute.current = route
+    retryCheck.current = { route, kind: 'explicit' }
     setAttempt(attempt + 1)
+  }
+
+  function openCrop(cropId: string, partId?: string) {
+    cropScope.current = result?.index
+      ? { route: grossRoute(stateId, cropId), entry: result.entry, index: result.index, saved: result.saved }
+      : undefined
+    window.location.hash = grossRoute(stateId, cropId, partId)
   }
 
   const states = directory
@@ -174,17 +216,13 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
         .map(({ crop }) => ({ ...crop, aliases: [crop.sourceLabel] }))}
         {...{ t, format, language }} categories searchLabel={t.searchCrop} choose={(id) => {
           const cached = directory.find(({ state, crop }) => state.id === stateId && crop.id === id)
-          window.location.hash = grossRoute(stateId, id, cached?.partId)
+          openCrop(id, cached?.partId)
         }} />
       : !result?.index && !part ? <p className="state-panel">{t.noStateReports}</p>
       : !cropId && result?.index ? <NationalChoices key={stateId} choices={result.index.crops.map((item) => ({
         ...item, aliases: [item.sourceLabel],
       }))} {...{ t, format, language }} categories releaseId={result.entry.pointer.releaseId}
-        searchLabel={t.searchCrop} choose={(id) => {
-          const route = grossRoute(stateId, id)
-          fallbackCrop.current = result.saved && result.retry ? { route, entry: result.entry, attempt } : undefined
-          window.location.hash = route
-        }} />
+        searchLabel={t.searchCrop} choose={openCrop} />
       : part ? <>
         {part.observations.map((row) => {
           const market = part.document.markets.find(({ id }) => id === row.marketId)!
@@ -197,10 +235,13 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
             <ObservationDate {...{ row, format, t }} />
           </article>
         })}
-        {parts.length > 1 && <label className="national-field">{t.reportedPages}<select value={part.document.partId}
-          onChange={({ target }) => { window.location.hash = grossRoute(stateId, cropId, target.value) }}>
-          {parts.map(({ id }, index) => <option key={id} value={id}>{format.number(index + 1)}</option>)}
-        </select></label>}
-      </> : <p className="state-panel">{t.noQuotes}</p>}
+      </> : <p className="state-panel" role={result?.unavailable ? 'status' : undefined}>
+        {result?.unavailable ? t.savedPageUnavailable : t.noQuotes}
+      </p>}
+    {(part || result?.unavailable) && cropId && parts.length > 1 && <label className="national-field">{t.reportedPages}
+      <select value={part?.document.partId ?? partId} onChange={({ target }) => openCrop(cropId, target.value)}>
+        {parts.map(({ id }, index) => <option key={id} value={id}>{format.number(index + 1)}</option>)}
+      </select>
+    </label>}
   </section>
 }

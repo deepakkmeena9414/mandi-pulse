@@ -1,0 +1,14 @@
+2026-12-12T17:01:49.015731Z ERROR codex_core::tools::router: error=apply_patch verification failed: Failed to find expected lines in ~/Desktop/mandi-pulse-worktrees/natrefresh/web/src/lib/v2-details.ts:
+export async function loadGross(entry: V2Entry, stateId: string, cropId: string, partId?: string) {
+  const key = grossSelectionKey(stateId, cropId, partId)
+  const state = knownState(entry, stateId)
+  const index = await loadGrossIndex(entry, stateId)
+  const part = grossPartRef(index, cropId, partId)
+  if (!part) return null
+  const { pointer } = entry
+  const result = await resource(`${pointer.basePath}gross/${stateId}/${cropId}/${part.id}.json`, v2RawLimits.detail,
+    { ...pointerScope(pointer), stateId, cropId, partId: part.id, }, // keep the immutable scope with the shard
+    (value) => check.grossPart(value, pointer, state, cropId, part.id, part.marketIds))
+  await save(key, { entry, index, document: result.document }, entry.checkedAt)
+  return result
+}

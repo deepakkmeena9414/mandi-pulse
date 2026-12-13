@@ -67,17 +67,25 @@ function grossSelectionKey(stateId: string, cropId: string, partId?: string) {
   return `gross-selection/${stateId}/${cropId}/${page}`
 }
 
-export async function loadGross(entry: V2Entry, stateId: string, cropId: string, partId?: string) {
-  const key = grossSelectionKey(stateId, cropId, partId)
-  const state = knownState(entry, stateId)
-  const index = await loadGrossIndex(entry, stateId)
+async function readGrossPart(entry: V2Entry, index: V2GrossIndex | null, stateId: string, cropId: string,
+  partId?: string, cacheOnly = false) {
   const part = grossPartRef(index, cropId, partId)
   if (!part) return null
+  const state = knownState(entry, stateId)
   const { pointer } = entry
-  const result = await resource(`${pointer.basePath}gross/${stateId}/${cropId}/${part.id}.json`, v2RawLimits.detail,
-    { ...pointerScope(pointer), stateId, cropId, partId: part.id },
-    (value) => check.grossPart(value, pointer, state, cropId, part.id, part.marketIds))
-  await save(key, { entry, index, document: result.document }, entry.checkedAt)
+  const path = `${pointer.basePath}gross/${stateId}/${cropId}/${part.id}.json`
+  const scope = { ...pointerScope(pointer), stateId, cropId, partId: part.id }
+  const validate = (value: unknown) => check.grossPart(value, pointer, state, cropId, part.id, part.marketIds)
+  if (!cacheOnly) return resource(path, v2RawLimits.detail, scope, validate)
+  const copy = await saved(`detail/${path}`, v2RawLimits.detail)
+  return copy === null ? null : verify(copy, path, scope, validate)
+}
+
+export async function loadGross(entry: V2Entry, stateId: string, cropId: string, partId?: string) {
+  const key = grossSelectionKey(stateId, cropId, partId)
+  const index = await loadGrossIndex(entry, stateId)
+  const result = await readGrossPart(entry, index, stateId, cropId, partId)
+  if (result) await save(key, { entry, index, document: result.document }, entry.checkedAt)
   return result
 }
 
@@ -102,11 +110,20 @@ async function readSavedGross(stateId: string, cropId: string, partId?: string) 
 }
 
 /** Gross prices can reopen cold offline without a saved district or entry request. */
-export async function loadSavedGross(stateId: string, cropId: string, partId?: string) {
+export async function loadSavedGross(stateId: string, cropId: string, partId?: string,
+  scope?: { entry: V2Entry; index: V2GrossIndex }) {
+  if (scope && scope.index.stateId === stateId && scope.index.releaseId === scope.entry.pointer.releaseId) {
+    const { entry, index } = scope
+    const part = await readGrossPart(entry, index, stateId, cropId, partId, true).catch(() => null)
+    if (part) return { entry, index, ...part, saved: true as const }
+  }
+  const matchesRelease = (result: Awaited<ReturnType<typeof readSavedGross>>) =>
+    result && (!scope || result.entry.pointer.releaseId === scope.entry.pointer.releaseId)
   const exact = await readSavedGross(stateId, cropId, partId)
-  if (exact || partId === undefined) return exact
+  if (matchesRelease(exact)) return exact
+  if (partId === undefined) return null
   const first = await readSavedGross(stateId, cropId)
-  return first?.document.partId === partId ? first : null
+  return matchesRelease(first) && first?.document.partId === partId ? first : null
 }
 
 /** List only independently validated saved gross crops in this app's cache. */
