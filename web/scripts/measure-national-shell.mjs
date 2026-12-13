@@ -150,7 +150,7 @@ const regionalPath = (path) => path.startsWith('regions/') ||
   /^assets\/(?:RegionArt|ImageCredits|region-manifest)-[^/]+\.js$/.test(path) ||
   /^assets\/RegionArt-[^/]+\.css$/.test(path)
 
-async function measure(browser, origin, workerScripts, precache, journey, language, theme, width, entry, worker) {
+async function measure(browser, origin, workerScripts, precache, journey, language, theme, width, entry, worker, hasRegion) {
   const context = await browser.newContext({ viewport: { width, height: 810 }, isMobile: true,
     hasTouch: true, colorScheme: theme, reducedMotion: 'reduce', serviceWorkers: worker ? 'allow' : 'block',
     timezoneId: 'Asia/Kolkata' })
@@ -206,7 +206,6 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     }
     const requests = []
     const installationRequests = []
-    const optionalRequests = []
     const regional = (url) => url.startsWith(origin + base) && regionalPath(url.slice((origin + base).length))
     const optional = (url) => regional(url) || /\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(url)
       || /\/assets\/Scene-[^/]+\.js$/.test(url)
@@ -220,8 +219,11 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     const scriptCount = workerScripts.length
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('request', (request) => {
-      if (request.url().startsWith(origin + base) && request.url() !== origin + base + 'sw.js') requests.push(request)
-      if (optional(request.url())) optionalRequests.push(request)
+      const started = performance.timeOrigin + performance.now()
+      const url = request.url()
+      if (url.startsWith(origin + base) && url !== origin + base + 'sw.js') {
+        requests.push({ request, started, isOptional: optional(url) })
+      }
     })
     context.on('response', (response) => {
       if (response.request().serviceWorker() && response.url() !== origin + base + 'sw.js') {
@@ -263,21 +265,31 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     } else {
       assert.equal(workerScripts.length, scriptCount, 'Worker traffic in the blocked context')
     }
-    await page.waitForLoadState('networkidle')
+    if (hasRegion) {
+      // The manual journey already reached networkidle on Welcome. Wait for Today's
+      // image requests explicitly, even when their response headers are still pending.
+      await page.locator('.today .place-line').waitFor({ state: 'attached' })
+      const images = await page.locator('.today .place-viewport img').evaluateAll(
+        (nodes) => nodes.map((img) => img.currentSrc || img.src),
+      )
+      await Promise.all(images.map((url) => requests.some(({ request }) => request.url() === url)
+        ? undefined : page.waitForRequest(url)))
+    }
     assert.deepEqual(errors, [], 'Page errors during comparison')
     const paintTime = paint.origin + paint.painted
-    for (const request of optionalRequests) {
-      const started = request.timing().startTime - paint.origin
+    for (const { request, started, isOptional } of requests) {
+      if (!isOptional) continue
       const pathname = new URL(request.url()).pathname
       // Welcome has its own comparison sample. Only regional work while that painted screen
       // is still mounted can precede the selected comparison.
-      const paintedWelcome = regional(request.url()) && started >= paint.welcomePainted && started < paint.welcomeEnded
-      assert(paintedWelcome || started >= paint.painted,
+      const sinceNavigation = started - paint.origin
+      const paintedWelcome = regional(request.url()) && sinceNavigation >= paint.welcomePainted && sinceNavigation < paint.welcomeEnded
+      assert(paintedWelcome || started >= paintTime,
         `Optional artwork or code requested before comparison paint: ${pathname}`)
     }
     // A request started before useful paint is foreground even if its body arrives later.
-    const foreground = requests.filter((request) => !optional(request.url()) || request.timing().startTime < paintTime)
-    const entries = await Promise.all(foreground.map(async (request) => {
+    const foreground = requests.filter(({ started, isOptional }) => !isOptional || started < paintTime)
+    const entries = await Promise.all(foreground.map(async ({ request }) => {
       const response = await request.response()
       const name = new URL(request.url()).pathname.slice(base.length) || 'index.html'
       assert(response?.ok(), `Foreground request failed: ${name} (${response?.status() ?? 'no response'})`)
@@ -458,6 +470,7 @@ async function run() {
   const worker = readFileSync(join(dist, 'sw.js'))
   const precache = JSON.parse(/^const shell = (\[.*\])$/m.exec(worker.toString('utf8'))[1])
   assert(!precache.some(regionalPath), 'Regional assets and code must stay out of install precache')
+  const regions = existsSync(join(dist, 'regions/manifest.json')) ? json(dist, 'regions/manifest.json') : {}
   const workerScripts = []
   const server = await startServer(dist, data, workerScripts)
   const origin = `http://127.0.0.1:${server.address().port}`
@@ -473,7 +486,8 @@ async function run() {
             const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH,
               args: values['single-process'] ? launchArgs : [] })
             try {
-              results.push(await measure(browser, origin, workerScripts, precache, journey, language, theme, width, entry, enabled))
+              results.push(await measure(browser, origin, workerScripts, precache, journey, language, theme, width,
+                entry, enabled, Object.hasOwn(regions, journey.stateId)))
             } finally {
               await browser.close()
             }

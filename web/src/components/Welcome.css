@@ -1,8 +1,8 @@
 .welcome { display: grid; gap: 16px; align-items: start; }
 .welcome .place-heading { display: grid; gap: 8px; }
 .welcome h1 { font-size: clamp(2rem, 1.4rem + 3vw, 4.1rem); }
-.welcome-intro { position: relative; }
 .welcome-place { position: absolute; inset: auto auto 10px 10px; }
+.place-slot:not(:empty) + span { display: none; }
 .welcome-intro p { max-width: 48ch; }
 .welcome-setup { background: var(--card); border-radius: var(--radius-panel); padding: 16px; }
 .welcome-data { justify-self: start; }

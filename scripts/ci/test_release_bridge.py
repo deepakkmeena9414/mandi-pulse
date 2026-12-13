@@ -268,6 +268,39 @@ class BridgeTests(unittest.TestCase):
             self.assertTrue(self.prepare(rollback, pin=original))
         self.assert_photo_removed_on_rollback(rollback, original, {checksum}, art, photo, place)
 
+    def test_recorded_withdrawal_survives_a_truncated_expired_pair(self):
+        self.photo_pair(compact=False)
+        expired = self.served(bridge.RETENTION)["pair"]
+        full, art, photo, place, small = self.photo_pair(compact=True)
+        intact = self.served(bridge.RETENTION)["pair"]
+        compact = bridge.sha256(self.served(Path(small))).hexdigest()
+        withdrawn = {full, compact}
+        policy = self.root / "withdrawn.json"
+        write_json(policy, [compact])
+        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+            record = self.deploy("pilot", shell="withdrawal")
+        self.assertEqual(record["withdrawnPhotoGroups"], [sorted(withdrawn)])
+
+        self.now += bridge.ROLLOUT_WINDOW + bridge.SHELL_RETENTION + timedelta(minutes=1)
+        archive = self.assets[f"data-archive-{bridge.PAIR_ASSET.fullmatch(expired)[1]}"]
+        metadata, data = archive[expired]
+        archive[expired] = metadata, data[:32]
+        write_json(policy, [])
+        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+            # The fresh candidate advertises the original photo again.
+            self.photo_pair(compact=True)
+            record = self.served(bridge.RETENTION)
+            self.assertNotIn(expired, {row["asset"] for row in record["recentShells"]})
+            self.assertEqual(record["withdrawnPhotoGroups"], [sorted(withdrawn)])
+            self.assertFalse((self.live / photo).exists())
+            self.assertFalse((self.live / small).exists())
+            rollback = self.root / "rollback"
+            rollback.mkdir()
+            self.assertTrue(self.prepare(rollback, pin=intact))
+        self.assert_photo_removed_on_rollback(rollback, intact, withdrawn, art, photo, place)
+        self.assertEqual(self.served(bridge.RETENTION)["withdrawnPhotoGroups"], [sorted(withdrawn)])
+        self.assertFalse((rollback / small).exists())
+
     def assert_photo_removed_on_rollback(self, rollback, original, withdrawn, art, photo, place):
         self.live = rollback
         record = self.served(bridge.RETENTION)

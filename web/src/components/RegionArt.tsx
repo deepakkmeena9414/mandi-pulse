@@ -94,10 +94,9 @@ function Backdrop({ asset, language, photoAllowed, cached }: {
 }
 
 /** Mount inside an after-paint slot. Only the selected region can be requested. */
-export default function RegionArt({ stateId, language, cachedPlace }: {
-  stateId: string; language: Language; cachedPlace?: string
+export default function RegionArt({ stateId, language, cacheOnly }: {
+  stateId: string; language: Language; cacheOnly?: boolean
 }) {
-  const cacheOnly = cachedPlace !== undefined
   const asset = useRegionManifest(!cacheOnly)?.[stateId]
   const photoAllowed = useSyncExternalStore(watchConnection, allowPhoto)
   const [cached, setCached] = useState<{ stateId: string; data: CachedRegion }>()
@@ -112,7 +111,7 @@ export default function RegionArt({ stateId, language, cachedPlace }: {
   if (cacheOnly) {
     const data = cached?.stateId === stateId ? cached.data : undefined
     return data ? <Backdrop key={`${stateId}/${photoAllowed}`} asset={data.asset} language={language} photoAllowed={photoAllowed} cached={data} />
-      : cachedPlace ? <span className="chip welcome-place">{cachedPlace}</span> : null
+      : null
   }
   return asset ? <Backdrop key={`${stateId}/${photoAllowed}`} asset={asset} language={language} photoAllowed={photoAllowed} /> : null
 }

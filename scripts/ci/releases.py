@@ -901,40 +901,63 @@ def regional_photos(entry: dict) -> set[str]:
     return paths
 
 
+def recorded_photo_groups(record: dict, withdrawn: set[str]) -> list[set[str]]:
+    if "withdrawnPhotoGroups" not in record:
+        return []  # Older records carry the flat blocklist only.
+    groups = record["withdrawnPhotoGroups"]
+    if not isinstance(groups, list):
+        raise ValueError("Invalid withdrawn photo groups")
+    groups = [photo_hashes(group) for group in groups]
+    if (any(not group for group in groups) or set().union(*groups) != withdrawn
+            or sum(map(len, groups)) != len(withdrawn)):
+        raise ValueError("Invalid withdrawn photo groups")
+    return groups
+
+
 def resolve_photo_withdrawals(candidate: Path, shell: dict[str, str], cache: BundleCache,
-                              withdrawn: set[str]) -> set[str]:
+                              withdrawn: set[str], recorded: list[set[str]]) -> list[list[str]]:
     if not withdrawn:
-        return withdrawn
+        return []
 
     companions = defaultdict(set)
+
+    def link(variants: set[str]) -> None:
+        for checksum in variants:
+            companions[checksum].update(variants - {checksum})
 
     def link_variants(site: Path, verified: dict[str, str]) -> None:
         if REGIONAL_MANIFEST not in verified:
             return
         for entry in read_json(site / REGIONAL_MANIFEST).values():
-            variants = {verified[path] for path in regional_photos(entry)}
-            for checksum in variants:
-                companions[checksum].update(variants - {checksum})
+            link({verified[path] for path in regional_photos(entry)})
 
+    for group in recorded:
+        link(group)
     link_variants(candidate, shell)
     for name, root in cache.roots.items():
         if PAIR_ASSET.fullmatch(name):
             link_variants(root, cache.inventories[name])
-    for name in cache.storage.archived_pairs():
-        if name in cache.roots:
-            continue
-        # Verify every historical pair, but keep only the pairs the assembly actually uses.
-        with TemporaryDirectory(dir=cache.root) as directory:
-            archive = BundleCache(cache.storage, Path(directory), require_shell=True)
-            link_variants(archive.restore(name), archive.inventories[name])
+    if withdrawn - set().union(*recorded):
+        for name in cache.storage.archived_pairs():
+            if name in cache.roots:
+                continue
+            # A new withdrawal needs historical associations. Later runs use the verified groups.
+            with TemporaryDirectory(dir=cache.root) as directory:
+                archive = BundleCache(cache.storage, Path(directory), require_shell=True)
+                link_variants(archive.restore(name), archive.inventories[name])
 
-    resolved = set(withdrawn)
-    pending = list(withdrawn)
-    while pending:
-        linked = companions.get(pending.pop(), set()) - resolved
-        resolved.update(linked)
-        pending.extend(linked)
-    return resolved
+    groups = []
+    remaining = set(withdrawn)
+    while remaining:
+        pending = [remaining.pop()]
+        group = set(pending)
+        while pending:
+            linked = companions[pending.pop()] - group
+            group.update(linked)
+            pending.extend(linked)
+        remaining.difference_update(group)
+        groups.append(sorted(group))
+    return sorted(groups)
 
 
 def shell_inventory(site: Path, required: bool) -> dict[str, str]:
@@ -1286,6 +1309,7 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
     check_served_pointers(served, origin)
     old = old or {}
     known_withdrawals = photo_hashes(old.get("withdrawnPhotoHashes", []))
+    known_photo_groups = recorded_photo_groups(old, known_withdrawals)
     withdrawn = read_withdrawals(WITHDRAWAL_LIST) | known_withdrawals
     with (TemporaryDirectory(dir=site.parent) as temporary,
           report_failed_assembly(Path(temporary) / "assembled", site)):
@@ -1322,7 +1346,8 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
                 head = chains["v1"][0]
                 legacy_pair = recover_legacy_pair(cache, served, data_source, head, now)
                 head["asset"] = legacy_pair
-        withdrawn = resolve_photo_withdrawals(candidate, shell, cache, withdrawn)
+        photo_groups = resolve_photo_withdrawals(candidate, shell, cache, withdrawn, known_photo_groups)
+        withdrawn = {checksum for group in photo_groups for checksum in group}
         shell = copy_shell(candidate, output, shell, withdrawn)
         sources = {"v1": data_source}
         frozen_pair = None
@@ -1370,12 +1395,13 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
                       and now.astimezone(IST).date() >= parse_iso_date(bridge["sunset"]))
         changed = (old.get("pair") != pair or pin != old.get("pin") or bool(expiry_due)
                    or freeze != old.get("frozen", False) or frozen_pair != old.get("frozenPilotPair")
-                   or withdrawn != known_withdrawals)
+                   or photo_groups != old.get("withdrawnPhotoGroups", []))
         record = retention_plan(old, chains, pair, ids, pilot_key, now, pin, retire, freeze) if changed else dict(old)
         if freeze:
             record["frozenPilotPair"] = frozen_pair
         if withdrawn:
             record["withdrawnPhotoHashes"] = sorted(withdrawn)
+            record["withdrawnPhotoGroups"] = photo_groups
         record["shellDigest"] = digest(shell)
         recent_shells, previous, pending_until = retained_shells(
             cache, old, record["shellDigest"], legacy_pair, pair, now)

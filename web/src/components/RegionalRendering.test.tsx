@@ -91,7 +91,7 @@ it.each([true, false])('loads only artwork in the active Welcome cache (photo pr
   })
   vi.stubGlobal('caches', { keys: async () => [old, current], match })
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
-  await act(async () => root.render(<RegionArt stateId="mp" language="hi" cachedPlace="वेधशाला, उज्जैन" />))
+  await act(async () => root.render(<RegionArt stateId="mp" language="hi" cacheOnly />))
 
   expect(fetch).not.toHaveBeenCalled()
   expect(match).toHaveBeenCalledWith(base + entries.mp.photoSmall.path, { cacheName: current })

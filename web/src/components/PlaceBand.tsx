@@ -6,19 +6,20 @@ import { PanelBoundary } from './LazyPanel'
 
 const RegionArt = lazy(() => import('./RegionArt'))
 
-export function PlaceBand({ children, stateId, language, enabled = true, cachedPlace }: {
+export function PlaceBand({ children, stateId, language, enabled, placeLabel }: {
   children: ReactNode
   stateId: string
   language: Language
   enabled?: boolean
-  cachedPlace?: string
+  placeLabel?: ReactNode
 }) {
   return <div className="place-band">
     <div className="place-heading">{children}</div>
     {__REGION_ART__ && <AfterPaint className="place-slot" enabled={enabled} idle>
       <PanelBoundary fallback={null}><Suspense fallback={null}>
-        <RegionArt stateId={stateId} language={language} cachedPlace={cachedPlace} />
+        <RegionArt stateId={stateId} language={language} cacheOnly={placeLabel !== undefined} />
       </Suspense></PanelBoundary>
     </AfterPaint>}
+    {placeLabel}
   </div>
 }
