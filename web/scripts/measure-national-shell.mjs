@@ -12,7 +12,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { gzipSync } from 'node:zlib'
 import { decode } from '@jridgewell/sourcemap-codec'
-import { chromium } from 'playwright-core'
+import { chromium, errors as playwrightErrors } from 'playwright-core'
 import { build } from 'vite'
 
 const web = fileURLToPath(new URL('..', import.meta.url))
@@ -150,7 +150,26 @@ const regionalPath = (path) => path.startsWith('regions/') ||
   /^assets\/(?:RegionArt|ImageCredits|region-manifest)-[^/]+\.js$/.test(path) ||
   /^assets\/RegionArt-[^/]+\.css$/.test(path)
 
-async function measure(browser, origin, workerScripts, precache, journey, language, theme, width, entry, worker, hasRegion) {
+async function waitForRegionRequests(page, origin, region, requests) {
+  if (!region) return
+  const waitFor = async (paths) => {
+    const urls = new Set(paths.filter(Boolean).map((path) => origin + base + path))
+    const matches = (request) => urls.has(request.url())
+    if (!urls.size || requests.some(({ request }) => matches(request))) return
+    try {
+      await page.waitForRequest(matches, { timeout: 5_000 })
+    } catch (error) {
+      if (!(error instanceof playwrightErrors.TimeoutError)) throw error
+    }
+  }
+  // Single-size baseline shells can show just the drawing. Current shells can
+  // request both layers, with the photo omitted on constrained connections.
+  const photos = [region.photo, region.photoSmall?.path]
+  if (region.photoSmall) await Promise.all([waitFor([region.art]), waitFor(photos)])
+  else await waitFor([region.art, region.photo])
+}
+
+async function measure(browser, origin, workerScripts, precache, journey, language, theme, width, entry, worker, region) {
   const context = await browser.newContext({ viewport: { width, height: 810 }, isMobile: true,
     hasTouch: true, colorScheme: theme, reducedMotion: 'reduce', serviceWorkers: worker ? 'allow' : 'block',
     timezoneId: 'Asia/Kolkata' })
@@ -197,18 +216,29 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     }, { settings: initialSettings, fixedTime, origin })
     const page = await context.newPage()
     page.setDefaultTimeout(20_000)
+    const regional = (url) => url.startsWith(origin + base) && regionalPath(url.slice((origin + base).length))
+    const optional = (url) => regional(url) || /\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(url)
+      || /\/assets\/Scene-[^/]+\.js$/.test(url)
+    const cdp = await context.newCDPSession(page)
+    const browserStarts = new Map()
+    let browserEpoch
+    cdp.on('Network.requestWillBeSent', ({ request, timestamp, wallTime }) => {
+      if (!request.url.startsWith(origin + base) || !Number.isFinite(timestamp)) return
+      // The paired wall time aligns Chromium's monotonic clock with performance.timeOrigin.
+      if (Number.isFinite(wallTime)) browserEpoch ??= (wallTime - timestamp) * 1_000
+      if (browserEpoch === undefined || !optional(request.url)) return
+      const key = `${request.method} ${request.url}`
+      if (!browserStarts.has(key)) browserStarts.set(key, [])
+      browserStarts.get(key).push(browserEpoch + timestamp * 1_000)
+    })
+    await cdp.send('Network.enable')
     if (values.throttle) {
-      const cdp = await context.newCDPSession(page)
-      await cdp.send('Network.enable')
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
       await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 400,
         downloadThroughput: 50_000, uploadThroughput: 50_000, connectionType: 'cellular3g' })
     }
     const requests = []
     const installationRequests = []
-    const regional = (url) => url.startsWith(origin + base) && regionalPath(url.slice((origin + base).length))
-    const optional = (url) => regional(url) || /\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(url)
-      || /\/assets\/Scene-[^/]+\.js$/.test(url)
     const errors = []
     const navigations = []
     page.on('framenavigated', (frame) => {
@@ -265,26 +295,22 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     } else {
       assert.equal(workerScripts.length, scriptCount, 'Worker traffic in the blocked context')
     }
-    if (hasRegion) {
-      // The manual journey already reached networkidle on Welcome. Wait for Today's
-      // image requests explicitly, even when their response headers are still pending.
-      await page.locator('.today .place-line').waitFor({ state: 'attached' })
-      const images = await page.locator('.today .place-viewport img').evaluateAll(
-        (nodes) => nodes.map((img) => img.currentSrc || img.src),
-      )
-      await Promise.all(images.map((url) => requests.some(({ request }) => request.url() === url)
-        ? undefined : page.waitForRequest(url)))
-    }
+    await waitForRegionRequests(page, origin, region, requests)
+    // The Playwright request event may precede delivery to this CDP session.
+    await cdp.send('Runtime.evaluate', { expression: '0' })
     assert.deepEqual(errors, [], 'Page errors during comparison')
     const paintTime = paint.origin + paint.painted
-    for (const { request, started, isOptional } of requests) {
+    for (const row of requests) {
+      const { request, isOptional } = row
       if (!isOptional) continue
+      // Match repeated requests to the same URL in request order.
+      row.started = browserStarts.get(`${request.method()} ${request.url()}`)?.shift() ?? row.started
       const pathname = new URL(request.url()).pathname
       // Welcome has its own comparison sample. Only regional work while that painted screen
       // is still mounted can precede the selected comparison.
-      const sinceNavigation = started - paint.origin
+      const sinceNavigation = row.started - paint.origin
       const paintedWelcome = regional(request.url()) && sinceNavigation >= paint.welcomePainted && sinceNavigation < paint.welcomeEnded
-      assert(paintedWelcome || started >= paintTime,
+      assert(paintedWelcome || row.started >= paintTime,
         `Optional artwork or code requested before comparison paint: ${pathname}`)
     }
     // A request started before useful paint is foreground even if its body arrives later.
@@ -487,7 +513,7 @@ async function run() {
               args: values['single-process'] ? launchArgs : [] })
             try {
               results.push(await measure(browser, origin, workerScripts, precache, journey, language, theme, width,
-                entry, enabled, Object.hasOwn(regions, journey.stateId)))
+                entry, enabled, regions[journey.stateId]))
             } finally {
               await browser.close()
             }
