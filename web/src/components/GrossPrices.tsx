@@ -1,10 +1,12 @@
 /**
  * The directory uses the latest validated catalogue. Crop and page links carry the
  * displayed index's release, including a dated fallback, without replacing that catalogue.
+ * If a crop download fails, reopen the last validated saved copy with its own dates.
  * Check the pointer when entering without a live entry, reconnecting, or retrying.
  * A retired shard uses that same check once unless a failed follow-up paused checks.
  * Saved pages use the immutable release, state, crop and part path. Cold-entry aliases
- * locate saved results, but the page selector stays within its displayed release.
+ * locate saved results. Page-selector navigation keeps its source release and index
+ * until a replacement page loads, including through reconnect and download failure.
  * Retry is consumed on success. A failed Retry allows one check on later navigation
  * outside the dated crop, then waits for a new Retry or reconnect.
  */
@@ -29,7 +31,7 @@ type Result = {
   unavailable?: boolean
 }
 type Remembered = { route: string; result: Result }
-type CropScope = { route: string; entry: V2Entry; index: V2GrossIndex; saved?: boolean }
+type CropScope = { route: string; entry: V2Entry; index: V2GrossIndex; saved?: boolean; fromSelector: boolean }
 type RetryCheck = { route: string; kind: 'explicit' | 'follow-up' | 'paused' }
 type Directory = Awaited<ReturnType<Reader['listSavedGross']>>
 
@@ -74,6 +76,7 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
     let active = true
     if (offline) needsCheck.current = true
     const scope = cropId && cropScope.current?.route === grossRoute(stateId, cropId) ? cropScope.current : undefined
+    const pageScope = scope?.fromSelector ? scope : undefined
     cropScope.current = scope
     const slot = stateId && !cropId ? 'index' : 'other'
     const save = (value: Result | Directory | 'error') => { if (active) setLoad({ route, value }) }
@@ -86,15 +89,26 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
       }
       async function fromCache(retry = false) {
         const stored = lastGood.current[slot]
-        let result = stored?.route === route && (!scope || stored.result.entry.pointer.releaseId === scope.entry.pointer.releaseId)
+        let result = stored?.route === route && (!cropId || stored.result.part) &&
+          (!pageScope || stored.result.entry.pointer.releaseId === pageScope.entry.pointer.releaseId)
           ? stored.result : undefined
         if (!result && stateId && cropId) {
-          const cached = await reader.loadSavedGross(stateId, cropId, partId, scope)
+          const cached = retry && !pageScope && partId === undefined
+            ? await reader.loadLastSavedGross(stateId, cropId)
+            : await reader.loadSavedGross(stateId, cropId, partId, pageScope)
           if (cached) result = { entry: cached.entry, part: cached, index: cached.index }
         }
         if (!active || !result) return false
         show({ ...result, saved: true, retry })
         return true
+      }
+      function showUnavailablePage(retry = false) {
+        if (!pageScope) return false
+        save({ entry: pageScope.entry, index: pageScope.index, saved: true, unavailable: true, retry })
+        return true
+      }
+      async function recover() {
+        if (!(await fromCache(!offline)) && !showUnavailablePage(!offline)) save('error')
       }
       const previous = latest.current?.from === entry ? latest.current : undefined
       const catalogueEntry = previous?.entry ?? entry
@@ -106,13 +120,7 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
           return
         }
       }
-      if (offline) {
-        if (await fromCache()) return
-        if (scope) {
-          save({ entry: scope.entry, index: scope.index, saved: true, unavailable: true })
-          return
-        }
-      }
+      if (offline && (await fromCache() || showUnavailablePage())) return
 
       const requested = retryCheck.current
       let checked = false
@@ -122,7 +130,6 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
         if (active) {
           needsCheck.current = false
           latest.current = { from: entry, entry: refreshed ?? catalogueEntry, saved: !refreshed }
-          if (refreshed) cropScope.current = undefined
           if (retryCheck.current === requested) {
             retryCheck.current = refreshed || !requested ? undefined
               : { route: requested.route, kind: requested.kind === 'explicit' ? 'follow-up' : 'paused' }
@@ -135,6 +142,9 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
         const index = stateId ? await reader.loadGrossIndex(current, stateId) : undefined
         if (!active) return
         const part = stateId && cropId && index ? await reader.loadGross(current, stateId, cropId, partId) : undefined
+        if (!active) return
+        if (pageScope && !part) { await recover(); return }
+        if (scope && part && index) cropScope.current = { ...scope, entry: current, index, saved }
         show({ entry: current, index, part, saved, retry })
       }
 
@@ -148,7 +158,7 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
           current = refreshed ?? current
           cached = !refreshed
         }
-        if (!current) { if (!(await fromCache(!offline))) save('error'); return }
+        if (!current) { await recover(); return }
         try {
           await select(current, cached, cached && requested?.route === route)
         } catch (error) {
@@ -159,7 +169,7 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
           await select(refreshed, false)
         }
       } catch {
-        if (active && !(await fromCache(!offline))) save('error')
+        if (active) await recover()
       }
     }).catch(() => save('error'))
     return () => { active = false }
@@ -170,9 +180,9 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
     setAttempt(attempt + 1)
   }
 
-  function openCrop(cropId: string, partId?: string) {
+  function openCrop(cropId: string, partId?: string, fromSelector = false) {
     cropScope.current = result?.index
-      ? { route: grossRoute(stateId, cropId), entry: result.entry, index: result.index, saved: result.saved }
+      ? { route: grossRoute(stateId, cropId), entry: result.entry, index: result.index, saved: result.saved, fromSelector }
       : undefined
     window.location.hash = grossRoute(stateId, cropId, partId)
   }
@@ -236,10 +246,10 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
           </article>
         })}
       </> : <p className="state-panel" role={result?.unavailable ? 'status' : undefined}>
-        {result?.unavailable ? t.savedPageUnavailable : t.noQuotes}
+        {result?.unavailable ? (offline ? t.savedPageUnavailable : t.errorBody) : t.noQuotes}
       </p>}
     {(part || result?.unavailable) && cropId && parts.length > 1 && <label className="national-field">{t.reportedPages}
-      <select value={part?.document.partId ?? partId} onChange={({ target }) => openCrop(cropId, target.value)}>
+      <select value={part?.document.partId ?? partId} onChange={({ target }) => openCrop(cropId, target.value, true)}>
         {parts.map(({ id }, index) => <option key={id} value={id}>{format.number(index + 1)}</option>)}
       </select>
     </label>}

@@ -1156,6 +1156,94 @@ it('keeps offline page selection in the displayed release when another release s
   expect(requests()).toEqual([])
 })
 
+it('reopens the dated saved crop when the successor download fails from the crop list', async () => {
+  history.replaceState(null, '', '/#/reported/mp/tur')
+  await open()
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  showCapture(predecessorCapture)
+  await act(async () => root.unmount())
+  root = createRoot(host)
+
+  publishSuccessor()
+  const indexPath = 'gross/mp/index.json'
+  const partPath = 'gross/mp/tur/001.json'
+  put(successorBase + indexPath, { ...fixture<V2GrossIndex>(base + indexPath), releaseId: 'b'.repeat(64) })
+  files.set(successorBase + partPath, null)
+  history.replaceState(null, '', '/#/reported/mp')
+  await open()
+  await until(() => expect(button('Tur')).toBeTruthy())
+  showCapture(successorCapture)
+  fetchFile.mockClear()
+  await click('Tur')
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  showCapture(predecessorCapture)
+  expect(host.textContent).toContain('Cached as of')
+  expect(button(en.retry)).toBeTruthy()
+  expect(requests()).toEqual([expect.stringContaining(successorBase + partPath)])
+
+  put(successorBase + partPath, { ...fixture<V2GrossPart>(base + partPath), releaseId: 'b'.repeat(64) })
+  await click(en.retry)
+  await until(() => showCapture(successorCapture))
+  expect(host.textContent).not.toContain('Cached as of')
+  expect(host.textContent).not.toContain(en.retry)
+})
+
+it('keeps the page selector and its release through a failed reconnect and another disconnect', async () => {
+  history.replaceState(null, '', '/#/reported/mp/tur')
+  await open()
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  showCapture(predecessorCapture)
+  await act(async () => root.unmount())
+  root = createRoot(host)
+
+  publishSuccessor()
+  giveTurTwoPages()
+  for (const path of ['gross/mp/index.json', 'gross/mp/tur/002.json']) {
+    files.set(successorBase + path, files.get(base + path)!.replaceAll('a'.repeat(64), 'b'.repeat(64)))
+  }
+  const missingPage = successorBase + 'gross/mp/tur/001.json'
+  files.set(missingPage, null)
+  history.replaceState(null, '', '/#/reported/mp/tur/002')
+  await open()
+  await until(() => expect(host.querySelector('select')?.value).toBe('002'))
+
+  const choosePage = (id: string) => act(async () => {
+    const selector = host.querySelector('select')!
+    selector.value = id
+    selector.dispatchEvent(new Event('change', { bubbles: true }))
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  online = false
+  await act(async () => window.dispatchEvent(new Event('offline')))
+  await choosePage('001')
+  await until(() => expect(host.textContent).toContain(en.savedPageUnavailable))
+  showCapture(successorCapture)
+  const selector = host.querySelector('select')!
+
+  fetchFile.mockClear()
+  online = true
+  await act(async () => window.dispatchEvent(new Event('online')))
+  await until(() => expect(button(en.retry)).toBeTruthy())
+  expect(requests()).toContainEqual(expect.stringContaining(missingPage))
+  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(1)
+  expect(host.querySelector('select')).toBe(selector)
+  expect(selector.value).toBe('001')
+  expect(host.querySelector('.national-gross article')).toBeNull()
+  showCapture(successorCapture)
+
+  fetchFile.mockClear()
+  online = false
+  await act(async () => window.dispatchEvent(new Event('offline')))
+  await until(() => expect(host.textContent).toContain(en.savedPageUnavailable))
+  expect(host.querySelector('select')).toBe(selector)
+  expect(host.querySelector('.national-gross article')).toBeNull()
+  showCapture(successorCapture)
+  await choosePage('002')
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  showCapture(successorCapture)
+  expect(requests()).toEqual([])
+})
+
 it('checks once on Back after a failed Retry and picks up the rolled-back catalogue', async () => {
   await openReportedIndex()
   publishSuccessor()
