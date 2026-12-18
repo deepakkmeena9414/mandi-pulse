@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 
 from scripts.regions.fetch_commons import (
     FILE_PAGE, PHOTO_LIMIT, PUBLIC, SITE_LIMIT, Commons, NoRedirect, accepted_licence,
-    candidate_metadata, canonical_json, image_size, stage, state_ids, subjects, without_metadata,
+    candidate_metadata, canonical_json, encode_jpeg, image_size, stage, state_ids, subjects, without_metadata,
 )
 from scripts.regions import publish_review
 from scripts.regions.publish_review import CREDITS, REVIEW, SMALL_LIMIT, asset_metadata, inventory, small_photo
@@ -116,6 +116,8 @@ class PublishedImageryTests(unittest.TestCase):
         self.assertEqual(CREDITS.read_text(), inventory(self.manifest, self.review))
 
     def test_photo_requires_reviewed_names_in_both_languages(self):
+        if not self.review:
+            self.skipTest("No reviewed photos")
         state, approved = next(iter(self.review.items()))
         photo = (PUBLIC.parent / self.manifest[state]["photo"]).read_bytes()
         for place in (None, {"en": "Place"}, {"en": "Place", "hi": " "}):
@@ -123,11 +125,13 @@ class PublishedImageryTests(unittest.TestCase):
                 asset_metadata({**approved["candidate"], "place": place}, photo, state)
 
     @unittest.skipUnless(shutil.which("sips"), "macOS JPEG encoder unavailable")
-    def test_generates_a_compact_jpeg_from_reviewed_local_bytes(self):
-        state = "mp"
-        entry = self.manifest[state]
-        original = (PUBLIC.parent / entry["photo"]).read_bytes()
-        variant, data = small_photo(original, state, entry["height"], {})
+    def test_generates_a_compact_jpeg_from_local_fixture(self):
+        # Use original project artwork so no withdrawal can invalidate the encoder fixture.
+        state = "fixture"
+        with tempfile.TemporaryDirectory() as directory:
+            original, _, height = encode_jpeg(PUBLIC.parent / "icon-512.png", Path(directory) / "fixture.jpg",
+                                              1280, PHOTO_LIMIT)
+        variant, data = small_photo(original, state, height, {})
         self.assertEqual(variant["width"], 640)
         self.assertEqual(image_size(data), ("jpeg", 640, variant["height"]))
         self.assertLessEqual(len(data), SMALL_LIMIT)
@@ -135,7 +139,7 @@ class PublishedImageryTests(unittest.TestCase):
         self.assertEqual(variant["path"], f"regions/photo/{state}-{hashlib.sha256(data).hexdigest()[:10]}.jpg")
 
     def test_rights_holder_removal_records_both_hashes_and_blocks_republishing(self):
-        state = next(iter(self.review), None)
+        state = "mp" if "mp" in self.review else next(iter(self.review), None)
         if state is None:
             self.skipTest("No published photo is available for the offline round trip")
         with tempfile.TemporaryDirectory() as directory:

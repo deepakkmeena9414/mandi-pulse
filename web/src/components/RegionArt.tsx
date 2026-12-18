@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Language } from '../lib/contracts'
-import { readCachedRegion } from '../lib/cached-region'
-import type { CachedRegion } from '../lib/cached-region'
+import type { CachedManifest } from '../lib/cached-region'
+import { readCachedRegion } from '../lib/cached-artwork'
+import type { CachedRegion } from '../lib/cached-artwork'
 import { observePlaceMotion } from '../lib/place-motion'
 import { useRegionManifest } from '../lib/region-manifest'
 import type { RegionAsset } from '../lib/region-manifest'
@@ -79,7 +80,7 @@ function Backdrop({ asset, language, photoAllowed, cached }: {
       <div className="place-perspective"><div className="place-tilt">
         {photo && small && asset.photo && <picture className="place-photo">
           {!cached && <source media="(min-width: 768px) and (pointer: fine)" srcSet={`${photo} ${small.width}w, ${base + asset.photo} ${asset.width}w`}
-            sizes="(min-width: 928px) 896px, calc(100vw - 32px)" />}
+            sizes="(min-width: 928px) 896px, (min-width: 880px) calc(100vw - 32px), calc(34rem - 32px)" />}
           <img src={photo} srcSet={cached ? undefined : `${photo} ${small.width}w`} sizes="100vw" alt=""
             width={small.width} height={small.height} decoding="async" fetchPriority="low"
             onLoad={(event) => reveal(event.currentTarget)} onError={() => setPhotoState('failed')} />
@@ -95,7 +96,7 @@ function Backdrop({ asset, language, photoAllowed, cached }: {
 
 /** Mount inside an after-paint slot. Only the selected region can be requested. */
 export default function RegionArt({ stateId, language, cacheOnly }: {
-  stateId: string; language: Language; cacheOnly?: boolean
+  stateId: string; language: Language; cacheOnly?: CachedManifest
 }) {
   const asset = useRegionManifest(!cacheOnly)?.[stateId]
   const photoAllowed = useSyncExternalStore(watchConnection, allowPhoto)
@@ -103,7 +104,7 @@ export default function RegionArt({ stateId, language, cacheOnly }: {
   useEffect(() => {
     if (!cacheOnly) return undefined
     let active = true
-    void readCachedRegion(stateId, photoAllowed).then((data) => {
+    void readCachedRegion(cacheOnly, stateId, photoAllowed).then((data) => {
       if (active) setCached(data && { stateId, data })
     })
     return () => { active = false }

@@ -1,25 +1,14 @@
-import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { validateRegionManifest } from '../lib/region-manifest'
-
-const asset = {
-  art: 'regions/art/mp-0123456789.svg',
-  photo: 'regions/photo/mp-abcdef0123.jpg',
-  photoSmall: { path: 'regions/photo/mp-1234567890.jpg', width: 640, height: 429 },
-  width: 1280,
-  height: 857,
-  credit: 'Fixture artist',
-  licence: { name: 'CC BY 4.0', url: 'https://creativecommons.org/licenses/by/4.0/' },
-  source: 'https://commons.wikimedia.org/wiki/File:Fixture.jpg',
-  title: 'Fixture.jpg',
-  place: { en: 'Fixture lake', hi: 'नमूना झील' },
-}
+import { photoFixture as asset, published } from '../../fixtures/regional'
 
 it('accepts all 36 published entries and preserves their credits', () => {
-  const value = JSON.parse(readFileSync(new URL('../../public/regions/manifest.json', import.meta.url), 'utf8'))
-  expect(Object.keys(value)).toHaveLength(36)
-  expect(Object.values(value).every((entry) => (entry as typeof asset).photoSmall?.width === 640)).toBe(true)
-  expect(validateRegionManifest(value)).toEqual(value)
+  expect(Object.keys(published)).toHaveLength(36)
+  const validated = validateRegionManifest(published)
+  expect(validated).toEqual(published)
+  for (const entry of Object.values(validated!)) {
+    if (entry.photo) expect(entry.photoSmall?.width).toBe(640)
+  }
 })
 
 it('accepts a state whose photo was removed', () => {

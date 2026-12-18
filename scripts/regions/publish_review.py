@@ -96,8 +96,10 @@ request privately and run the removal command. It records both JPEGs’ full
 SHA-256 hashes in `scripts/regions/withdrawn.json`, removes the photos and their credit,
 and keeps the local illustration. Commit the updated withdrawal list with the
 manifest and reviewed credits. Validate and redeploy the updated site. Pages
-resolves companion hashes from verified archives and excludes both sizes
-from current and retained files, including on rollback.
+records each region’s verified full and compact hashes together at publication.
+A withdrawal of either hash excludes both sizes from current and retained
+files, including on rollback. For older records, Pages checks matching photos
+in pairs already required for deployment.
 Ordinary photo replacements leave this list unchanged.
 
 If the affected photo was already replaced, add the full SHA-256 of each

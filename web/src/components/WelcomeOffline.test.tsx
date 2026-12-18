@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mpPlace } from '../../fixtures/regional'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
@@ -11,11 +12,21 @@ vi.mock('./RegionArt', async () => {
   throw new Error('Artwork chunk unavailable offline')
 })
 
-it('keeps the built-in Welcome name when the cache hits and the lazy chunk fails', async () => {
+it.each([
+  { activeHit: false, scenario: 'ignores a predecessor-only manifest without loading artwork code' },
+  { activeHit: true, scenario: 'keeps the built-in name when the active cache hits and the lazy chunk fails' },
+])('Welcome $scenario', async ({ activeHit }) => {
   vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('IntersectionObserver', undefined)
-  vi.stubGlobal('caches', { match: vi.fn(async () => Response.json({})) })
+  const current = 'mandi-pulse-shell-0123456789abcdef'
+  const previous = 'mandi-pulse-shell-ffffffffffffffff'
+  const match = vi.fn(async (url: string, options?: MultiCacheQueryOptions) => {
+    if (url.endsWith('__shell/install')) return Response.json({ activation: options?.cacheName === current ? 2 : 1 })
+    // An unscoped match would hit the predecessor first.
+    return options?.cacheName !== current || activeHit ? Response.json({}) : undefined
+  })
+  vi.stubGlobal('caches', { keys: async () => [previous, current], match })
   const frames: FrameRequestCallback[] = []
   vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame))
   vi.stubGlobal('cancelAnimationFrame', vi.fn())
@@ -35,9 +46,15 @@ it('keeps the built-in Welcome name when the cache hits and the lazy chunk fails
     await act(async () => root.render(<Welcome language="en" stateId="mp" now={Date.now()}
       t={enWelcome} choose={() => {}} start={() => {}} />))
     const label = host.querySelector('.welcome-place')!
-    expect(label.textContent).toBe('Vedh Shala, Ujjain')
+    expect(label.textContent).toBe(mpPlace.en)
     await flushPaint()
     expect(host.querySelector('.welcome-place')).toBe(label)
+    expect(match).toHaveBeenCalledWith(import.meta.env.BASE_URL + 'regions/manifest.json', { cacheName: current })
+    if (!activeHit) {
+      expect(frames).toHaveLength(0)
+      expect(loadArt).not.toHaveBeenCalled()
+      return
+    }
     await flushPaint()
     await vi.waitFor(async () => {
       await act(async () => {})
@@ -46,7 +63,7 @@ it('keeps the built-in Welcome name when the cache hits and the lazy chunk fails
     })
     expect(host.querySelector('.place-slot')?.childElementCount).toBe(0)
     expect(host.querySelector('.welcome-place')).toBe(label)
-    expect(label.textContent).toBe('Vedh Shala, Ujjain')
+    expect(label.textContent).toBe(mpPlace.en)
   } finally {
     await act(async () => root.unmount())
     host.remove()

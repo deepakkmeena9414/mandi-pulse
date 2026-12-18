@@ -114,6 +114,9 @@ export default defineConfig(({ mode }) => ({
   ] : [] },
   build: {
     target: ['chrome107', 'edge107', 'firefox104', 'safari16'],
+    // Use Vite's native modulepreload / script preload fallback for lazy chunks.
+    // Neither entry has static modulepreload links that need a DOM observer.
+    modulePreload: { polyfill: false },
     minify: 'terser',
     terserOptions: { compress: { passes: 3 }, safari10: true },
     ...(mode === 'national' ? {

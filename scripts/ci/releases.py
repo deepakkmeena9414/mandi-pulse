@@ -230,12 +230,6 @@ class Releases:
                        and (not name or filename == name)]
             yield from sorted(bundles, key=lambda asset: (asset["created_at"], asset["id"]), reverse=True)
 
-    def archived_pairs(self) -> Iterator[str]:
-        for tag in sorted(self.releases):
-            for name, asset in self.assets(tag).items():
-                if PAIR_ASSET.fullmatch(name) and asset["state"] == "uploaded":
-                    yield name
-
     def lists_pilot(self, asset: dict, release: str) -> bool:
         month = BUNDLE_ASSET.fullmatch(asset["name"])[1]
         url = f"https://github.com/{self.repo}/releases/download/data-archive-{month}/{asset['name']}"
@@ -914,37 +908,41 @@ def recorded_photo_groups(record: dict, withdrawn: set[str]) -> list[set[str]]:
     return groups
 
 
-def resolve_photo_withdrawals(candidate: Path, shell: dict[str, str], cache: BundleCache,
-                              withdrawn: set[str], recorded: list[set[str]]) -> list[list[str]]:
-    if not withdrawn:
-        return []
+def recorded_photo_variants(record: dict) -> dict[str, list[list[str]]]:
+    """Keep distinct [full, compact] pairs, including superseded encodings for a region."""
+    variants = record.get("photoVariants", {})
+    if not isinstance(variants, dict):
+        raise ValueError("Invalid regional photo variants")
+    result = {}
+    for state, pairs in variants.items():
+        if (not re.fullmatch(ID, state) or not isinstance(pairs, list) or not pairs
+                or any(len(photo_hashes(pair)) != 2 for pair in pairs)):
+            raise ValueError("Invalid regional photo variants")
+        result[state] = list(pairs)
+    return result
 
+
+def remember_photo_variants(variants: dict, site: Path, verified: dict[str, str]) -> None:
+    if REGIONAL_MANIFEST not in verified:
+        return
+    for state, entry in read_json(site / REGIONAL_MANIFEST).items():
+        if "photoSmall" in entry:
+            pair = [verified[entry["photo"]], verified[entry["photoSmall"]["path"]]]
+            pairs = variants.setdefault(state, [])
+            if pair not in pairs:
+                pairs.append(pair)
+                pairs.sort()
+
+
+def resolve_photo_withdrawals(variants: dict, withdrawn: set[str], recorded: list[set[str]]) -> list[list[str]]:
     companions = defaultdict(set)
-
-    def link(variants: set[str]) -> None:
-        for checksum in variants:
-            companions[checksum].update(variants - {checksum})
-
-    def link_variants(site: Path, verified: dict[str, str]) -> None:
-        if REGIONAL_MANIFEST not in verified:
-            return
-        for entry in read_json(site / REGIONAL_MANIFEST).values():
-            link({verified[path] for path in regional_photos(entry)})
-
     for group in recorded:
-        link(group)
-    link_variants(candidate, shell)
-    for name, root in cache.roots.items():
-        if PAIR_ASSET.fullmatch(name):
-            link_variants(root, cache.inventories[name])
-    if withdrawn - set().union(*recorded):
-        for name in cache.storage.archived_pairs():
-            if name in cache.roots:
-                continue
-            # A new withdrawal needs historical associations. Later runs use the verified groups.
-            with TemporaryDirectory(dir=cache.root) as directory:
-                archive = BundleCache(cache.storage, Path(directory), require_shell=True)
-                link_variants(archive.restore(name), archive.inventories[name])
+        for checksum in group:
+            companions[checksum].update(group - {checksum})
+    for pairs in variants.values():
+        for full, compact in pairs:
+            companions[full].add(compact)
+            companions[compact].add(full)
 
     groups = []
     remaining = set(withdrawn)
@@ -1346,9 +1344,10 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
                 head = chains["v1"][0]
                 legacy_pair = recover_legacy_pair(cache, served, data_source, head, now)
                 head["asset"] = legacy_pair
-        photo_groups = resolve_photo_withdrawals(candidate, shell, cache, withdrawn, known_photo_groups)
-        withdrawn = {checksum for group in photo_groups for checksum in group}
-        shell = copy_shell(candidate, output, shell, withdrawn)
+        variants = recorded_photo_variants(old)
+        remember_photo_variants(variants, candidate, shell)
+        if legacy_pair:
+            remember_photo_variants(variants, cache.roots[legacy_pair], cache.inventories[legacy_pair])
         sources = {"v1": data_source}
         frozen_pair = None
         if freeze:
@@ -1381,61 +1380,93 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
             write_json(health_path, health)
         ids = release_ids(output)
         validate(output)
-        hashes = inventory(output, regular_files(output))
-        key = digest(hashes)
-        pair = f"pages-{now.astimezone(IST):%Y-%m}-{key}.zip"
-        if old and PAIR_ASSET.fullmatch(old["pair"])[2] == key:
-            pair = old["pair"]
+        data_hashes = inventory(output, regular_files(output))
+        while True:
+            photo_groups = resolve_photo_withdrawals(variants, withdrawn, known_photo_groups)
+            blocked = {checksum for group in photo_groups for checksum in group}
+            staged_shell = work / "shell"
+            staged_shell.mkdir()
+            filtered = copy_shell(candidate, staged_shell, shell, blocked)
+            hashes = data_hashes | filtered
+            key = digest(hashes)
+            pair = f"pages-{now.astimezone(IST):%Y-%m}-{key}.zip"
+            if old and PAIR_ASSET.fullmatch(old["pair"])[2] == key:
+                pair = old["pair"]
+            pilot_key = digest({k: v for k, v in hashes.items()
+                                if k in filtered or k in ("data/v1/latest.json", "data/v1/health.json")})
+            bridge = old.get("bridge")
+            expiry_due = (bridge and freeze and retire and not bridge["retired"]
+                          and now.astimezone(IST).date() >= parse_iso_date(bridge["sunset"]))
+            changed = (old.get("pair") != pair or pin != old.get("pin") or bool(expiry_due)
+                       or freeze != old.get("frozen", False) or frozen_pair != old.get("frozenPilotPair")
+                       or photo_groups != old.get("withdrawnPhotoGroups", []))
+            record = retention_plan(old, chains, pair, ids, pilot_key, now, pin, retire, freeze) if changed else dict(old)
+            if freeze:
+                record["frozenPilotPair"] = frozen_pair
+            record["shellDigest"] = digest(filtered)
+            recent_shells, previous, pending_until = retained_shells(
+                cache, old, record["shellDigest"], legacy_pair, pair, now)
+            if previous:
+                record["previousShell"] = previous
+            record["recentShells"] = recent_shells
+            if pending_until:
+                record["legacyRecoveryUntil"] = pending_until
+            else:
+                record.pop("legacyRecoveryUntil", None)
+            changed = (changed or recent_shells != old.get("recentShells")
+                       or pending_until != old.get("legacyRecoveryUntil"))
+            if record["bridge"] and not old.get("bridge") and old.get("legacyAt"):
+                if now < parse_timestamp(old["legacyAt"]) + timedelta(hours=48):
+                    raise ValueError("First dual release needs 48 hours of pilot deployment inventories")
+            if old.get("legacyAt"):
+                record["legacyAt"] = old["legacyAt"]
+            elif not old and origin[1] is not None:
+                if "v2" in ids:
+                    raise ValueError("Record the served pilot before starting the 48-hour bridge inventory")
+                record["legacyAt"] = timestamp(now + ROLLOUT_WINDOW)
+            if record["bridge"] and any(not PAIR_ASSET.fullmatch(name) for name in record["bridge"]["pins"]):
+                raise ValueError("A required legacy pilot has no inventoried shell pair. Keep the pilot served until "
+                                 "all preceding 48-hour advertisements and the served predecessor have shell inventories.")
+            refs = [(schema, ref) for schema, chain in record["chains"].items() for ref in chain]
+            refs.extend(("v2", ref) for ref in record.get("withdrawnV2", []))
+            refs.extend(("v1", {"asset": name, "id": rid})
+                        for name, rid in (record.get("bridge") or {}).get("pins", {}).items())
+            prefixes = defaultdict(set)
+            for schema, ref in refs:
+                prefix = revision_root(output, schema, ref["id"]).relative_to(output).as_posix() + "/"
+                prefixes[ref["asset"]].add(prefix)
+            for entry in recent_shells:
+                prefixes.setdefault(entry["asset"], set())
+
+            # Older deployment records may lack an association. Only consult inventories
+            # we must restore for this deployment, and only open matching manifests.
+            new_hashes = blocked - set().union(*known_photo_groups)
+            if not new_hashes:
+                break
+            indexed = {checksum for pairs in variants.values() for sizes in pairs for checksum in sizes}
+            for asset in sorted(prefixes.keys() - {pair}):
+                source = cache.restore(asset)
+                photos = {checksum for name, checksum in cache.inventories[asset].items()
+                          if name.startswith("regions/photo/")}
+                if photos & new_hashes and photos - indexed:
+                    remember_photo_variants(variants, source, cache.inventories[asset])
+            if resolve_photo_withdrawals(variants, withdrawn, known_photo_groups) == photo_groups:
+                break
+            # A legacy companion can disqualify the candidate's single-size original.
+            # Recompute the filtered shell and its content address before publishing.
+            shutil.rmtree(staged_shell)
+
+        for child in staged_shell.iterdir():
+            child.rename(output / child.name)
         cache.roots[pair] = output
         cache.inventories[pair] = hashes
-        pilot_key = digest({k: v for k, v in hashes.items()
-                            if k in shell or k in ("data/v1/latest.json", "data/v1/health.json")})
-        bridge = old.get("bridge")
-        expiry_due = (bridge and freeze and retire and not bridge["retired"]
-                      and now.astimezone(IST).date() >= parse_iso_date(bridge["sunset"]))
-        changed = (old.get("pair") != pair or pin != old.get("pin") or bool(expiry_due)
-                   or freeze != old.get("frozen", False) or frozen_pair != old.get("frozenPilotPair")
-                   or photo_groups != old.get("withdrawnPhotoGroups", []))
-        record = retention_plan(old, chains, pair, ids, pilot_key, now, pin, retire, freeze) if changed else dict(old)
-        if freeze:
-            record["frozenPilotPair"] = frozen_pair
+        if variants:
+            record["photoVariants"] = variants
+        changed = changed or variants != old.get("photoVariants", {})
+        withdrawn = blocked
         if withdrawn:
             record["withdrawnPhotoHashes"] = sorted(withdrawn)
             record["withdrawnPhotoGroups"] = photo_groups
-        record["shellDigest"] = digest(shell)
-        recent_shells, previous, pending_until = retained_shells(
-            cache, old, record["shellDigest"], legacy_pair, pair, now)
-        if previous:
-            record["previousShell"] = previous
-        record["recentShells"] = recent_shells
-        if pending_until:
-            record["legacyRecoveryUntil"] = pending_until
-        else:
-            record.pop("legacyRecoveryUntil", None)
-        changed = (changed or recent_shells != old.get("recentShells")
-                   or pending_until != old.get("legacyRecoveryUntil"))
-        if record["bridge"] and not old.get("bridge") and old.get("legacyAt"):
-            if now < parse_timestamp(old["legacyAt"]) + timedelta(hours=48):
-                raise ValueError("First dual release needs 48 hours of pilot deployment inventories")
-        if old.get("legacyAt"):
-            record["legacyAt"] = old["legacyAt"]
-        elif not old and origin[1] is not None:
-            if "v2" in ids:
-                raise ValueError("Record the served pilot before starting the 48-hour bridge inventory")
-            record["legacyAt"] = timestamp(now + ROLLOUT_WINDOW)
-        if record["bridge"] and any(not PAIR_ASSET.fullmatch(name) for name in record["bridge"]["pins"]):
-            raise ValueError("A required legacy pilot has no inventoried shell pair. Keep the pilot served until "
-                             "all preceding 48-hour advertisements and the served predecessor have shell inventories.")
-        refs = [(schema, ref) for schema, chain in record["chains"].items() for ref in chain]
-        refs.extend(("v2", ref) for ref in record.get("withdrawnV2", []))
-        refs.extend(("v1", {"asset": name, "id": rid})
-                    for name, rid in (record.get("bridge") or {}).get("pins", {}).items())
-        prefixes = defaultdict(set)
-        for schema, ref in refs:
-            prefix = revision_root(output, schema, ref["id"]).relative_to(output).as_posix() + "/"
-            prefixes[ref["asset"]].add(prefix)
-        for entry in recent_shells:
-            prefixes.setdefault(entry["asset"], set())
         expected = hashes.copy()
         for asset, roots in prefixes.items():
             source = cache.restore(asset)

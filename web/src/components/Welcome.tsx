@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { cachedManifest } from '../lib/cached-region'
+import type { CachedManifest } from '../lib/cached-region'
 import { greeting } from '../lib/greeting'
 import type { Language } from '../lib/contracts'
 import type { WelcomeMessages } from '../i18n/welcome'
@@ -17,18 +19,17 @@ export default function Welcome({ language, stateId, now, t, choose, start }: {
   const hi = language === 'hi'
   const heading = useRef<HTMLHeadingElement>(null)
   const sample = useRef<HTMLElement>(null)
-  const [cached, setCached] = useState<Response>()
+  const [cached, setCached] = useState<CachedManifest>()
   const place = (hi ? hindiPlaces : englishPlaces).split('\n')[states.split(' ').indexOf(stateId)]
   useEffect(() => {
     heading.current?.focus({ preventScroll: true })
     return afterComparisonPaint(sample.current!, () => {
-      void globalThis.caches?.match(`${import.meta.env.BASE_URL}regions/manifest.json`)
-        .then(setCached, () => {})
+      void cachedManifest().then(setCached)
     })
   }, [])
   return <section className="welcome">
     <header className="welcome-intro">
-      <PlaceBand stateId={stateId} language={language} enabled={cached?.ok ?? false}
+      <PlaceBand stateId={stateId} language={language} enabled={!!cached} cacheOnly={cached}
         placeLabel={place ? <span className="chip welcome-place">{place}</span> : null}>
         <p className="meta">{greeting(now, language)}</p>
         <h1 ref={heading} tabIndex={-1}>{hi ? 'आपकी फसल, आपकी मेहनत का दाम।' : 'Your harvest. A fair price.'}</h1>

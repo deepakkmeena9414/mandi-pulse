@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mpPlace } from '../../fixtures/regional'
 import { act, Suspense, use } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
@@ -66,7 +67,7 @@ it('waits through loading and hidden layout before importing Today artwork', asy
   }
 
   try {
-    vi.stubGlobal('caches', { match: vi.fn(async () => undefined) })
+    vi.stubGlobal('caches', { keys: async () => [], match: vi.fn() })
     await act(async () => root.render(<Welcome language="en" stateId="mp" now={now}
       t={en} choose={noop} start={noop} />))
     frame()
@@ -75,7 +76,7 @@ it('waits through loading and hidden layout before importing Today artwork', asy
     expect(idle).not.toHaveBeenCalled()
     expect(loadArtCode).not.toHaveBeenCalled()
     expect(fetchOptional).not.toHaveBeenCalled()
-    expect(host.querySelector('.welcome-place')?.textContent).toBe('Vedh Shala, Ujjain')
+    expect(host.querySelector('.welcome-place')?.textContent).toBe(mpPlace.en)
 
     comparisonVisible = false
     let finish!: (value: typeof release) => void
