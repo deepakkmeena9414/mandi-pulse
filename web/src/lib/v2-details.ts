@@ -126,6 +126,23 @@ export async function loadSavedGross(stateId: string, cropId: string, partId?: s
   return matchesRelease(first) && first?.document.partId === partId ? first : null
 }
 
+/** Recover the most recently checked saved crop, including downloads made from its page selector. */
+export async function loadLastSavedGross(stateId: string, cropId: string) {
+  const prefix = cacheKey(grossSelectionKey(stateId, cropId)).slice(0, -'first'.length)
+  let latest = await readSavedGross(stateId, cropId)
+  try {
+    const keys = await (await caches.open(v2CacheName)).keys()
+    for (const { url } of keys) {
+      if (!url.startsWith(prefix)) continue
+      const partId = /^parts\/([a-z0-9_-]+)$/.exec(url.slice(prefix.length))?.[1]
+      if (!partId) continue
+      const candidate = await readSavedGross(stateId, cropId, partId)
+      if (candidate && (!latest || candidate.entry.checkedAt > latest.entry.checkedAt)) latest = candidate
+    }
+  } catch { /* Storage can be unavailable. */ }
+  return localDataIsCurrent() ? latest : null
+}
+
 /** List only independently validated saved gross crops in this app's cache. */
 export async function listSavedGross() {
   const selections = new Map<string, {
