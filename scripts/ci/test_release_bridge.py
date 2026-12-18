@@ -191,7 +191,7 @@ class BridgeTests(unittest.TestCase):
         self.assertIn(old_art, bridge.shell_inventory(rollback, True))
         self.assertNotIn(new_art, bridge.shell_inventory(rollback, True))
 
-    def photo_pair(self):
+    def photo_pair(self, compact=False, compact_bytes=b"synthetic compact image"):
         site = self.candidate("pilot")
         art = self.region_art(site, b"<svg/>")
         raw = b"synthetic reviewed image"
@@ -200,21 +200,31 @@ class BridgeTests(unittest.TestCase):
         (site / photo).parent.mkdir()
         (site / photo).write_bytes(raw)
         place = {"en": "Vedh Shala, Ujjain", "hi": "वेधशाला, उज्जैन"}
-        write_json(site / bridge.REGIONAL_MANIFEST, {"mp": {
+        entry = {
             "art": art, "place": place, "photo": photo, "title": "Original.jpg", "credit": "Example author",
             "licence": {"name": "CC BY 4.0", "url": "https://creativecommons.org/licenses/by/4.0/"},
             "source": "https://example.test/original", "width": 1280, "height": 850,
-        }})
+        }
+        small = None
+        if compact:
+            small = f"regions/photo/mp-{bridge.sha256(compact_bytes).hexdigest()[:10]}.jpg"
+            (site / small).write_bytes(compact_bytes)
+            entry["photoSmall"] = {"path": small, "width": 640, "height": 425}
+        write_json(site / bridge.REGIONAL_MANIFEST, {"mp": entry})
         with (site / "sw.js").open("ab") as worker:
             worker.write(b'const version = "0123456789abcdef"\n')
-        self.advertise_optional(site, [art, photo, bridge.REGIONAL_MANIFEST])
+        self.advertise_optional(site, [art, photo, bridge.REGIONAL_MANIFEST] + ([small] if small else []))
         self.assertTrue(self.prepare(site))
         self.live = site
-        return checksum, art, photo, place
+        return checksum, art, photo, place, small
 
     def test_withdrawn_photo_is_not_retained_when_redeploying(self):
-        checksum, art, photo, place = self.photo_pair()
+        full_checksum, _, _, _, _ = self.photo_pair(compact=False)
+        single_size_pair = self.served(bridge.RETENTION)["pair"]
+        _, art, photo, place, small = self.photo_pair(compact=True)
+        checksum = bridge.sha256(self.served(Path(small))).hexdigest()
         original = self.served(bridge.RETENTION)["pair"]
+        withdrawn = {checksum, full_checksum}
         next_site = self.candidate("pilot", shell="after-withdrawal")
         self.assertEqual(self.region_art(next_site, b"<svg/>"), art)
         write_json(next_site / bridge.REGIONAL_MANIFEST, {"mp": {"art": art, "place": place}})
@@ -226,22 +236,28 @@ class BridgeTests(unittest.TestCase):
         self.live = next_site
         record = self.served(bridge.RETENTION)
         self.assertEqual(record["previousShell"], original)
-        self.assertEqual(record["withdrawnPhotoHashes"], [checksum])
+        self.assertEqual(record["withdrawnPhotoHashes"], sorted(withdrawn))
         self.assertFalse((next_site / photo).exists())
+        self.assertFalse((next_site / small).exists())
         self.assertNotIn(photo, record.get("retainedRegionAssets", {}))
+        self.assertNotIn(small, record.get("retainedRegionAssets", {}))
         self.assertEqual(self.served(Path(bridge.REGIONAL_MANIFEST)), encode({"mp": {"art": art, "place": place}}))
         self.assertIn(art, bridge.shell_inventory(next_site, True))
 
         # A subsequent rollback can have no fresh build or local list; Pages has recorded the withdrawal.
         write_json(policy, [])
-        rollback = self.root / "rollback"
-        rollback.mkdir()
-        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
-            self.assertTrue(self.prepare(rollback, pin=original))
-        self.assert_photo_removed_on_rollback(rollback, original, checksum, art, photo, place)
+        for number, pin in enumerate((single_size_pair, original)):
+            with self.subTest(pin=pin):
+                rollback = self.root / f"rollback-{number}"
+                rollback.mkdir()
+                with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+                    self.assertTrue(self.prepare(rollback, pin=pin))
+                self.assert_photo_removed_on_rollback(rollback, pin, withdrawn, art, photo, place)
+                self.assertFalse((rollback / small).exists())
+                self.assertNotIn(small, read_json(rollback / bridge.OPTIONAL_INVENTORY)["files"])
 
     def test_committed_withdrawal_also_applies_when_pin_skips_the_build(self):
-        checksum, art, photo, place = self.photo_pair()
+        checksum, art, photo, place, _ = self.photo_pair()
         original = self.served(bridge.RETENTION)["pair"]
         policy = self.root / "withdrawn.json"
         write_json(policy, [checksum])
@@ -249,13 +265,136 @@ class BridgeTests(unittest.TestCase):
         rollback.mkdir()
         with patch.object(bridge, "WITHDRAWAL_LIST", policy):
             self.assertTrue(self.prepare(rollback, pin=original))
-        self.assert_photo_removed_on_rollback(rollback, original, checksum, art, photo, place)
+        self.assert_photo_removed_on_rollback(rollback, original, {checksum}, art, photo, place)
 
-    def assert_photo_removed_on_rollback(self, rollback, original, checksum, art, photo, place):
+    def test_new_withdrawal_ignores_truncated_expired_pair_without_photos(self):
+        expired = self.deploy("pilot", shell="no-photos")["pair"]
+        self.deploy("pilot", shell="intervening")
+        full, _, photo, _, small = self.photo_pair(compact=True)
+        photographed = self.served(bridge.RETENTION)["pair"]
+        compact = bridge.sha256(self.served(Path(small))).hexdigest()
+        self.assertEqual(self.served(bridge.RETENTION)["photoVariants"], {"mp": [[full, compact]]})
+        self.now += bridge.ROLLOUT_WINDOW + bridge.SHELL_RETENTION + timedelta(minutes=1)
+        archive = self.assets[f"data-archive-{bridge.PAIR_ASSET.fullmatch(expired)[1]}"]
+        metadata, data = archive[expired]
+        archive[expired] = metadata, data[:32]
+
+        policy = self.root / "withdrawn.json"
+        write_json(policy, [full, compact])
+        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+            for shell in ("withdrawal", "next"):
+                record = self.deploy("pilot", shell=shell)
+                retained = {row["asset"] for row in record["recentShells"]}
+                self.assertNotIn(expired, retained)
+                self.assertIn(photographed, retained)
+                self.assertEqual(record["withdrawnPhotoGroups"], [sorted([full, compact])])
+                for path in (photo, small):
+                    self.assertFalse((self.live / path).exists())
+                    self.assertNotIn(path, record.get("retainedRegionAssets", {}))
+
+    def test_new_compact_withdrawal_uses_expired_association_on_single_size_rollback(self):
+        self.check_compact_withdrawal_after_expiry(legacy=False)
+
+    def test_replacement_deploys_backfill_legacy_variants_before_expiry(self):
+        self.check_compact_withdrawal_after_expiry(legacy=True)
+
+    def check_compact_withdrawal_after_expiry(self, *, legacy):
+        full, art, photo, place, _ = self.photo_pair()
+        original = self.served(bridge.RETENTION)["pair"]
+        _, _, _, _, small = self.photo_pair(compact=True)
+        compact = bridge.sha256(self.served(Path(small))).hexdigest()
+        record = self.served(bridge.RETENTION)
+        expired = record["pair"]
+        if legacy:
+            del record["photoVariants"]
+            write_json(self.live / bridge.RETENTION, record)
+        replacement = self.deploy("pilot", shell="replacement")
+        current = self.deploy("pilot", shell="current")
+        self.now += bridge.ROLLOUT_WINDOW + bridge.SHELL_RETENTION + timedelta(minutes=1)
+        archive = self.assets[f"data-archive-{bridge.PAIR_ASSET.fullmatch(expired)[1]}"]
+        metadata, data = archive[expired]
+        archive[expired] = metadata, data[:32]
+        policy = self.root / "withdrawn.json"
+        write_json(policy, [compact])
+        rollback = self.root / "rollback"
+        rollback.mkdir()
+        with (patch.object(bridge, "WITHDRAWAL_LIST", policy),
+              patch.object(self.storage, "download", wraps=self.storage.download) as downloads):
+            self.assertTrue(self.prepare(rollback, pin=original))
+        self.assertNotIn(expired, [call.args[0]["name"] for call in downloads.call_args_list])
+        self.assert_photo_removed_on_rollback(rollback, original, {full, compact}, art, photo, place)
+        for deployment in (replacement, current):
+            self.assertEqual(deployment["photoVariants"], {"mp": [[full, compact]]})
+
+    def test_legacy_record_discovers_companion_in_required_photographed_pair(self):
+        full, _, photo, _, small = self.photo_pair(compact=True)
+        compact = bridge.sha256(self.served(Path(small))).hexdigest()
+        record = self.served(bridge.RETENTION)
+        del record["photoVariants"]
+        write_json(self.live / bridge.RETENTION, record)
+        policy = self.root / "withdrawn.json"
+        write_json(policy, [compact])
+        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+            self.photo_pair(compact=False)
+        self.assertEqual(self.served(bridge.RETENTION)["photoVariants"], {"mp": [[full, compact]]})
+        self.assertEqual(self.served(bridge.RETENTION)["withdrawnPhotoHashes"], sorted([full, compact]))
+        self.assertFalse((self.live / photo).exists())
+        self.assertFalse((self.live / small).exists())
+
+    def test_unindexed_older_encoding_is_withdrawn_with_the_new_compact_variant(self):
+        full, _, photo, _, older = self.photo_pair(compact=True)
+        old_hash = bridge.sha256(self.served(Path(older))).hexdigest()
+        record = self.served(bridge.RETENTION)
+        del record["photoVariants"]
+        write_json(self.live / bridge.RETENTION, record)
+        replacement = b"re-encoded compact image"
+        new_hash = bridge.sha256(replacement).hexdigest()
+        policy = self.root / "withdrawn.json"
+        write_json(policy, [new_hash])
+        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+            _, _, _, _, newer = self.photo_pair(compact=True, compact_bytes=replacement)
+        self.assertEqual(self.served(bridge.RETENTION)["withdrawnPhotoHashes"], sorted([full, old_hash, new_hash]))
+        for path in (photo, older, newer):
+            self.assertFalse((self.live / path).exists())
+
+    def test_recorded_withdrawal_survives_a_truncated_expired_pair(self):
+        self.photo_pair(compact=False)
+        expired = self.served(bridge.RETENTION)["pair"]
+        full, art, photo, place, small = self.photo_pair(compact=True)
+        intact = self.served(bridge.RETENTION)["pair"]
+        compact = bridge.sha256(self.served(Path(small))).hexdigest()
+        withdrawn = {full, compact}
+        policy = self.root / "withdrawn.json"
+        write_json(policy, [compact])
+        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+            record = self.deploy("pilot", shell="withdrawal")
+        self.assertEqual(record["withdrawnPhotoGroups"], [sorted(withdrawn)])
+
+        self.now += bridge.ROLLOUT_WINDOW + bridge.SHELL_RETENTION + timedelta(minutes=1)
+        archive = self.assets[f"data-archive-{bridge.PAIR_ASSET.fullmatch(expired)[1]}"]
+        metadata, data = archive[expired]
+        archive[expired] = metadata, data[:32]
+        write_json(policy, [])
+        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+            # The fresh candidate advertises the original photo again.
+            self.photo_pair(compact=True)
+            record = self.served(bridge.RETENTION)
+            self.assertNotIn(expired, {row["asset"] for row in record["recentShells"]})
+            self.assertEqual(record["withdrawnPhotoGroups"], [sorted(withdrawn)])
+            self.assertFalse((self.live / photo).exists())
+            self.assertFalse((self.live / small).exists())
+            rollback = self.root / "rollback"
+            rollback.mkdir()
+            self.assertTrue(self.prepare(rollback, pin=intact))
+        self.assert_photo_removed_on_rollback(rollback, intact, withdrawn, art, photo, place)
+        self.assertEqual(self.served(bridge.RETENTION)["withdrawnPhotoGroups"], [sorted(withdrawn)])
+        self.assertFalse((rollback / small).exists())
+
+    def assert_photo_removed_on_rollback(self, rollback, original, withdrawn, art, photo, place):
         self.live = rollback
         record = self.served(bridge.RETENTION)
         self.assertEqual(record["pin"], original)
-        self.assertEqual(record["withdrawnPhotoHashes"], [checksum])
+        self.assertEqual(record["withdrawnPhotoHashes"], sorted(withdrawn))
         self.assertFalse((rollback / photo).exists())
         self.assertEqual(decode(self.served(Path(bridge.REGIONAL_MANIFEST))), {"mp": {"art": art, "place": place}})
         self.assertNotIn(photo, read_json(rollback / bridge.OPTIONAL_INVENTORY)["files"])
@@ -281,6 +420,19 @@ class BridgeTests(unittest.TestCase):
             bridge.shell_inventory(site, True)
         self.advertise_optional(site, [art, bridge.REGIONAL_MANIFEST])
         with self.assertRaisesRegex(ValueError, "filename hash"):
+            bridge.shell_inventory(site, True)
+
+    def test_shell_gate_requires_the_compact_variant_in_the_optional_inventory(self):
+        _, art, photo, _, small = self.photo_pair(compact=True)
+        site = self.live
+        self.advertise_optional(site, [art, photo, bridge.REGIONAL_MANIFEST])
+        with self.assertRaisesRegex(ValueError, "differs from optional asset inventory"):
+            bridge.shell_inventory(site, True)
+        manifest = read_json(site / bridge.REGIONAL_MANIFEST)
+        manifest["mp"]["photoSmall"]["height"] += 2
+        write_json(site / bridge.REGIONAL_MANIFEST, manifest)
+        self.advertise_optional(site, [art, photo, small, bridge.REGIONAL_MANIFEST])
+        with self.assertRaisesRegex(ValueError, "Invalid regional photo variant"):
             bridge.shell_inventory(site, True)
 
     def test_candidate_build_gates_the_selected_shell(self):
@@ -935,6 +1087,24 @@ class BridgeTests(unittest.TestCase):
             bridge.check_waterfalls(site, [{**r, "requests": names + ["index.html"] * 12} for r in scenarios])
         with self.assertRaisesRegex(ValueError, "missing scenarios"):
             bridge.check_waterfalls(site, scenarios[:-1])
+
+    def test_cold_waterfalls_charge_regional_images_to_the_budget(self):
+        site = self.candidate("p", "a")
+        base = read_json(site / bridge.V2 / "latest.json")["basePath"]
+        regular = ["index.html", "assets/app-pilot.js", bridge.v2.LATEST, bridge.v2.HEALTH,
+                   base + "catalogue.json", base + "states/mp.json", base + "districts/mp-dewas.json",
+                   base + "quotes/mp/maize.json"]
+        art = self.region_art(site, b"<svg/>")
+        used = sum(bridge.v2.gzip_bytes((site / name).read_bytes()) for name in [*regular, art])
+        photo = f"regions/photo/mp-{'a' * 10}.jpg"
+        (site / photo).parent.mkdir()
+        (site / photo).write_bytes(b"x" * (150_001 - used))
+        scenarios = [{"language": lang, "width": width, "selection": selection, "user": user,
+                      "requests": [*regular, art, photo], "state": "mp", "district": "mp-dewas", "crop": "maize"}
+                     for lang, width, selection, user in product(
+                         ("en", "hi"), (320, 430), ("typical", "largest"), ("new", "saved"))]
+        with self.assertRaisesRegex(ValueError, "150001 bytes"):
+            bridge.check_waterfalls(site, scenarios)
 
     def test_health_changes_coalesce_with_prices_and_freeze_preserves_pilot_bytes(self):
         self.deploy("pilot", "a")

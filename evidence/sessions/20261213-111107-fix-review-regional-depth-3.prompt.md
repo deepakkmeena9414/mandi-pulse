@@ -1,0 +1,8 @@
+FIX stage · continue on `feat/regional-depth` (head 679cf41). A delta `codex review --base e08de66` is saved at `evidence/sessions/20261213-111107-review-regional-depth-3.md`. Read it. Both findings are accepted. Change only `web/scripts/measure-national-shell.mjs` (and its README if the documented baseline steps change); no app code, no layout, no bytes on the cold path. The maintainer's Chrome gate passed on 679cf41 (48 rows, max 144,928 B).
+
+1. [P2] Time optional requests with Chromium's own request-start timestamp: open a CDP session per page, listen to `Network.requestWillBeSent`, and convert its monotonic `timestamp` to the page's time origin (use `wallTime` or a paired reference) so the paint gate compares browser-side times on both sides. Keep the Node listener only as a fallback when no CDP timestamp exists.
+2. [P3] Baseline compatibility: instead of waiting for the current build's `.place-line` DOM, wait for the request(s) of the selected state's manifest entry (photo or compact photo and art paths from `regions/manifest.json`), with a bounded timeout, so `--build-dir --record` still works on a pre-depth build such as 69fcfb0.
+
+Run `node --check` on the script and the web tests; do not launch Chrome (the maintainer will). No network, no git, no ledger writes, no absolute paths.
+
+Evidence: stage `fix-review-regional-depth-3`, `gpt-6.2-sol`, `high`. Timestamp from the logger's `.prompt.md` filename. Add a Review row keyed `Review · 13 Dec 2026 · regional depth round 3` linking the review file above, and a Fix row keyed `Fix · 13 Dec 2026 · regional depth review round 3` linking `evidence/sessions/<that timestamp>-fix-review-regional-depth-3.md` with `see ledger`. Write no other summary file.

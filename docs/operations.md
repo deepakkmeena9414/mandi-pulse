@@ -214,11 +214,15 @@ follow the same retained pair windows as other hashed assets. Only the active
 pair supplies the mutable regional manifest. Older pairs created before the
 optional inventory remain valid.
 
-For a rights-holder withdrawal, `publish_review --remove <state>` records
-the JPEG’s full SHA-256 in `scripts/regions/withdrawn.json`. Assembly reads the
-committed list even when a rollback skips the build. It also carries forward
-hashes from the served retention record. Neither the active pair nor retained
-pairs can contribute a withdrawn JPEG to the live artifact. On rollback,
+At publication, `photoVariants` in the retention record preserves each region’s
+verified SHA-256 pairs in full-size, compact order, including superseded pairs.
+For a rights-holder withdrawal, `publish_review --remove <state>` records both
+hashes in `scripts/regions/withdrawn.json`. Assembly reads the committed list
+even when a rollback skips the build. It carries forward earlier withdrawals
+and resolves either hash to its companions. For unindexed hashes it checks
+only matching photos in pairs required for the deployment. Neither the active
+pair nor retained pairs can contribute a withdrawn JPEG to the live artifact.
+On rollback,
 assembly strips the affected photo and credit from the selected manifest,
 rebinds the optional inventory and worker, and archives the resulting pair.
 The fallback illustration stays available. Ordinary replacement continues to

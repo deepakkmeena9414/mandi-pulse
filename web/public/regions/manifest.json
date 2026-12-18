@@ -8,6 +8,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/an-71f255aed6.jpg",
+    "photoSmall": {
+      "height": 480,
+      "path": "regions/photo/an-be1a4fe1e4.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Ross and Smith Islands",
       "hi": "रॉस और स्मिथ द्वीप"
@@ -25,6 +30,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/ap-e326cd6587.jpg",
+    "photoSmall": {
+      "height": 434,
+      "path": "regions/photo/ap-2effda965d.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Araku Valley",
       "hi": "अराकू घाटी"
@@ -42,6 +52,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/ar-19ab741f28.jpg",
+    "photoSmall": {
+      "height": 422,
+      "path": "regions/photo/ar-aa70362883.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Ziro Valley",
       "hi": "ज़ीरो घाटी"
@@ -59,6 +74,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/as-ab665be29a.jpg",
+    "photoSmall": {
+      "height": 426,
+      "path": "regions/photo/as-c7907b2588.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Tea garden, Assam",
       "hi": "चाय बागान, असम"
@@ -76,6 +96,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/br-910ccc8cab.jpg",
+    "photoSmall": {
+      "height": 313,
+      "path": "regions/photo/br-6c4e26ebfb.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Saptaparni Caves, Rajgir",
       "hi": "सप्तपर्णी गुफाएँ, राजगीर"
@@ -93,6 +118,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/cg-cc3087b827.jpg",
+    "photoSmall": {
+      "height": 373,
+      "path": "regions/photo/cg-1888634868.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Chitrakote Falls",
       "hi": "चित्रकोट जलप्रपात"
@@ -110,6 +140,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/ch-10c9e727d7.jpg",
+    "photoSmall": {
+      "height": 425,
+      "path": "regions/photo/ch-163393bba8.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Sukhna Lake, Chandigarh",
       "hi": "सुखना झील, चंडीगढ़"
@@ -127,6 +162,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "photo": "regions/photo/dh-a039576aa0.jpg",
+    "photoSmall": {
+      "height": 480,
+      "path": "regions/photo/dh-14c52fe702.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Diu Fort",
       "hi": "दीव का किला"
@@ -144,6 +184,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/2.0/"
     },
     "photo": "regions/photo/dl-7094c53933.jpg",
+    "photoSmall": {
+      "height": 426,
+      "path": "regions/photo/dl-d3b2f0075b.jpg",
+      "width": 640
+    },
     "place": {
       "en": "India Gate, Delhi",
       "hi": "इंडिया गेट, दिल्ली"
@@ -161,6 +206,11 @@
       "url": "https://creativecommons.org/licenses/by/3.0/"
     },
     "photo": "regions/photo/ga-a37b2b852c.jpg",
+    "photoSmall": {
+      "height": 227,
+      "path": "regions/photo/ga-61cee97782.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Chapora Fort, Goa",
       "hi": "चापोरा किला, गोवा"
@@ -178,6 +228,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "photo": "regions/photo/gj-9cec04786a.jpg",
+    "photoSmall": {
+      "height": 480,
+      "path": "regions/photo/gj-f3c4079f0b.jpg",
+      "width": 640
+    },
     "place": {
       "en": "White Rann of Kutch",
       "hi": "कच्छ का सफेद रण"
@@ -195,6 +250,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/hp-5bd965a8d6.jpg",
+    "photoSmall": {
+      "height": 426,
+      "path": "regions/photo/hp-1802be9b20.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Orchards in Sangla, Kinnaur",
       "hi": "सांगला के बाग, किन्नौर"
@@ -212,6 +272,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "photo": "regions/photo/hr-b1f32f4666.jpg",
+    "photoSmall": {
+      "height": 474,
+      "path": "regions/photo/hr-a7c6e0edaf.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Tikkar Taal, Morni Hills",
       "hi": "टिक्कर ताल, मोरनी की पहाड़ियाँ"
@@ -229,6 +294,11 @@
       "url": "https://creativecommons.org/licenses/by/4.0/"
     },
     "photo": "regions/photo/jh-321006c3a9.jpg",
+    "photoSmall": {
+      "height": 480,
+      "path": "regions/photo/jh-a1fdbf2fb3.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Hundru Falls",
       "hi": "हुंडरू जलप्रपात"
@@ -246,6 +316,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "photo": "regions/photo/jk-4597a57ea1.jpg",
+    "photoSmall": {
+      "height": 288,
+      "path": "regions/photo/jk-59396da255.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Srinagar",
       "hi": "श्रीनगर"
@@ -263,6 +338,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/ka-c4a5c274fe.jpg",
+    "photoSmall": {
+      "height": 480,
+      "path": "regions/photo/ka-73dfc8295a.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Tungabhadra River, Hampi",
       "hi": "तुंगभद्रा नदी, हम्पी"
@@ -280,6 +360,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/kl-7c83bd409c.jpg",
+    "photoSmall": {
+      "height": 426,
+      "path": "regions/photo/kl-6392030478.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Backwaters near Nedumudy",
       "hi": "नेडुमुडी के पास की जलधाराएँ"
@@ -297,6 +382,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/la-2a118f84c3.jpg",
+    "photoSmall": {
+      "height": 309,
+      "path": "regions/photo/la-ac56731f21.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Pangong Lake",
       "hi": "पैंगोंग झील"
@@ -314,6 +404,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/ld-37f1a4ad6c.jpg",
+    "photoSmall": {
+      "height": 426,
+      "path": "regions/photo/ld-febc913ca9.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Agatti Island, Lakshadweep",
       "hi": "अगत्ती द्वीप, लक्षद्वीप"
@@ -331,6 +426,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "photo": "regions/photo/mh-73bd0a71ee.jpg",
+    "photoSmall": {
+      "height": 360,
+      "path": "regions/photo/mh-cdfc030ccb.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Raigad Fort",
       "hi": "रायगढ़ किला"
@@ -348,6 +448,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/ml-42012f2484.jpg",
+    "photoSmall": {
+      "height": 424,
+      "path": "regions/photo/ml-a649e63193.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Living root bridge, Nongriat",
       "hi": "जीवित जड़ों का पुल, नोंग्रियाट"
@@ -365,6 +470,11 @@
       "url": "https://creativecommons.org/licenses/by/2.0/"
     },
     "photo": "regions/photo/mn-ca92e9cf19.jpg",
+    "photoSmall": {
+      "height": 480,
+      "path": "regions/photo/mn-e627ee2663.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Loktak Lake",
       "hi": "लोकटक झील"
@@ -382,6 +492,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "photo": "regions/photo/mp-9d46abef41.jpg",
+    "photoSmall": {
+      "height": 428,
+      "path": "regions/photo/mp-d7378246dd.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Vedh Shala, Ujjain",
       "hi": "वेधशाला, उज्जैन"
@@ -399,6 +514,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "photo": "regions/photo/mz-e0662461ee.jpg",
+    "photoSmall": {
+      "height": 480,
+      "path": "regions/photo/mz-9c42439a64.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Reiek, Mizoram",
       "hi": "रेइक, मिज़ोरम"
@@ -416,6 +536,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/nl-c620a76e86.jpg",
+    "photoSmall": {
+      "height": 360,
+      "path": "regions/photo/nl-2e2c7d7bc7.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Dzukou Valley",
       "hi": "ज़ुकोऊ घाटी"
@@ -433,6 +558,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/od-157718b4cc.jpg",
+    "photoSmall": {
+      "height": 360,
+      "path": "regions/photo/od-d76aea410a.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Chilika Lake",
       "hi": "चिलिका झील"
@@ -450,6 +580,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/2.0/"
     },
     "photo": "regions/photo/pb-1b7625b612.jpg",
+    "photoSmall": {
+      "height": 424,
+      "path": "regions/photo/pb-a00f63833c.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Farm fields, Punjab",
       "hi": "खेत, पंजाब"
@@ -468,6 +603,11 @@
       "url": "https://creativecommons.org/licenses/by/3.0/"
     },
     "photo": "regions/photo/py-0e45431a69.jpg",
+    "photoSmall": {
+      "height": 406,
+      "path": "regions/photo/py-3318ac45fe.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Beach Promenade, Puducherry",
       "hi": "समुद्र तट की सैरगाह, पुडुचेरी"
@@ -485,6 +625,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/rj-cb3c359750.jpg",
+    "photoSmall": {
+      "height": 374,
+      "path": "regions/photo/rj-ad6d85e412.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Jaisalmer Fort",
       "hi": "जैसलमेर किला"
@@ -502,6 +647,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/sk-7989f6a375.jpg",
+    "photoSmall": {
+      "height": 295,
+      "path": "regions/photo/sk-54ae7be3da.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Kanchenjunga from West Sikkim",
       "hi": "पश्चिम सिक्किम से कंचनजंगा"
@@ -519,6 +669,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/tn-09d6ed57b0.jpg",
+    "photoSmall": {
+      "height": 360,
+      "path": "regions/photo/tn-44586c0317.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Gandhipuram Tea Estate, Coonoor",
       "hi": "गांधीपुरम चाय बागान, कुन्नूर"
@@ -536,6 +691,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/tr-895b1568d7.jpg",
+    "photoSmall": {
+      "height": 480,
+      "path": "regions/photo/tr-5b5ab10fb9.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Neermahal, Tripura",
       "hi": "नीरमहल, त्रिपुरा"
@@ -553,6 +713,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "photo": "regions/photo/ts-b62af31e1a.jpg",
+    "photoSmall": {
+      "height": 630,
+      "path": "regions/photo/ts-eb8e52428a.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Charminar, Hyderabad",
       "hi": "चारमीनार, हैदराबाद"
@@ -570,6 +735,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
     "photo": "regions/photo/uk-613277b84e.jpg",
+    "photoSmall": {
+      "height": 426,
+      "path": "regions/photo/uk-004df85bb3.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Valley of Flowers, Uttarakhand",
       "hi": "फूलों की घाटी, उत्तराखंड"
@@ -587,6 +757,11 @@
       "url": "https://creativecommons.org/licenses/by-sa/3.0/"
     },
     "photo": "regions/photo/up-f4d7a5ff78.jpg",
+    "photoSmall": {
+      "height": 463,
+      "path": "regions/photo/up-573408420d.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Panch Mahal, Fatehpur Sikri",
       "hi": "पंच महल, फ़तेहपुर सीकरी"
@@ -604,6 +779,11 @@
       "url": "https://creativecommons.org/licenses/by/4.0/"
     },
     "photo": "regions/photo/wb-0d4e769ee7.jpg",
+    "photoSmall": {
+      "height": 426,
+      "path": "regions/photo/wb-18a98c9ab6.jpg",
+      "width": 640
+    },
     "place": {
       "en": "Sundarbans at low tide",
       "hi": "भाटे के समय सुंदरबन"

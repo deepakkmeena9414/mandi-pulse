@@ -12,7 +12,7 @@ import { PanelBoundary } from './LazyPanel'
 import { aboutCopy } from './about-copy'
 import './About.css'
 
-const ImageCredits = lazy(() => import('./RegionArt').then(({ ImageCredits }) => ({ default: ImageCredits })))
+const ImageCredits = lazy(() => import('./ImageCredits'))
 
 const issueBase = 'https://github.com/deepakkmeena9414/mandi-pulse/issues/new?template='
 const datasetTitle = 'Current Daily Price of Various Commodities from Various Markets (Mandi)'

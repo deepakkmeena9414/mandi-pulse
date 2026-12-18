@@ -1,0 +1,4 @@
+2026-12-12T17:05:18.845963Z ERROR codex_core::tools::router: error=apply_patch verification failed: Failed to find expected lines in ~/Desktop/mandi-pulse-worktrees/depth/web/src/components/RegionArt.tsx:
+    const data = cached?.stateId === stateId ? cached.data : undefined
+    return data ? <Backdrop key={`${stateId}/${photoAllowed}`} asset={data.asset} language={language} photoAllowed={photoAllowed} cached={data} />
+      : <span className="chip welcome-place">{cachedPlace}</span>

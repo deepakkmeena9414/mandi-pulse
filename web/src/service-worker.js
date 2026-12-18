@@ -170,7 +170,8 @@ async function optionalArt(request, immutable, current) {
     try {
       const response = await fetch(request)
       const type = response.headers.get('Content-Type') || ''
-      const typePattern = request.url.endsWith('.js') ? /^(?:text|application)\/javascript\b/ : /^image\/svg\+xml\b/
+      const typePattern = request.url.endsWith('.js') ? /^(?:text|application)\/javascript\b/
+        : request.url.endsWith('.css') ? /^text\/css\b/ : /^image\/svg\+xml\b/
       const accepted = immutable ? typePattern.test(type) : /^(image\/|application\/json)/.test(type)
       if (accepted && (current || !immutable) && response.ok && response.type === 'basic' && !response.redirected) {
         await cache.put(request, response.clone()).catch(() => {})

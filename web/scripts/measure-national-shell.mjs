@@ -12,7 +12,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { gzipSync } from 'node:zlib'
 import { decode } from '@jridgewell/sourcemap-codec'
-import { chromium } from 'playwright-core'
+import { chromium, errors as playwrightErrors } from 'playwright-core'
 import { build } from 'vite'
 
 const web = fileURLToPath(new URL('..', import.meta.url))
@@ -122,7 +122,11 @@ async function pickComparison(page, origin, journey, language, verifyFocus = fal
   const [state, district, crop] = journey.labels.map((names) => names[language])
   const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' })
   await page.goto(origin + base, { waitUntil: 'commit' })
-  await button(hindi ? 'हिन्दी Hindi' : 'English English').click()
+  const chooseLanguage = button(hindi ? 'हिन्दी Hindi' : 'English English')
+  await chooseLanguage.waitFor()
+  // Exercise deferred Welcome work before leaving it, even with fast click automation.
+  await page.waitForLoadState('networkidle')
+  await chooseLanguage.click()
   await button(hindi ? 'आगे बढ़ें' : 'Continue').click()
   const stateHeading = page.getByRole('heading', { name: hindi ? 'अपना राज्य या केंद्र शासित प्रदेश चुनें' : 'Choose your state or UT' })
   await stateHeading.waitFor()
@@ -142,9 +146,30 @@ async function pickComparison(page, origin, journey, language, verifyFocus = fal
   await choice.click()
 }
 
-const regionalPath = (path) => path.startsWith('regions/') || /^assets\/(?:RegionArt|region-manifest)-[^/]+\.js$/.test(path)
+const regionalPath = (path) => path.startsWith('regions/') ||
+  /^assets\/(?:RegionArt|ImageCredits|region-manifest)-[^/]+\.js$/.test(path) ||
+  /^assets\/RegionArt-[^/]+\.css$/.test(path)
 
-async function measure(browser, origin, workerScripts, precache, journey, language, theme, width, entry, worker) {
+async function waitForRegionRequests(page, origin, region, requests) {
+  if (!region) return
+  const waitFor = async (paths) => {
+    const urls = new Set(paths.filter(Boolean).map((path) => origin + base + path))
+    const matches = (request) => urls.has(request.url())
+    if (!urls.size || requests.some(({ request }) => matches(request))) return
+    try {
+      await page.waitForRequest(matches, { timeout: 5_000 })
+    } catch (error) {
+      if (!(error instanceof playwrightErrors.TimeoutError)) throw error
+    }
+  }
+  // Single-size baseline shells can show just the drawing. Current shells can
+  // request both layers, with the photo omitted on constrained connections.
+  const photos = [region.photo, region.photoSmall?.path]
+  if (region.photoSmall) await Promise.all([waitFor([region.art]), waitFor(photos)])
+  else await waitFor([region.art, region.photo])
+}
+
+async function measure(browser, origin, workerScripts, precache, journey, language, theme, width, entry, worker, region) {
   const context = await browser.newContext({ viewport: { width, height: 810 }, isMobile: true,
     hasTouch: true, colorScheme: theme, reducedMotion: 'reduce', serviceWorkers: worker ? 'allow' : 'block',
     timezoneId: 'Asia/Kolkata' })
@@ -171,7 +196,17 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
       if (settings && !globalThis.localStorage.getItem('mandi-pulse.settings.v1')) {
         globalThis.localStorage.setItem('mandi-pulse.settings.v1', JSON.stringify(settings))
       }
+      let welcome
       const observer = new MutationObserver(() => {
+        const sample = document.querySelector('.welcome-sample')
+        if (!welcome && sample?.getClientRects().length) {
+          welcome = sample
+          globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(() => {
+            if (sample.isConnected) performance.mark('audit-welcome-paint')
+          }))
+        } else if (welcome && !welcome.isConnected && !performance.getEntriesByName('audit-welcome-end').length) {
+          performance.mark('audit-welcome-end')
+        }
         const comparison = document.querySelector('.today .hero, .today .state-panel')
         if (!comparison || !comparison.getClientRects().length) return
         observer.disconnect()
@@ -181,19 +216,29 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     }, { settings: initialSettings, fixedTime, origin })
     const page = await context.newPage()
     page.setDefaultTimeout(20_000)
+    const regional = (url) => url.startsWith(origin + base) && regionalPath(url.slice((origin + base).length))
+    const optional = (url) => regional(url) || /\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(url)
+      || /\/assets\/Scene-[^/]+\.js$/.test(url)
+    const cdp = await context.newCDPSession(page)
+    const browserStarts = new Map()
+    let browserEpoch
+    cdp.on('Network.requestWillBeSent', ({ request, timestamp, wallTime }) => {
+      if (!request.url.startsWith(origin + base) || !Number.isFinite(timestamp)) return
+      // The paired wall time aligns Chromium's monotonic clock with performance.timeOrigin.
+      if (Number.isFinite(wallTime)) browserEpoch ??= (wallTime - timestamp) * 1_000
+      if (browserEpoch === undefined || !optional(request.url)) return
+      const key = `${request.method} ${request.url}`
+      if (!browserStarts.has(key)) browserStarts.set(key, [])
+      browserStarts.get(key).push(browserEpoch + timestamp * 1_000)
+    })
+    await cdp.send('Network.enable')
     if (values.throttle) {
-      const cdp = await context.newCDPSession(page)
-      await cdp.send('Network.enable')
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
       await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 400,
         downloadThroughput: 50_000, uploadThroughput: 50_000, connectionType: 'cellular3g' })
     }
     const requests = []
     const installationRequests = []
-    const optionalRequests = []
-    const regional = (url) => url.startsWith(origin + base) && regionalPath(url.slice((origin + base).length))
-    const optional = (url) => regional(url) || /\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(url)
-      || /\/assets\/Scene-[^/]+\.js$/.test(url)
     const errors = []
     const navigations = []
     page.on('framenavigated', (frame) => {
@@ -204,10 +249,11 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     const scriptCount = workerScripts.length
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('request', (request) => {
-      if (optional(request.url())) optionalRequests.push(request)
-    })
-    page.on('response', (response) => {
-      if (response.url() !== origin + base + 'sw.js' && !regional(response.url())) requests.push(response)
+      const started = performance.timeOrigin + performance.now()
+      const url = request.url()
+      if (url.startsWith(origin + base) && url !== origin + base + 'sw.js') {
+        requests.push({ request, started, isOptional: optional(url) })
+      }
     })
     context.on('response', (response) => {
       if (response.request().serviceWorker() && response.url() !== origin + base + 'sw.js') {
@@ -224,6 +270,8 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
         return {
           origin: performance.timeOrigin,
           painted: performance.getEntriesByName('audit-comparison-paint')[0].startTime,
+          welcomePainted: performance.getEntriesByName('audit-welcome-paint')[0]?.startTime,
+          welcomeEnded: performance.getEntriesByName('audit-welcome-end')[0]?.startTime,
           started: entry === 'saved' ? 0 : performance.getEntriesByName('audit-selection')[0].startTime,
         }
       }, entry)
@@ -247,17 +295,33 @@ async function measure(browser, origin, workerScripts, precache, journey, langua
     } else {
       assert.equal(workerScripts.length, scriptCount, 'Worker traffic in the blocked context')
     }
-    await page.waitForLoadState('networkidle')
+    await waitForRegionRequests(page, origin, region, requests)
+    // The Playwright request event may precede delivery to this CDP session.
+    await cdp.send('Runtime.evaluate', { expression: '0' })
     assert.deepEqual(errors, [], 'Page errors during comparison')
-    for (const request of optionalRequests) {
-      assert(request.timing().startTime >= paint.origin + paint.painted, `Optional artwork or code requested before comparison paint: ${new URL(request.url()).pathname}`)
+    const paintTime = paint.origin + paint.painted
+    for (const row of requests) {
+      const { request, isOptional } = row
+      if (!isOptional) continue
+      // Match repeated requests to the same URL in request order.
+      row.started = browserStarts.get(`${request.method()} ${request.url()}`)?.shift() ?? row.started
+      const pathname = new URL(request.url()).pathname
+      // Welcome has its own comparison sample. Only regional work while that painted screen
+      // is still mounted can precede the selected comparison.
+      const sinceNavigation = row.started - paint.origin
+      const paintedWelcome = regional(request.url()) && sinceNavigation >= paint.welcomePainted && sinceNavigation < paint.welcomeEnded
+      assert(paintedWelcome || row.started >= paintTime,
+        `Optional artwork or code requested before comparison paint: ${pathname}`)
     }
-    const entries = await Promise.all(requests.map(async (response) => {
-      assert(response.ok(), `${response.status()} from ${new URL(response.url()).pathname}`)
-      const name = new URL(response.url()).pathname.slice(base.length) || 'index.html'
+    // A request started before useful paint is foreground even if its body arrives later.
+    const foreground = requests.filter(({ started, isOptional }) => !isOptional || started < paintTime)
+    const entries = await Promise.all(foreground.map(async ({ request }) => {
+      const response = await request.response()
+      const name = new URL(request.url()).pathname.slice(base.length) || 'index.html'
+      assert(response?.ok(), `Foreground request failed: ${name} (${response?.status() ?? 'no response'})`)
       const raw = await response.body()
       const family = name.startsWith('data/v2/') ? 'data' : name.endsWith('.woff2') ? 'fonts' : 'shell'
-      return { name, family, bytes: /\.(woff2|png)$/.test(name) ? raw.length : gzipBytes(raw) }
+      return { name, family, bytes: /\.(woff2|png|jpg)$/.test(name) ? raw.length : gzipBytes(raw) }
     }))
     const sum = (family) => entries.filter((row) => row.family === family).reduce((total, row) => total + row.bytes, 0)
     assert.equal(entries.filter((row) => row.family === 'data').length, 6)
@@ -432,6 +496,7 @@ async function run() {
   const worker = readFileSync(join(dist, 'sw.js'))
   const precache = JSON.parse(/^const shell = (\[.*\])$/m.exec(worker.toString('utf8'))[1])
   assert(!precache.some(regionalPath), 'Regional assets and code must stay out of install precache')
+  const regions = existsSync(join(dist, 'regions/manifest.json')) ? json(dist, 'regions/manifest.json') : {}
   const workerScripts = []
   const server = await startServer(dist, data, workerScripts)
   const origin = `http://127.0.0.1:${server.address().port}`
@@ -447,7 +512,8 @@ async function run() {
             const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH,
               args: values['single-process'] ? launchArgs : [] })
             try {
-              results.push(await measure(browser, origin, workerScripts, precache, journey, language, theme, width, entry, enabled))
+              results.push(await measure(browser, origin, workerScripts, precache, journey, language, theme, width,
+                entry, enabled, regions[journey.stateId]))
             } finally {
               await browser.close()
             }
@@ -475,6 +541,7 @@ async function run() {
       for (const result of results) {
         assert(result.entries.length <= 20 && result.bytes <= 145_000, `${result.language} comparison exceeds cold budget`)
         const files = result.entries.map(({ name }) => name)
+        assert(!files.some((name) => name.startsWith('regions/photo/')), 'Cold Welcome must use cached photos only')
         const inactiveLanguage = result.language === 'en' ? 'hi' : 'en'
         assert(files.some((file) => file.startsWith(`assets/${result.language}-comparison-`)))
         assert(!files.some((file) => file.startsWith(`assets/${inactiveLanguage}-comparison-`) || /-screens-[^/]+\.js$/.test(file)),

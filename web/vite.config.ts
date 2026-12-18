@@ -10,6 +10,12 @@ import { contentSecurityPolicy } from './build/csp'
 const publicRoot = new URL('./public/', import.meta.url)
 const regionManifest = 'regions/manifest.json'
 const hasRegions = existsSync(new URL(regionManifest, publicRoot))
+const regions: Record<string, { art: string; place: { en: string; hi: string }; photo?: string; photoSmall?: { path: string } }> =
+  hasRegions ? JSON.parse(readFileSync(new URL(regionManifest, publicRoot), 'utf8')) : {}
+const welcomePlaces = [
+  Object.keys(regions).join(' '),
+  ...(['en', 'hi'] as const).map((language) => Object.values(regions).map(({ place }) => place[language]).join('\n')),
+]
 
 function inlineFavicon(): Plugin {
   const svg = readFileSync(new URL('./public/favicon.svg', import.meta.url), 'utf8').trim()
@@ -39,7 +45,8 @@ function offlineShell(mode: string): Plugin {
       handler(_options, bundle) {
         const art = Object.keys(bundle).filter((path) =>
           /^assets\/(?:road-to-mandi|grain-in-hands|mandi-yard|crop-growing)-[^/]+\.svg$/.test(path) ||
-          /^assets\/(?:RegionArt|region-manifest|Scene)-[^/]+\.js$/.test(path))
+          /^assets\/(?:RegionArt|ImageCredits|region-manifest|Scene)-[^/]+\.js$/.test(path) ||
+          /^assets\/RegionArt-[^/]+\.css$/.test(path))
         const assets = Object.keys(bundle).filter((path) => path === 'index.html' || (path.startsWith('assets/') && !path.endsWith('.map') && !art.includes(path))).sort()
         // Public files are opt-in here. Keep regions/** on the worker's demand path.
         const publicAssets = [
@@ -56,12 +63,11 @@ function offlineShell(mode: string): Plugin {
         }
         const optional = [...art, 'favicon.svg']
         if (hasRegions) {
-          const regions: Record<string, { art: string; photo?: string }> =
-            JSON.parse(readFileSync(new URL(regionManifest, publicRoot), 'utf8'))
           optional.push(regionManifest)
-          for (const { art, photo } of Object.values(regions)) {
+          for (const { art, photo, photoSmall } of Object.values(regions)) {
             optional.push(art)
             if (photo) optional.push(photo)
+            if (photoSmall) optional.push(photoSmall.path)
           }
         }
         const inventory = JSON.stringify({ version: 1, files: Object.fromEntries(optional.sort().map((path) => [path, digest(path)])) })
@@ -108,6 +114,9 @@ export default defineConfig(({ mode }) => ({
   ] : [] },
   build: {
     target: ['chrome107', 'edge107', 'firefox104', 'safari16'],
+    // Use Vite's native modulepreload / script preload fallback for lazy chunks.
+    // Neither entry has static modulepreload links that need a DOM observer.
+    modulePreload: { polyfill: false },
     minify: 'terser',
     terserOptions: { compress: { passes: 3 }, safari10: true },
     ...(mode === 'national' ? {
@@ -121,6 +130,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwind(), inlineFavicon(), mode === 'national' && nationalLocale(), contentSecurityPolicy(), offlineShell(mode)],
   define: {
     __REGION_ART__: JSON.stringify(hasRegions),
+    __WELCOME_PLACES__: JSON.stringify(welcomePlaces),
     __APP_BUILD__: JSON.stringify(/^[a-f0-9]{40}$/i.test(commit) ? commit.slice(0, 7) : 'dev'),
   },
   test: { setupFiles: ['./src/test-setup.ts'] },
