@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Language } from '../lib/contracts'
-import type { CachedManifest } from '../lib/cached-region'
+import type { ManifestLookup } from '../lib/cached-region'
 import { readCachedRegion } from '../lib/cached-artwork'
 import type { CachedRegion } from '../lib/cached-artwork'
 import { observePlaceMotion } from '../lib/place-motion'
@@ -96,18 +96,31 @@ function Backdrop({ asset, language, photoAllowed, cached }: {
 
 /** Mount inside an after-paint slot. Only the selected region can be requested. */
 export default function RegionArt({ stateId, language, cacheOnly }: {
-  stateId: string; language: Language; cacheOnly?: CachedManifest
+  stateId: string; language: Language; cacheOnly?: ManifestLookup
 }) {
   const asset = useRegionManifest(!cacheOnly)?.[stateId]
   const photoAllowed = useSyncExternalStore(watchConnection, allowPhoto)
   const [cached, setCached] = useState<{ stateId: string; data: CachedRegion }>()
   useEffect(() => {
     if (!cacheOnly) return undefined
-    let active = true
-    void readCachedRegion(cacheOnly, stateId, photoAllowed).then((data) => {
-      if (active) setCached(data && { stateId, data })
-    })
-    return () => { active = false }
+    const worker = navigator.serviceWorker
+    let generation = 0
+    const load = () => {
+      const request = ++generation
+      void readCachedRegion(cacheOnly, stateId, photoAllowed).then((data) => {
+        if (request === generation) setCached(data && { stateId, data })
+      })
+    }
+    const refresh = () => {
+      setCached(undefined)
+      load()
+    }
+    worker?.addEventListener('controllerchange', refresh)
+    load()
+    return () => {
+      generation++
+      worker?.removeEventListener('controllerchange', refresh)
+    }
   }, [cacheOnly, stateId, photoAllowed])
   if (cacheOnly) {
     const data = cached?.stateId === stateId ? cached.data : undefined

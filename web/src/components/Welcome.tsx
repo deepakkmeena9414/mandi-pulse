@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { cachedManifest } from '../lib/cached-region'
-import type { CachedManifest } from '../lib/cached-region'
 import { greeting } from '../lib/greeting'
 import type { Language } from '../lib/contracts'
 import type { WelcomeMessages } from '../i18n/welcome'
@@ -19,17 +18,18 @@ export default function Welcome({ language, stateId, now, t, choose, start }: {
   const hi = language === 'hi'
   const heading = useRef<HTMLHeadingElement>(null)
   const sample = useRef<HTMLElement>(null)
-  const [cached, setCached] = useState<CachedManifest>()
+  const [enabled, setEnabled] = useState(false)
   const place = (hi ? hindiPlaces : englishPlaces).split('\n')[states.split(' ').indexOf(stateId)]
   useEffect(() => {
     heading.current?.focus({ preventScroll: true })
     return afterComparisonPaint(sample.current!, () => {
-      void cachedManifest().then(setCached)
+      // Gate the optional import without keeping a generation or manifest alive.
+      void cachedManifest().then((hit) => setEnabled(!!hit))
     })
   }, [])
   return <section className="welcome">
     <header className="welcome-intro">
-      <PlaceBand stateId={stateId} language={language} enabled={!!cached} cacheOnly={cached}
+      <PlaceBand stateId={stateId} language={language} enabled={enabled} cacheOnly={cachedManifest}
         placeLabel={place ? <span className="chip welcome-place">{place}</span> : null}>
         <p className="meta">{greeting(now, language)}</p>
         <h1 ref={heading} tabIndex={-1}>{hi ? 'आपकी फसल, आपकी मेहनत का दाम।' : 'Your harvest. A fair price.'}</h1>

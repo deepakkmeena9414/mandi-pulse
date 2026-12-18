@@ -293,13 +293,23 @@ class BridgeTests(unittest.TestCase):
                     self.assertNotIn(path, record.get("retainedRegionAssets", {}))
 
     def test_new_compact_withdrawal_uses_expired_association_on_single_size_rollback(self):
+        self.check_compact_withdrawal_after_expiry(legacy=False)
+
+    def test_replacement_deploys_backfill_legacy_variants_before_expiry(self):
+        self.check_compact_withdrawal_after_expiry(legacy=True)
+
+    def check_compact_withdrawal_after_expiry(self, *, legacy):
         full, art, photo, place, _ = self.photo_pair()
         original = self.served(bridge.RETENTION)["pair"]
         _, _, _, _, small = self.photo_pair(compact=True)
         compact = bridge.sha256(self.served(Path(small))).hexdigest()
-        expired = self.served(bridge.RETENTION)["pair"]
-        self.deploy("pilot", shell="replacement")
-        self.deploy("pilot", shell="current")
+        record = self.served(bridge.RETENTION)
+        expired = record["pair"]
+        if legacy:
+            del record["photoVariants"]
+            write_json(self.live / bridge.RETENTION, record)
+        replacement = self.deploy("pilot", shell="replacement")
+        current = self.deploy("pilot", shell="current")
         self.now += bridge.ROLLOUT_WINDOW + bridge.SHELL_RETENTION + timedelta(minutes=1)
         archive = self.assets[f"data-archive-{bridge.PAIR_ASSET.fullmatch(expired)[1]}"]
         metadata, data = archive[expired]
@@ -308,9 +318,13 @@ class BridgeTests(unittest.TestCase):
         write_json(policy, [compact])
         rollback = self.root / "rollback"
         rollback.mkdir()
-        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+        with (patch.object(bridge, "WITHDRAWAL_LIST", policy),
+              patch.object(self.storage, "download", wraps=self.storage.download) as downloads):
             self.assertTrue(self.prepare(rollback, pin=original))
+        self.assertNotIn(expired, [call.args[0]["name"] for call in downloads.call_args_list])
         self.assert_photo_removed_on_rollback(rollback, original, {full, compact}, art, photo, place)
+        for deployment in (replacement, current):
+            self.assertEqual(deployment["photoVariants"], {"mp": [[full, compact]]})
 
     def test_legacy_record_discovers_companion_in_required_photographed_pair(self):
         full, _, photo, _, small = self.photo_pair(compact=True)

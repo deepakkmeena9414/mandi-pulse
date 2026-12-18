@@ -1,4 +1,4 @@
-import type { CachedManifest } from './cached-region'
+import type { ManifestLookup } from './cached-region'
 import { validateRegionManifest } from './region-manifest'
 import type { RegionAsset } from './region-manifest'
 
@@ -26,9 +26,12 @@ async function readPhoto(cacheName: string, asset: RegionAsset) {
 }
 
 /** Read only the active shell's artwork. A cache miss leaves the placeholder in place. */
-export async function readCachedRegion({ cacheName, manifest }: CachedManifest, stateId: string, photoAllowed: boolean): Promise<CachedRegion | undefined> {
+export async function readCachedRegion(lookup: ManifestLookup, stateId: string, photoAllowed: boolean): Promise<CachedRegion | undefined> {
   try {
-    const asset = validateRegionManifest(manifest)?.[stateId]
+    const hit = await lookup()
+    if (!hit) return
+    const { cacheName, response } = hit
+    const asset = validateRegionManifest(await response.json())?.[stateId]
     if (!asset) return
     const [art, photo] = await Promise.all([
       readImage(cacheName, asset.art, 'image/svg+xml'), photoAllowed ? readPhoto(cacheName, asset) : undefined,

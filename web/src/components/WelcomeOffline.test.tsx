@@ -4,18 +4,16 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { enWelcome } from '../i18n/welcome'
-import Welcome from './Welcome'
-
-const { loadArt } = vi.hoisted(() => ({ loadArt: vi.fn() }))
-vi.mock('./RegionArt', async () => {
-  loadArt()
-  throw new Error('Artwork chunk unavailable offline')
-})
 
 it.each([
   { activeHit: false, scenario: 'ignores a predecessor-only manifest without loading artwork code' },
   { activeHit: true, scenario: 'keeps the built-in name when the active cache hits and the lazy chunk fails' },
 ])('Welcome $scenario', async ({ activeHit }) => {
+  // PlaceBand's React.lazy remembers a rejected import for its entire module lifetime.
+  vi.resetModules()
+  const loadArt = vi.fn(() => { throw new Error('Artwork chunk unavailable offline') })
+  vi.doMock('./RegionArt', loadArt)
+  const { default: Welcome } = await import('./Welcome')
   vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('IntersectionObserver', undefined)
@@ -65,6 +63,7 @@ it.each([
     expect(host.querySelector('.welcome-place')).toBe(label)
     expect(label.textContent).toBe(mpPlace.en)
   } finally {
+    vi.doUnmock('./RegionArt')
     await act(async () => root.unmount())
     host.remove()
     vi.restoreAllMocks()

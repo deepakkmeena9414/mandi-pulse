@@ -81,6 +81,77 @@ it('reserves and labels the cold Welcome band without requesting regional assets
   expect(band.querySelector('img')).toBeNull()
 })
 
+it('drops Welcome artwork on activation and checks the active generation again when 2G ends', async () => {
+  vi.useFakeTimers()
+  const worker = new EventTarget()
+  const connection = Object.assign(new EventTarget(), { effectiveType: '2g' })
+  vi.stubGlobal('navigator', { serviceWorker: worker, connection })
+  vi.stubGlobal('IntersectionObserver', undefined)
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{ width: 320 }] as unknown as DOMRectList)
+  const frames: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame))
+  vi.stubGlobal('cancelAnimationFrame', vi.fn())
+  const previous = 'mandi-pulse-shell-0000000000000000'
+  const current = 'mandi-pulse-shell-1234567890abcdef'
+  let active = previous
+  const match = vi.fn(async (url: string, { cacheName }: MultiCacheQueryOptions) => {
+    if (url.endsWith('__shell/install')) return Response.json({ activation: cacheName === active ? 2 : 1 })
+    if (url.endsWith('regions/manifest.json')) {
+      return Response.json(cacheName === previous ? manifest : { fixture: { art: photoAsset.art, place: photoAsset.place } })
+    }
+    if (url === base + photoAsset.art && cacheName === previous) {
+      return new Response('<svg/>', { headers: { 'Content-Type': 'image/svg+xml' } })
+    }
+    if (url === base + photoAsset.photoSmall.path) return new Response('old', { headers: { 'Content-Type': 'image/jpeg' } })
+    return undefined
+  })
+  vi.stubGlobal('caches', { keys: async () => [previous, current], match })
+  await act(async () => root.render(<Welcome language="hi" stateId="fixture" now={Date.now()}
+    t={hiWelcome} choose={() => {}} start={() => {}} />))
+  for (let paint = 0; paint < 2; paint++) {
+    act(() => frames.shift()!(1))
+    act(() => frames.shift()!(2))
+    await act(async () => vi.runAllTimersAsync())
+  }
+  await act(async () => { await vi.dynamicImportSettled() })
+  expect(host.querySelector('.place-line')).not.toBeNull()
+  expect(host.querySelector('picture')).toBeNull()
+
+  active = current
+  match.mockClear()
+  await act(async () => worker.dispatchEvent(new Event('controllerchange')))
+  expect(host.querySelector('.place-line')).toBeNull()
+  expect(match).toHaveBeenCalledWith(base + 'regions/manifest.json', { cacheName: current })
+  match.mockClear()
+  connection.effectiveType = '4g'
+  await act(async () => connection.dispatchEvent(new Event('change')))
+  expect(match).toHaveBeenCalledWith(base + 'regions/manifest.json', { cacheName: current })
+  expect(match).not.toHaveBeenCalledWith(base + 'regions/manifest.json', { cacheName: previous })
+  expect(match).not.toHaveBeenCalledWith(base + photoAsset.photoSmall.path, expect.anything())
+  expect(host.querySelector('picture')).toBeNull()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('discards a pending JPEG if another tab activates a worker before it arrives', async () => {
+  const worker = new EventTarget()
+  vi.stubGlobal('navigator', { serviceWorker: worker })
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+  let finish!: (image: Response) => void
+  const pending = new Promise<Response>((resolve) => { finish = resolve })
+  const match = vi.fn(async (url: string) => url === base + photoAsset.photoSmall.path ? pending : undefined)
+  vi.stubGlobal('caches', { match })
+  const lookup = vi.fn<typeof cachedManifest>().mockResolvedValue(undefined)
+    .mockResolvedValueOnce({ cacheName: 'previous', response: Response.json(manifest) })
+  await act(async () => root.render(<RegionArt stateId="fixture" language="en" cacheOnly={lookup} />))
+  expect(match).toHaveBeenCalledWith(base + photoAsset.photoSmall.path, { cacheName: 'previous' })
+  await act(async () => worker.dispatchEvent(new Event('controllerchange')))
+  expect(lookup).toHaveBeenCalledTimes(2)
+  await act(async () => finish(new Response('old', { headers: { 'Content-Type': 'image/jpeg' } })))
+  expect(host.querySelector('figure')).toBeNull()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
 it.each([true, false])('loads only artwork in the active Welcome cache (photo present: %s)', async (hasPhoto) => {
   const current = 'mandi-pulse-shell-1234567890abcdef'
   const old = 'mandi-pulse-shell-0000000000000000'
@@ -97,9 +168,7 @@ it.each([true, false])('loads only artwork in the active Welcome cache (photo pr
   })
   vi.stubGlobal('caches', { keys: async () => [old, current], match })
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
-  const cache = await cachedManifest()
-  expect(cache?.cacheName).toBe(current)
-  await act(async () => root.render(<RegionArt stateId="fixture" language="hi" cacheOnly={cache} />))
+  await act(async () => root.render(<RegionArt stateId="fixture" language="hi" cacheOnly={cachedManifest} />))
 
   expect(fetch).not.toHaveBeenCalled()
   expect(match).toHaveBeenCalledWith(base + photoAsset.photoSmall.path, { cacheName: current })

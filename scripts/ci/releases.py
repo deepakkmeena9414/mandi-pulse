@@ -1438,18 +1438,11 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
             for entry in recent_shells:
                 prefixes.setdefault(entry["asset"], set())
 
-            # Older deployment records may lack an association. Only consult inventories
-            # we must restore for this deployment, and only open matching manifests.
-            new_hashes = blocked - set().union(*known_photo_groups)
-            if not new_hashes:
-                break
-            indexed = {checksum for pairs in variants.values() for sizes in pairs for checksum in sizes}
+            # Backfill before these retained pairs expire, even without a withdrawal.
+            # BundleCache reuses the same verified restores when copying files below.
             for asset in sorted(prefixes.keys() - {pair}):
                 source = cache.restore(asset)
-                photos = {checksum for name, checksum in cache.inventories[asset].items()
-                          if name.startswith("regions/photo/")}
-                if photos & new_hashes and photos - indexed:
-                    remember_photo_variants(variants, source, cache.inventories[asset])
+                remember_photo_variants(variants, source, cache.inventories[asset])
             if resolve_photo_withdrawals(variants, withdrawn, known_photo_groups) == photo_groups:
                 break
             # A legacy companion can disqualify the candidate's single-size original.
