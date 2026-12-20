@@ -1,0 +1,8 @@
+FIX stage · branch `feat/regional-depth` (PR #60, head b84d25a). A delta `codex review --base eab7e18` on gpt-6.3-astra is saved at `evidence/sessions/20261218-164151-review-regional-depth-astra-3.md`. Both findings are accepted. Keep this change minimal; this is the last fix round before merge.
+
+1. [P1] Include every pair the assembly already restores and verifies (the frozen pilot pair included) in the photo-variant backfill, with no additional downloads. Use the review's exact BridgeTests replay as the regression. While there, make the backfill iterate over "all pairs restored by this assembly" as one set, so no other restored pair can be missed in the same way; add a test asserting that every restored pair's associations are recorded.
+2. [P2] On `controllerchange`, clear and invalidate pending artwork immediately, but defer the replacement lookup until the new controller reaches `activated` (or its activation marker exists). Use the review's offline reproduction as the test.
+
+Gates: lint, typecheck, all web tests (also once shuffled), both production builds, the three CI Python suites, `python3 -m unittest scripts.regions.test_regions`, release-gate test. No cold-path bytes added. Don't launch Chrome. No network, no git, no ledger writes, no absolute paths.
+
+Evidence: `gpt-6.3-astra`, `high`, stage `fix-review-regional-depth-astra-3`. Timestamp from the logger's `.prompt.md` filename. Add a Review row keyed `Review · 18 Dec 2026 · legacy photo pair backfill delta (Astra)` linking the review file above, and a Fix row keyed `Fix · 18 Dec 2026 · frozen pair backfill and activation wait` linking `evidence/sessions/<that timestamp>-fix-review-regional-depth-astra-3.md` with `see ledger`. Write no other summary file.

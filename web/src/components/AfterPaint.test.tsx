@@ -41,6 +41,8 @@ it.each(['road', 'grain', 'yard', 'crop'] as const)('waits for the comparison to
     act(() => vi.runOnlyPendingTimers())
     expect(fetchArt).not.toHaveBeenCalled()
     await act(async () => visible())
+    expect(fetchArt).not.toHaveBeenCalled()
+    await act(async () => vi.runOnlyPendingTimersAsync())
     expect(fetchArt).toHaveBeenCalledOnce()
     expect(host.querySelector('.scene-svg svg')).toBeTruthy()
   } finally {

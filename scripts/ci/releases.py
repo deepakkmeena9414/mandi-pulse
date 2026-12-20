@@ -1346,8 +1346,6 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
                 head["asset"] = legacy_pair
         variants = recorded_photo_variants(old)
         remember_photo_variants(variants, candidate, shell)
-        if legacy_pair:
-            remember_photo_variants(variants, cache.roots[legacy_pair], cache.inventories[legacy_pair])
         sources = {"v1": data_source}
         frozen_pair = None
         if freeze:
@@ -1438,11 +1436,13 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
             for entry in recent_shells:
                 prefixes.setdefault(entry["asset"], set())
 
-            # Backfill before these retained pairs expire, even without a withdrawal.
-            # BundleCache reuses the same verified restores when copying files below.
             for asset in sorted(prefixes.keys() - {pair}):
-                source = cache.restore(asset)
-                remember_photo_variants(variants, source, cache.inventories[asset])
+                cache.restore(asset)
+            # A verified pair can supply data without retaining its shell (e.g. the
+            # frozen pilot after retirement). Backfill every pair in this assembly.
+            for asset, source in cache.roots.items():
+                if PAIR_ASSET.fullmatch(asset):
+                    remember_photo_variants(variants, source, cache.inventories[asset])
             if resolve_photo_withdrawals(variants, withdrawn, known_photo_groups) == photo_groups:
                 break
             # A legacy companion can disqualify the candidate's single-size original.
@@ -1462,7 +1462,7 @@ def assemble(storage: Releases, site: Path, served, *, promote: bool = False, pi
             record["withdrawnPhotoGroups"] = photo_groups
         expected = hashes.copy()
         for asset, roots in prefixes.items():
-            source = cache.restore(asset)
+            source = cache.roots[asset]
             objects = cache.inventories[asset]
             for prefix in roots:
                 if prefix + "manifest.json" not in objects:

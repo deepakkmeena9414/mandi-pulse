@@ -1,0 +1,9 @@
+FIX stage · new branch `fix/photo-backfill-frozen` from main (PR #60 is merged). A `codex review` on gpt-6.3-astra is saved at `evidence/sessions/20261218-164151-fix-review-regional-depth-astra-3.md
+evidence/sessions/20261218-164151-review-regional-depth-astra-3.md`. Read it. Both findings are accepted. A previous run (stopped by the usage limit) already wrote the two regression tests now in the working tree (`scripts/ci/test_release_bridge.py`, `web/src/components/RegionalRendering.test.tsx`); keep them unless they are wrong, and make them pass.
+
+1. [P1] Include every pair the assembly already restores and verifies (frozen pilot pair included) in the photo-variant backfill, with no additional downloads. Make the backfill iterate over "all pairs restored by this assembly" as one set so no restored pair can be missed; add a test asserting every restored pair's associations are recorded.
+2. [P2] On `controllerchange`, clear and invalidate pending artwork immediately, but defer the replacement lookup until the new controller reaches `activated` (or its activation marker exists).
+
+Gates: lint, typecheck, all web tests (also once shuffled), both production builds, the three CI Python suites, `python3 -m unittest scripts.regions.test_regions`, release-gate test. No cold-path bytes added; report entry gzip. Don't launch Chrome. No network, no git, no absolute paths.
+
+Evidence: `gpt-6.3-astra`, `high`, stage `fix-photo-backfill-frozen`. Timestamp from the logger's `.prompt.md` filename. Add a Review row keyed `Review · 18 Dec 2026 · legacy photo pair backfill delta (Astra)` linking the review file above, and a Fix row keyed `Fix · 18 Dec 2026 · frozen pair backfill and activation wait` linking `evidence/sessions/<that timestamp>-fix-photo-backfill-frozen.md` with `see ledger`. Write no other summary file.

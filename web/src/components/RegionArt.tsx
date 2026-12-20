@@ -104,21 +104,30 @@ export default function RegionArt({ stateId, language, cacheOnly }: {
   useEffect(() => {
     if (!cacheOnly) return undefined
     const worker = navigator.serviceWorker
-    let generation = 0
+    let request: AbortController
     const load = () => {
-      const request = ++generation
-      void readCachedRegion(cacheOnly, stateId, photoAllowed).then((data) => {
-        if (request === generation) setCached(data && { stateId, data })
-      })
+      request = new AbortController()
+      const { signal } = request
+      const controller = worker?.controller
+      const read = async () => {
+        if (controller && controller.state !== 'activated') return
+        const data = await readCachedRegion(cacheOnly, stateId, photoAllowed)
+        if (!signal.aborted) setCached(data && { stateId, data })
+      }
+      // Control can change before the worker marks its shell as active.
+      if (controller?.state === 'activating') {
+        controller.addEventListener('statechange', read, { once: true, signal })
+      } else void read()
     }
     const refresh = () => {
+      request.abort()
       setCached(undefined)
       load()
     }
     worker?.addEventListener('controllerchange', refresh)
     load()
     return () => {
-      generation++
+      request.abort()
       worker?.removeEventListener('controllerchange', refresh)
     }
   }, [cacheOnly, stateId, photoAllowed])

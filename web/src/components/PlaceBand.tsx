@@ -12,7 +12,7 @@ export function PlaceBand({ children, enabled, placeLabel, ...region }: Componen
 }) {
   return <div className="place-band">
     <div className="place-heading">{children}</div>
-    {__REGION_ART__ && <AfterPaint className="place-slot" enabled={enabled} idle>
+    {__REGION_ART__ && <AfterPaint className="place-slot" enabled={enabled}>
       <PanelBoundary fallback={null}><Suspense fallback={null}>
         <RegionArt {...region} />
       </Suspense></PanelBoundary>
