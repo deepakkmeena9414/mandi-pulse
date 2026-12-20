@@ -6,6 +6,7 @@ Session summaries are the model’s final messages as recorded; local checkout p
 
 | Stage | Codex surface/capability | Model | Effort | Why | Artifacts | Tokens |
 |---|---|---|---|---|---|---|
+| Fix · 18 Dec 2026 · national refresh cold budget after rebase | Codex workspace session · `fix-natrefresh-budget` | gpt-6.3-astra | high | Trace the rebased national entry and recover cold comparison headroom while preserving refresh behaviour and six data requests. | [Session summary](evidence/sessions/20261218-221658-fix-natrefresh-budget.md) | see ledger |
 | Fix · 8 Dec 2026 · capture report review | Codex workspace session · `fix-review-capture-report` | gpt-6.2-sol | high | Preserve agreed historical scope for live recovery, and respect archive and partial-slot evidence. | [Session summary](evidence/sessions/20261208-224711-fix-review-capture-report.md) | see ledger |
 | Review · 12 Dec 2026 · capture report delta | `codex review --base b0dfdeb` | gpt-6.2-sol | high | Delta review of the conflict-resolution fix; one P2 deferred (unreachable without slot-mode history). | [Review](evidence/sessions/20261212-195256-review-capture-report-2.md) | see ledger |
 | Review · 8 Dec 2026 · capture report fix | `codex review` of `fix/capture-report` at `b0dfdeb` against `origin/main` | gpt-6.2-sol | high | Verify workflow guards and replay historical contradictions across live recovery, archive recovery and partial slots. | [Review record](evidence/sessions/20261208-224707-review-capture-report.md) | No ledger row for the review command |

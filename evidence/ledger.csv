@@ -137,3 +137,4 @@ time,stage,model,effort,rationale,input_tokens,cached_input_tokens,output_tokens
 20261212-222907,fix-review-natrefresh-6,gpt-6.2-sol,high,Fix PR 49 review round 6 findings,36721795,35212928,151934,76861,0,01a252ab-bad4-7501-938e-ecdec35fd0e0,20261212-222907-fix-review-natrefresh-6.jsonl
 20261213-110613,fix-review-natrefresh-7,gpt-6.2-sol,high,Final fix round for PR 49 review 7,41388125,39493760,163224,82588,0,01a252ab-bad4-7501-938e-ecdec35fd0e0,20261213-110613-fix-review-natrefresh-7.jsonl
 20261218-153450,doc-natrefresh-known-issues,gpt-6.3-astra,low,Docs-only known-issues entry; decision already made so low effort,136321,103800,1099,0,0,01a2889c-8dc6-72f3-8077-44e0c4cce901,20261218-153450-doc-natrefresh-known-issues.jsonl
+20261218-221658,fix-natrefresh-budget,gpt-6.3-astra,high,Byte budget work across lazy boundaries needs careful analysis,4593398,4458383,10758,2052,0,01a28a0c-b8fa-7d61-939a-191b9445cd08,20261218-221658-fix-natrefresh-budget.jsonl

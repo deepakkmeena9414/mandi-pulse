@@ -19,7 +19,7 @@ const GrossPrices = lazy(() => import('./GrossPrices'))
 const NationalHealth = lazy(() => import('./NationalHealth'))
 const NationalExclusions = lazy(() => import('./NationalExclusions'))
 
-type Reader = typeof import('../lib/v2-comparison')
+type Reader = Awaited<ReturnType<typeof loadV2Comparison>>
 type Picker = Awaited<ReturnType<Reader['openPicker']>>
 type Step = 'state' | 'district' | 'crop' | 'coverage' | 'suggestions' | 'today'
 
@@ -49,6 +49,10 @@ type DisplayedRelease = Readonly<{
 function initialSelection(settings: Settings) {
   const { districtId, cropId } = settings
   return { stateId: restoredStateId(districtId, settings.stateId), districtId, cropId }
+}
+
+function selectionIds({ comparison: { state, district, cropId } }: V2SelectionSnapshot): V2Selection {
+  return { stateId: state.stateId, districtId: district.districtId, cropId }
 }
 
 export default function NationalFlow(props: NationalProps) {
@@ -163,7 +167,7 @@ export default function NationalFlow(props: NationalProps) {
 
   function ready(result: V2SelectionSnapshot, token: number, save = false, showComparison = true) {
     if (token !== active.current) return
-    const { entry, state, district, cropId } = result.comparison
+    const { entry, state, district } = result.comparison
     const current = displayed.current
     publish({
       entry, saved: result.saved, state, district, comparison: result,
@@ -176,7 +180,7 @@ export default function NationalFlow(props: NationalProps) {
       move('today')
     }
     if (save && !result.saved) {
-      update({ stateId: state.stateId, districtId: district.districtId, cropId, nationalLanguageChosen: true })
+      update({ ...selectionIds(result), nationalLanguageChosen: true })
       if (showComparison && window.location.hash === '#/onboarding') window.location.hash = '#/'
     }
   }
@@ -306,8 +310,7 @@ export default function NationalFlow(props: NationalProps) {
     if (failed && retry.current) {
       retry.current()
     } else if (snapshot && !busy && step === 'today') {
-      const { state, district, cropId } = snapshot.comparison
-      initial.current = { stateId: state.stateId, districtId: district.districtId, cropId }
+      initial.current = selectionIds(snapshot)
       lifecycle.current.start(true)
     }
   }, [offline, gross, health, step, snapshot, busy, failed])
@@ -414,8 +417,7 @@ export default function NationalFlow(props: NationalProps) {
   if (step === 'today' && snapshot) return <NationalToday {...props} snapshot={snapshot}
     pending={busy || refreshing}
     retry={failed ? retry.current : snapshot.error ? () => {
-      const { state, district, cropId } = snapshot.comparison
-      initial.current = { stateId: state.stateId, districtId: district.districtId, cropId }
+      initial.current = selectionIds(snapshot)
       start(true)
     } : undefined}
     changeArea={changeArea}
@@ -424,11 +426,8 @@ export default function NationalFlow(props: NationalProps) {
       if (route !== homeHash) window.location.hash = homeHash
     }}
     openGross={openGross}
-    chooseDistrict={(districtId) => select({
-      stateId: snapshot.comparison.state.stateId, districtId, cropId: snapshot.comparison.cropId,
-    }, false)}
-    selectCrop={(cropId) => select({ stateId: snapshot.comparison.state.stateId,
-      districtId: snapshot.comparison.district.districtId, cropId })} />
+    chooseDistrict={(districtId) => select({ ...selectionIds(snapshot), districtId }, false)}
+    selectCrop={(cropId) => select({ ...selectionIds(snapshot), cropId })} />
 
   const title = step === 'state' ? t.chooseState
     : step === 'district' ? t.chooseDistrict : step === 'crop' ? t.chooseCrop
