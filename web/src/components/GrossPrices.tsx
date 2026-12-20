@@ -170,11 +170,15 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
         if (!active) return
         const index = stateId ? await reader.loadGrossIndex(current, stateId) : undefined
         if (!active) return
-        const part = stateId && cropId && index ? await reader.loadGross(current, stateId, cropId, partId) : undefined
+        const crop = index?.crops.find(({ id }) => id === cropId)
+        const obsolete = !saved && partId && crop && !crop.parts.some(({ id }) => id === partId)
+        const part = stateId && cropId && crop
+          ? await reader.loadGross(current, stateId, cropId, obsolete ? undefined : partId) : undefined
         if (!active) return
         // A validated catalogue or index can remove coverage. Only a failed read needs recovery.
         if (scope) cropScope.current = part && index ? { ...scope, entry: current, index, saved } : undefined
         show({ entry: current, index, part, saved, retry })
+        if (obsolete && part) window.location.replace(grossRoute(stateId, cropId))
       }
 
       let cached = offline || Boolean(scope?.saved ?? previous?.saved ?? saved)
@@ -216,8 +220,12 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
     window.location.hash = grossRoute(stateId, cropId, partId)
   }
 
+  const savedStates = new Map<string, Directory[number]['state']>()
+  for (const { state } of directory ?? []) {
+    if (!savedStates.has(state.id)) savedStates.set(state.id, state)
+  }
   const states = directory
-    ? [...new Map(directory.map(({ state }) => [state.id, state])).values()]
+    ? [...savedStates.values()]
     : result?.entry.catalogue.states.filter(({ hasGross }) => hasGross) ?? []
   const savedCrops = directory?.filter(({ state }) => state.id === stateId)
   const state = states.find(({ id }) => id === stateId)

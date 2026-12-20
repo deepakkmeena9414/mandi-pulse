@@ -2373,3 +2373,148 @@ it('second review 3 distinguishes saved Tur pages with matching capture labels i
   await until(() => checkButtons('पन्ना'))
   expect(requests()).toEqual([])
 })
+
+async function chooseMpDuringRefresh() {
+  await click('Ujjain, ' + en.changeArea)
+  await step(en.chooseState)
+  await click('Madhya Pradesh')
+}
+
+it('third review 1 applies the reconnect result after cancelling the state selection', async () => {
+  const latest = await refreshRace({ reconnect: true })
+  await chooseMpDuringRefresh()
+  await click(en.backToSaved)
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  showCapture(predecessorCapture)
+  await latest.finish()
+  await until(() => showCapture(successorCapture))
+  expect(host.querySelector('.today .context-chips')?.textContent).toContain('Ujjain district')
+  expect(host.textContent).not.toContain('Cached as of')
+
+  // A later failed check must label the retained capture even after the same cancellation.
+  await setOnline(false)
+  files.set(latestPath, null)
+  const failed = delayNext(latestPath)
+  await setOnline(true)
+  await failed.started()
+  await click('Ujjain district, ' + en.changeArea)
+  await step(en.chooseState)
+  await click('Madhya Pradesh (MP)')
+  await click(en.backToSaved)
+  await failed.finish()
+  await until(() => expect(host.textContent).toContain(en.savedQuotes))
+  showCapture(successorCapture)
+  expect(host.textContent).toContain('Cached as of')
+})
+
+function publishSingleTurPage() {
+  publishSuccessor()
+  for (const path of ['gross/mp/index.json', 'gross/mp/tur/001.json']) {
+    put(successorBase + path, { ...fixture<object>(base + path), releaseId: 'b'.repeat(64) })
+  }
+}
+
+it('third review 2 opens the remaining Tur page when the successor drops page 002', async () => {
+  giveTurTwoPages()
+  history.replaceState(null, '', '#/reported/mp/tur/002')
+  await open()
+  await until(() => expect(host.querySelector('select')?.value).toBe('002'))
+  await setOnline(false)
+  publishSingleTurPage()
+  fetchFile.mockClear()
+  await setOnline(true)
+  await until(() => showCapture(successorCapture))
+  expect(host.querySelectorAll('.national-gross article')).toHaveLength(3)
+  expect(host.textContent).not.toContain(en.noQuotes)
+  expect(host.textContent).not.toContain('Cached as of')
+  expect(requests()).toContainEqual(expect.stringContaining(successorBase + 'gross/mp/tur/001.json'))
+  expect(requests()).not.toContainEqual(expect.stringContaining(successorBase + 'gross/mp/tur/002.json'))
+  await until(() => expect(window.location.hash).toBe('#/reported/mp/tur'))
+  await setOnline(false)
+  await act(async () => root.unmount())
+  root = createRoot(host)
+  await open()
+  await until(() => expect(host.querySelectorAll('.national-gross article')).toHaveLength(3))
+  showCapture(successorCapture)
+})
+
+it('third review 3 reuses the verified Ujjain district at the next picker step', async () => {
+  const latest = await refreshRace({ reconnect: true })
+  const quote = delayNext(successorBase + 'quotes/mp/soybean.json')
+  await chooseMpDuringRefresh()
+  await latest.finish()
+  await quote.started()
+  const districtPath = successorBase + 'districts/mp-ujjain.json'
+  files.set(districtPath, null)
+  await quote.finish()
+  await step(en.chooseDistrict)
+  await click('Ujjain district')
+  await step(en.chooseCrop)
+  expect(button('Buckwheat')).toBeTruthy()
+  expect(requests().filter((url) => url.endsWith(districtPath))).toHaveLength(1)
+})
+
+it('third review 4 persists verified offline Wheat while the state picker is open', async () => {
+  await saveBothCrops()
+  await setOnline(false)
+  await click('Soybean')
+  await step(en.chooseCrop)
+  await click('Wheat')
+  await until(() => expect(host.querySelector('.today .context-chips')?.textContent).toContain('Wheat'))
+  const latest = delayNext(latestPath)
+  await setOnline(true)
+  await latest.started()
+  await chooseMpDuringRefresh()
+  expect(loadSettings()).toMatchObject(selection)
+  await latest.finish()
+  await step(en.chooseDistrict)
+  await click(en.backToSaved)
+  await until(() => expect(host.querySelector('.today .context-chips')?.textContent).toContain('Wheat'))
+  expect(loadSettings()).toMatchObject({ ...selection, cropId: 'wheat' })
+  expect(host.textContent).not.toContain(en.retry)
+  expect(host.textContent).not.toContain('Cached as of')
+
+  // A confirmed replacement wins even if a later Wheat check is still downloading.
+  await setOnline(false)
+  promote({
+    'states/mp.json': JSON.parse(files.get(base + 'states/mp.json')!),
+    'districts/mp-ujjain.json': JSON.parse(files.get(base + 'districts/mp-ujjain.json')!),
+    'quotes/mp/wheat.json': JSON.parse(files.get(base + 'quotes/mp/wheat.json')!),
+    'quotes/mp/soybean.json': fixture(quotePath),
+  })
+  const wheat = delayNext(successorBase + 'quotes/mp/wheat.json')
+  await setOnline(true)
+  await wheat.started()
+  await click('Wheat')
+  await step(en.chooseCrop)
+  await click('Soybean')
+  await until(() => expect(loadSettings()).toMatchObject(selection))
+  await wheat.finish()
+  expect(host.querySelector('.today .context-chips')?.textContent).toContain('Soybean')
+  expect(loadSettings()).toMatchObject(selection)
+})
+
+it('third review 5 uses the newest saved state name and aliases in the offline directory', async () => {
+  giveTurTwoPages()
+  history.replaceState(null, '', '#/reported/mp/tur/002')
+  await open()
+  await until(() => expect(host.querySelector('select')?.value).toBe('002'))
+  await act(async () => root.unmount())
+  root = createRoot(host)
+  vi.setSystemTime(new Date('2026-12-07T00:01:00Z'))
+  publishSingleTurPage()
+  const path = successorBase + 'catalogue.json'
+  const catalogue = JSON.parse(files.get(path)!) as V2Catalogue
+  put(path, { ...catalogue, states: catalogue.states.map((state) => state.id === 'mp'
+    ? { ...state, sourceLabels: [...state.sourceLabels, 'New MP alias'] } : state) })
+  history.replaceState(null, '', '#/reported/mp/tur')
+  await open()
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  showCapture(successorCapture)
+  await setOnline(false)
+  await navigate('#/reported')
+  await until(() => expect(host.querySelectorAll('.national-options button')).toHaveLength(1))
+  expect(button('Madhya Pradesh (MP)')).toBeTruthy()
+  await search('New MP alias')
+  expect(button('Madhya Pradesh (MP)')).toBeTruthy()
+})
