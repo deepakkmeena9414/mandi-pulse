@@ -133,6 +133,41 @@ it('drops Welcome artwork on activation and checks the active generation again w
   expect(fetch).not.toHaveBeenCalled()
 })
 
+it('clears the old JPEG and waits for activation before reading the new Welcome cache', async () => {
+  const worker = new EventTarget()
+  const controller = Object.assign(new EventTarget(), { state: 'activating' })
+  vi.stubGlobal('navigator', { serviceWorker: worker })
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  const previous = 'mandi-pulse-shell-0000000000000000'
+  const current = 'mandi-pulse-shell-1234567890abcdef'
+  const currentMarker: { activation?: number } = {}
+  const match = vi.fn(async (url: string, { cacheName }: MultiCacheQueryOptions) => {
+    if (url.endsWith('__shell/install')) return Response.json(cacheName === previous ? { activation: 1 } : currentMarker)
+    if (url.endsWith('regions/manifest.json')) {
+      return Response.json(cacheName === previous ? manifest : { fixture: { art: photoAsset.art, place: photoAsset.place } })
+    }
+    if (url === base + photoAsset.photoSmall.path) return new Response('old', { headers: { 'Content-Type': 'image/jpeg' } })
+    if (url === base + photoAsset.art) return new Response('<svg/>', { headers: { 'Content-Type': 'image/svg+xml' } })
+    return undefined
+  })
+  vi.stubGlobal('caches', { keys: async () => [previous, current], match })
+  await act(async () => root.render(<RegionArt stateId="fixture" language="en" cacheOnly={cachedManifest} />))
+  expect(host.querySelector('picture img')).not.toBeNull()
+
+  match.mockClear()
+  Object.assign(worker, { controller })
+  await act(async () => worker.dispatchEvent(new Event('controllerchange')))
+  expect(host.querySelector('figure')).toBeNull()
+  expect(match).not.toHaveBeenCalled()
+  currentMarker.activation = 2
+  controller.state = 'activated'
+  await act(async () => controller.dispatchEvent(new Event('statechange')))
+  expect(match).toHaveBeenCalledWith(base + 'regions/manifest.json', { cacheName: current })
+  expect(host.querySelector('.place-line')).not.toBeNull()
+  expect(host.querySelector('picture')).toBeNull()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
 it('discards a pending JPEG if another tab activates a worker before it arrives', async () => {
   const worker = new EventTarget()
   vi.stubGlobal('navigator', { serviceWorker: worker })
@@ -145,8 +180,9 @@ it('discards a pending JPEG if another tab activates a worker before it arrives'
     .mockResolvedValueOnce({ cacheName: 'previous', response: Response.json(manifest) })
   await act(async () => root.render(<RegionArt stateId="fixture" language="en" cacheOnly={lookup} />))
   expect(match).toHaveBeenCalledWith(base + photoAsset.photoSmall.path, { cacheName: 'previous' })
+  Object.assign(worker, { controller: Object.assign(new EventTarget(), { state: 'activating' }) })
   await act(async () => worker.dispatchEvent(new Event('controllerchange')))
-  expect(lookup).toHaveBeenCalledTimes(2)
+  expect(lookup).toHaveBeenCalledTimes(1)
   await act(async () => finish(new Response('old', { headers: { 'Content-Type': 'image/jpeg' } })))
   expect(host.querySelector('figure')).toBeNull()
   expect(fetch).not.toHaveBeenCalled()

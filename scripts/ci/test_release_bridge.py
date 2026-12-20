@@ -326,6 +326,47 @@ class BridgeTests(unittest.TestCase):
         for deployment in (replacement, current):
             self.assertEqual(deployment["photoVariants"], {"mp": [[full, compact]]})
 
+    def test_frozen_pilot_backfills_companion_at_retirement_before_single_size_rollback(self):
+        full, art, photo, place, _ = self.photo_pair()
+        original = self.served(bridge.RETENTION)["pair"]
+        _, _, _, _, small = self.photo_pair(compact=True)
+        compact = bridge.sha256(self.served(Path(small))).hexdigest()
+        frozen = self.served(bridge.RETENTION)["pair"]
+        replacement = self.deploy("pilot", "a", "replacement", freeze=True)
+        record = self.deploy("pilot", "b", "current", freeze=True)
+        del record["photoVariants"]
+        write_json(self.live / bridge.RETENTION, record)
+
+        self.now += timedelta(days=16)
+        with patch.object(self.storage, "download", wraps=self.storage.download) as downloads:
+            retired = self.deploy("pilot", "b", "current", freeze=True, retire=True)
+        self.assertTrue(retired["bridge"]["retired"])
+        self.assertEqual(retired["frozenPilotPair"], frozen)
+        self.assertEqual(Counter(call.args[0]["name"] for call in downloads.call_args_list),
+                         Counter([frozen, replacement["pair"]]))
+
+        policy = self.root / "withdrawn.json"
+        write_json(policy, [compact])
+        with patch.object(bridge, "WITHDRAWAL_LIST", policy):
+            self.deploy("unused", pin=original)
+        self.assert_photo_removed_on_rollback(self.live, original, {full, compact}, art, photo, place)
+        self.assertEqual(retired["photoVariants"], {"mp": [[full, compact]]})
+
+    def test_backfill_records_associations_for_every_restored_pair(self):
+        associations = {}
+        for encoding in (b"first", b"second", b"third"):
+            full, _, _, _, small = self.photo_pair(compact=True, compact_bytes=encoding)
+            record = self.served(bridge.RETENTION)
+            associations[record["pair"]] = [full, bridge.sha256(self.served(Path(small))).hexdigest()]
+        del record["photoVariants"]
+        write_json(self.live / bridge.RETENTION, record)
+
+        with patch.object(self.storage, "download", wraps=self.storage.download) as downloads:
+            updated = self.deploy("pilot", shell="replacement")
+        restored = [call.args[0]["name"] for call in downloads.call_args_list]
+        self.assertCountEqual(restored, associations.keys())
+        self.assertEqual(updated["photoVariants"], {"mp": sorted(associations[name] for name in restored)})
+
     def test_legacy_record_discovers_companion_in_required_photographed_pair(self):
         full, _, photo, _, small = self.photo_pair(compact=True)
         compact = bridge.sha256(self.served(Path(small))).hexdigest()

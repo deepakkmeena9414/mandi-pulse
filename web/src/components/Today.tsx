@@ -605,7 +605,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
           </>}
           {gross && <button className="button" onClick={gross}>{t.reportedPrices}</button>}
         </section>
-        <AfterPaint enabled={comparisonPainted} idle className="scene-empty"><LazyScene name="crop" /></AfterPaint>
+        <AfterPaint enabled={comparisonPainted} className="scene-empty"><LazyScene name="crop" /></AfterPaint>
       </> : <>
         <section className="hero" ref={setComparisonCard} data-answer={Boolean(answer)} data-winner={Boolean(best && signature)} data-sunrise={signature} data-stale={stale}>
           <div className="hero-tag" aria-describedby={stale ? staleAdviceId : undefined}>
@@ -642,7 +642,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
                   {harvest ? (hi ? ' आपकी फसल पर ज़्यादा' : ' more for your harvest') : (hi ? ' ज़्यादा का अनुमान' : ' more, estimated')}
                   {harvest && <p>{hi ? 'इस खेप का अनुमान' : 'Estimated for this load'}</p>}
                 </div>
-                {harvest && <AfterPaint enabled={comparisonPainted} idle className="harvest-art"><LazyScene name="grain" /></AfterPaint>}
+                {harvest && <AfterPaint enabled={comparisonPainted} className="harvest-art"><LazyScene name="grain" /></AfterPaint>}
               </div>}
               <p className="baseline">{t.baseline}<Separator />{baseline?.names[language]}</p>
               {comparisonRows.map(([name, estimate]) => {
@@ -721,12 +721,12 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
       </div>
       <aside className="today-rail">
         {ranking}
-        {saved && <AfterPaint enabled={comparisonPainted} idle className="scene-yard"><LazyScene name="yard" /></AfterPaint>}
+        {saved && <AfterPaint enabled={comparisonPainted} className="scene-yard"><LazyScene name="yard" /></AfterPaint>}
         {quotes.length > 0 && <div className="actions rail-actions">
           <a href="#/ranked" className="button">{hi ? 'सभी मंडियाँ' : 'All mandis'}</a>
           <a href="#/map" className="button"><MapIcon size={18} aria-hidden="true" />{t.mapTab}</a>
         </div>}
-        {district.anchor && hasRanks && (!nationalBuild || release.catalogue.geographyAttribution) && <AfterPaint enabled={comparisonPainted} idle minWidth={880} className="compact-map">
+        {district.anchor && hasRanks && (!nationalBuild || release.catalogue.geographyAttribution) && <AfterPaint enabled={comparisonPainted} minWidth={880} className="compact-map">
           <PanelBoundary fallback={null}><Suspense fallback={null}>
             <CompactMap district={district} districts={release.catalogue.districts} attribution={release.catalogue.geographyAttribution}
               markets={result.ranked.slice(0, 5).flatMap((estimate) => {
@@ -736,7 +736,7 @@ export function Today({ release, district, crop, settings, saveTrip, saveLot, ch
               })} t={t} />
           </Suspense></PanelBoundary>
         </AfterPaint>}
-        {!saved && <AfterPaint enabled={comparisonPainted} idle minWidth={880} className="scene-road"><LazyScene name="road" /></AfterPaint>}
+        {!saved && <AfterPaint enabled={comparisonPainted} minWidth={880} className="scene-road"><LazyScene name="road" /></AfterPaint>}
       </aside>
       </div>
       <footer className="data-note">

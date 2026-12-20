@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { afterPaint, whenIdle } from '../lib/after-paint'
 
-export function AfterPaint({ className, minWidth = 0, idle = false, enabled = true, children }: {
+export function AfterPaint({ className, minWidth = 0, enabled = true, children }: {
   className?: string
   minWidth?: number
-  idle?: boolean
   enabled?: boolean
   children: ReactNode
 }) {
@@ -20,8 +19,7 @@ export function AfterPaint({ className, minWidth = 0, idle = false, enabled = tr
     const reveal = () => { if (!wide || wide.matches) setVisible(true) }
     const show = () => {
       cancelIdle?.()
-      if (idle) cancelIdle = whenIdle(reveal)
-      else reveal()
+      cancelIdle = whenIdle(reveal)
     }
     const observe = () => {
       observer?.disconnect()
@@ -45,6 +43,6 @@ export function AfterPaint({ className, minWidth = 0, idle = false, enabled = tr
       observer?.disconnect()
       wide?.removeEventListener('change', observe)
     }
-  }, [enabled, minWidth, idle])
+  }, [enabled, minWidth])
   return <div className={className} ref={slot}>{enabled && visible && children}</div>
 }
