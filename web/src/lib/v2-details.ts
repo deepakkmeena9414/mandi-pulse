@@ -146,8 +146,11 @@ export async function loadLastSavedGross(stateId: string, cropId: string) {
 /** List only independently validated saved gross crops in this app's cache. */
 export async function listSavedGross() {
   const selections = new Map<string, {
+    key: string
     state: V2Catalogue['states'][number]
     crop: V2GrossIndex['crops'][number]
+    entry: V2Entry
+    index: V2GrossIndex
     partId?: string
   }>()
   if (!localDataIsCurrent()) return []
@@ -159,17 +162,23 @@ export async function listSavedGross() {
       const match = /^([a-z0-9_-]+)\/([a-z0-9_-]+)\/(?:first|parts\/([a-z0-9_-]+))$/.exec(url.slice(prefix.length))
       if (!match) continue
       const [, stateId, cropId, partId] = match
-      const key = `${stateId}/${cropId}`
-      if (partId && selections.has(key)) continue
-      const result = await loadSavedGross(stateId!, cropId!, partId)
-      if (result) selections.set(key, {
-        state: knownState(result.entry, stateId!),
-        crop: result.index.crops.find(({ id }) => id === cropId)!,
-        partId,
+      const result = await readSavedGross(stateId!, cropId!, partId)
+      if (!result) continue
+      const { entry, index } = result
+      const key = `${stateId}/${cropId}/${entry.pointer.releaseId}`
+      const previous = selections.get(key)
+      // Prefer the default page only within its own release.
+      selections.set(key, {
+        key,
+        state: knownState(entry, stateId!),
+        crop: index.crops.find(({ id }) => id === cropId)!,
+        entry: previous && previous.entry.checkedAt > entry.checkedAt ? previous.entry : entry,
+        index, partId: previous && partId ? previous.partId : partId,
       })
     }
   } catch { /* Validated storage can be unavailable. */ }
-  return localDataIsCurrent() ? [...selections.values()] : []
+  return localDataIsCurrent() ? [...selections.values()].sort((a, b) =>
+    b.entry.checkedAt - a.entry.checkedAt || b.entry.pointer.fetchedAt.localeCompare(a.entry.pointer.fetchedAt)) : []
 }
 
 const historyReads = new Map<string, Promise<V2HistoryPart>>()

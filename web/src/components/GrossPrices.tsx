@@ -17,6 +17,7 @@ import type { V2Entry } from '../lib/published-v2'
 import { CoverageDate, ObservationDate } from './NationalDated'
 import type { DatedProps } from './NationalDated'
 import type { Messages } from '../i18n/en'
+import { fill } from '../i18n/fill'
 import { SeparatedText, TextSep } from './Sep'
 import { NationalChoices } from './NationalChoices'
 
@@ -31,9 +32,30 @@ type Result = {
   unavailable?: boolean
 }
 type Remembered = { route: string; result: Result }
-type CropScope = { route: string; entry: V2Entry; index: V2GrossIndex; saved?: boolean; fromSelector: boolean }
+type CropScope = { route: string; entry: V2Entry; index: V2GrossIndex; saved?: boolean; scopedPage: boolean }
 type RetryCheck = { route: string; kind: 'explicit' | 'follow-up' | 'paused' }
 type Directory = Awaited<ReturnType<Reader['listSavedGross']>>
+
+function savedCropChoices(crops: Directory, language: Language, format: DatedProps['format'], t: Messages) {
+  // Compare the labels a farmer sees. Different captures can round to the same minute.
+  const counts = new Map<string, number>()
+  const labels = crops.map(({ crop, entry }) => {
+    const capture = format.timestamp(entry.pointer.fetchedAt)
+    const label = crop.names[language] + capture
+    const copy = (counts.get(label) ?? 0) + 1
+    counts.set(label, copy)
+    return { capture, label, copy }
+  })
+  return crops.map(({ crop, key, partId }, i) => {
+    const { capture, label, copy } = labels[i]!
+    let note = `${t.capture} · ${capture} IST`
+    if (counts.get(label)! > 1) {
+      const page = partId ? crop.parts.findIndex(({ id }) => id === partId) + 1 : 1
+      note += ' · ' + fill(t.savedPriceCopy, { copy: format.number(copy), page: format.number(page) })
+    }
+    return { ...crop, id: key, aliases: [crop.sourceLabel], note }
+  })
+}
 
 function grossRoute(stateId?: string, cropId?: string, partId?: string) {
   return '#/reported' + [stateId, cropId, partId].filter(Boolean).map((id) => '/' + id).join('')
@@ -50,12 +72,15 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
   back: () => void
 }) {
   const [, stateId, cropId, partId] = /^#\/reported(?:\/([a-z0-9_-]+)(?:\/([a-z0-9_-]+)(?:\/([a-z0-9_-]+))?)?)?$/.exec(route) ?? []
-  const [load, setLoad] = useState<{ route: string; value: Result | Directory | 'error' }>()
+  const [load, setLoad] = useState<{
+    route: string; value: Result | Directory | 'error'; from?: V2Entry; directoryEntry?: V2Entry
+  }>()
   const [attempt, setAttempt] = useState(0)
   const value = load?.route === route ? load.value : undefined
   const directory = Array.isArray(value) ? value : undefined
   const result = value === 'error' || Array.isArray(value) ? undefined : value
-  const dated = directory ? undefined : result?.entry ?? (offline ? undefined : entry)
+  const dated = directory ? load?.directoryEntry : result?.entry ?? (offline ? undefined : entry)
+  const superseded = result && load?.from !== entry && result.entry.pointer.releaseId !== entry?.pointer.releaseId
   const latest = useRef<{ from?: V2Entry; entry?: V2Entry; saved: boolean }>(undefined)
   const lastGood = useRef<{ index?: Remembered; other?: Remembered }>({})
   const cropScope = useRef<CropScope>(undefined)
@@ -76,10 +101,12 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
     let active = true
     if (offline) needsCheck.current = true
     const scope = cropId && cropScope.current?.route === grossRoute(stateId, cropId) ? cropScope.current : undefined
-    const pageScope = scope?.fromSelector ? scope : undefined
+    const pageScope = scope?.scopedPage ? scope : undefined
     cropScope.current = scope
     const slot = stateId && !cropId ? 'index' : 'other'
-    const save = (value: Result | Directory | 'error') => { if (active) setLoad({ route, value }) }
+    const save = (value: Result | Directory | 'error', directoryEntry?: V2Entry) => {
+      if (active) setLoad({ route, value, from: entry, directoryEntry })
+    }
     void Promise.all([loadV2Comparison(), loadV2Details()]).then(async ([comparison, reader]) => {
       if (!active) return
       function show(result: Result) {
@@ -112,11 +139,13 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
       }
       const previous = latest.current?.from === entry ? latest.current : undefined
       const catalogueEntry = previous?.entry ?? entry
-      let current = scope?.entry ?? catalogueEntry
+      // Only a dated fallback is pinned. A live crop follows a parent reconnect.
+      let current = scope?.saved ? scope.entry : catalogueEntry ?? scope?.entry
       if (offline && !cropId) {
         const directory = await reader.listSavedGross()
-        if (directory.some(({ state }) => !stateId || state.id === stateId) || !current) {
-          save(directory)
+        if (!stateId || directory.some(({ state }) => state.id === stateId) || !current) {
+          // Keep the direct directory's own check date, never a comparison's date.
+          save(directory, !directory.length && !entry ? current : undefined)
           return
         }
       }
@@ -141,11 +170,15 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
         if (!active) return
         const index = stateId ? await reader.loadGrossIndex(current, stateId) : undefined
         if (!active) return
-        const part = stateId && cropId && index ? await reader.loadGross(current, stateId, cropId, partId) : undefined
+        const crop = index?.crops.find(({ id }) => id === cropId)
+        const obsolete = !saved && partId && crop && !crop.parts.some(({ id }) => id === partId)
+        const part = stateId && cropId && crop
+          ? await reader.loadGross(current, stateId, cropId, obsolete ? undefined : partId) : undefined
         if (!active) return
-        if (pageScope && !part) { await recover(); return }
-        if (scope && part && index) cropScope.current = { ...scope, entry: current, index, saved }
+        // A validated catalogue or index can remove coverage. Only a failed read needs recovery.
+        if (scope) cropScope.current = part && index ? { ...scope, entry: current, index, saved } : undefined
         show({ entry: current, index, part, saved, retry })
+        if (obsolete && part) window.location.replace(grossRoute(stateId, cropId))
       }
 
       let cached = offline || Boolean(scope?.saved ?? previous?.saved ?? saved)
@@ -180,16 +213,21 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
     setAttempt(attempt + 1)
   }
 
-  function openCrop(cropId: string, partId?: string, fromSelector = false) {
+  function openCrop(cropId: string, partId?: string, scopedPage = false) {
     cropScope.current = result?.index
-      ? { route: grossRoute(stateId, cropId), entry: result.entry, index: result.index, saved: result.saved, fromSelector }
+      ? { route: grossRoute(stateId, cropId), entry: result.entry, index: result.index, saved: result.saved, scopedPage }
       : undefined
     window.location.hash = grossRoute(stateId, cropId, partId)
   }
 
+  const savedStates = new Map<string, Directory[number]['state']>()
+  for (const { state } of directory ?? []) {
+    if (!savedStates.has(state.id)) savedStates.set(state.id, state)
+  }
   const states = directory
-    ? [...new Map(directory.map(({ state }) => [state.id, state])).values()]
+    ? [...savedStates.values()]
     : result?.entry.catalogue.states.filter(({ hasGross }) => hasGross) ?? []
+  const savedCrops = directory?.filter(({ state }) => state.id === stateId)
   const state = states.find(({ id }) => id === stateId)
   const crop = result?.index?.crops.find(({ id }) => id === cropId)
   const parts = crop?.parts ?? []
@@ -200,7 +238,7 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
       <h1 ref={heading} tabIndex={-1}>{t.reportedPrices}</h1>
       {state && <p>{state.names[language]}{crop && <><TextSep />{crop.names[language]}</>}</p>}
       {dated && <CoverageDate entry={dated} {...{ currentDate, format, t }}
-        saved={offline || (result?.saved ?? saved)} />}
+        saved={offline || superseded || (result?.saved ?? saved)} />}
     </header>
     <div className="national-actions">
       <button className="button" onClick={() => {
@@ -222,11 +260,11 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
       : !stateId ? <NationalChoices key="states" choices={states.map(({ id, names, sourceLabels }) => ({ id, names, aliases: sourceLabels }))}
         {...{ t, format, language }} limit={36} releaseId={result?.entry.pointer.releaseId}
         searchLabel={t.searchStates} choose={(id) => { window.location.hash = grossRoute(id) }} />
-      : directory ? <NationalChoices key={stateId} choices={directory.filter(({ state }) => state.id === stateId)
-        .map(({ crop }) => ({ ...crop, aliases: [crop.sourceLabel] }))}
+      : savedCrops ? <NationalChoices key={stateId} choices={savedCropChoices(savedCrops, language, format, t)}
         {...{ t, format, language }} categories searchLabel={t.searchCrop} choose={(id) => {
-          const cached = directory.find(({ state, crop }) => state.id === stateId && crop.id === id)
-          openCrop(id, cached?.partId)
+          const { entry, index, crop, partId } = savedCrops.find(({ key }) => key === id)!
+          cropScope.current = { route: grossRoute(stateId, crop.id), entry, index, saved: true, scopedPage: true }
+          window.location.hash = grossRoute(stateId, crop.id, partId)
         }} />
       : !result?.index && !part ? <p className="state-panel">{t.noStateReports}</p>
       : !cropId && result?.index ? <NationalChoices key={stateId} choices={result.index.crops.map((item) => ({

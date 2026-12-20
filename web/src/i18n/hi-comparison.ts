@@ -44,6 +44,7 @@ export const hiComparison: ComparisonMessages = {
   cachedAsOf: "{time} IST तक की सेव जानकारी",
   nationalFeeUnknown: "मंडी शुल्क मालूम नहीं",
   exampleAsOf: "मिसाल की भाड़ा दर · {date}",
+  districtNotSaved: "{district} के भाव इस फ़ोन पर सहेजे नहीं गए हैं।",
   nearbyDistricts: "पास के ज़िलों में देखें",
   lastQuoteUnknown: "यहाँ का आख़िरी भाव कब आया, मालूम नहीं।",
   feeOnGross: "मंडी भाव पर शुल्क",

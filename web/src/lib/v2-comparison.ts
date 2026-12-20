@@ -88,7 +88,7 @@ export async function saved(key: string, limit: number) {
   }
 }
 
-export async function save(key: string, document: unknown, checkedAt?: number) {
+export async function save(key: string, document: unknown, checkedAt?: number, isActive?: () => boolean) {
   if (!localDataIsCurrent()) return false
   try {
     const path = cacheKey(key)
@@ -99,6 +99,8 @@ export async function save(key: string, document: unknown, checkedAt?: number) {
       if (!localDataIsCurrent()) return false
       if (checkedAt !== undefined && Number(current?.headers.get('x-mandi-checked-at')) > checkedAt) return true
       const headers = checkedAt === undefined ? undefined : { 'x-mandi-checked-at': String(checkedAt) }
+      // Navigation may have cancelled the selection while waiting for the lock or cache.
+      if (isActive && !isActive()) return false
       await cache.put(path, jsonResponse(document, headers))
       return true
     }
@@ -305,11 +307,11 @@ async function assemble(pointer: V2Manifest, health: unknown, checkedAt: number,
   return compare(entry, state, district, selection.cropId, read)
 }
 
-function commit(key: string, comparison: V2Comparison, documents: Documents) {
+function commit(key: string, comparison: V2Comparison, documents: Documents, isActive?: () => boolean) {
   const { entry: { pointer, checkedAt } } = comparison
   // One atomic Cache.put replaces the selection pointer and its complete release-scoped
   // payload. A failed write leaves the prior verified snapshot in place.
-  return save(key, { selection: key, releaseId: pointer.releaseId, checkedAt, releases: { [pointer.releaseId]: documents } }, checkedAt)
+  return save(key, { selection: key, releaseId: pointer.releaseId, checkedAt, releases: { [pointer.releaseId]: documents } }, checkedAt, isActive)
 }
 
 type CachedSelection = NonNullable<ReturnType<typeof savedDocuments>>
@@ -342,6 +344,7 @@ async function stageSelection(selection: V2Selection, read: Transport,
 /** A cold load or refresh of a saved selection. Reconnect uses one pointer check. */
 export async function loadSelection(selection: V2Selection, options: {
   reconnect?: boolean
+  isActive?: () => boolean
   showSaved?: (snapshot: V2SelectionSnapshot) => void
 } = {}, read: Transport = request, confirm?: (retry: boolean) => Promise<PointerCheck>): Promise<V2SelectionSnapshot> {
   const key = selectionId(selection)
@@ -354,10 +357,12 @@ export async function loadSelection(selection: V2Selection, options: {
   async function attempt(retry = false): Promise<V2SelectionSnapshot> {
     for (;;) {
       const checked = await (confirm ? confirm(retry) : readPointerAndHealth())
+      if (options.isActive && !options.isActive()) throw new check.V2LoadError('unavailable', key)
       try {
         const { comparison, documents } = await stageSelection(selection, read, checked, cache)
         if (!confirm || checked === livePointer) {
-          return { comparison, saved: false, cacheUnavailable: !(await commit(key, comparison, documents)) }
+          if (options.isActive && !options.isActive()) throw new check.V2LoadError('unavailable', key)
+          return { comparison, saved: false, cacheUnavailable: !(await commit(key, comparison, documents, options.isActive)) }
         }
       } catch (error) {
         if (!confirm || checked === livePointer) throw error
@@ -412,6 +417,7 @@ export async function openPicker(from?: V2Entry) {
     entry = session.entry
     return session
   })
+  let sessionFailed = false
   let current = prepare(from)
 
   async function run<T>(load: (session: Session) => T | Promise<T>): Promise<T> {
@@ -425,7 +431,12 @@ export async function openPicker(from?: V2Entry) {
         if (retried || !(error instanceof check.V2LoadError) || error.code !== 'retired') throw error
         retried = true
         retiredRelease = entry?.pointer.releaseId
-        current = prepare()
+        // Only a rejected replacement session poisons the picker. A failed shard
+        // can be retried using the other immutable files in the same session.
+        current = prepare().catch((error: unknown) => {
+          sessionFailed = true
+          throw error
+        })
       }
     }
   }
@@ -433,6 +444,7 @@ export async function openPicker(from?: V2Entry) {
   await run((session) => session.entry)
   return {
     get entry() { return entry! },
+    get sessionFailed() { return sessionFailed },
     loadState: (stateId: string) => run(({ entry, read }) => readState(entry, stateId, read)),
     loadArea: (stateId: string, districtId?: string | null, known?: { state?: V2State; district?: V2District }) =>
       run(({ entry, read }) => browseArea(entry, read, stateId, districtId, known)),
@@ -441,7 +453,7 @@ export async function openPicker(from?: V2Entry) {
       const selected = state.releaseId === retiredRelease ? await readState(entry, state.stateId, read) : state
       return readDistrict(entry, selected, districtId, read)
     }),
-    async confirm(selection: V2Selection, reuse: boolean) {
+    async confirm(selection: V2Selection, reuse: boolean, isActive?: () => boolean) {
       const { entry, read } = await current
       let checked: PointerCheck | undefined
       const verify = async (retry: boolean) => {
@@ -451,7 +463,7 @@ export async function openPicker(from?: V2Entry) {
       }
       const missing = (error: unknown) => error instanceof check.V2LoadError && error.code === 'scope' &&
         ['states', 'districts', 'comparison'].includes(error.path)
-      const result = await loadSelection(selection, {}, read, verify).catch((error: unknown) => {
+      const result = await loadSelection(selection, { isActive }, read, verify).catch((error: unknown) => {
         if (!missing(error)) throw error
       })
       if (result && !missing(result.error)) return result
