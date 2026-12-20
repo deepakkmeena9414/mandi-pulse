@@ -115,7 +115,7 @@ MP-45 can use signed-off JSON fixtures before MP-42/43 merge. MP-42 owns the com
 
 ## Known issues · national refresh (18 Dec 2026)
 
-After eight review rounds, the maintainer accepted these five issues for the national v2 launch and deferred fixes beyond PR #49. The live site still runs the pilot.
+The maintainer deferred fixes beyond PR #49 for five issues found in eight review rounds. On 20 Dec 2026, the maintainer extended the list to nine issues after a ninth review. National v2 is not live. The live site still runs the pilot.
 
 | Severity | What the farmer sees | Intended fix |
 |---|---|---|
@@ -124,6 +124,10 @@ After eight review rounds, the maintainer accepted these five issues for the nat
 | [P2](../evidence/sessions/20261218-153450-review-natrefresh-astra.md) | If page 1 of Tur prices was saved from an older release and page 2 from a newer one, reopening Tur offline from the crop list can say page 2 wasn’t saved. | Open the latest validated release first and keep pages from different releases separate. |
 | [P2](../evidence/sessions/20261218-153450-review-natrefresh-astra.md) | Switching from Soybean to Wheat offline in Ujjain can show updated Wheat prices on reconnect but revert to Soybean on reload. | Remember the offline choice and save it once the same state, district and crop are verified online. |
 | [P3](../evidence/sessions/20261218-153450-review-natrefresh-astra.md) | Tapping unsaved Dewas offline from Ujjain’s no-quotes screen leaves only a generic saved-quotes notice. | Keep the current comparison visible and explain that Dewas wasn’t saved for offline use. |
+| [P2](../evidence/sessions/20261220-072801-review-natrefresh-astra-2.md) | If Ujjain Soybean fails to load and the next release drops Soybean, tapping Retry can save the old quote as live. | Recheck the current release on Retry and label any older quote as saved. |
+| [P2](../evidence/sessions/20261220-072801-review-natrefresh-astra-2.md) | If Dewas is unavailable and the release check fails, returning to Ujjain Soybean and switching to Wheat offline can show no saved prices even when both crops were downloaded. | Let the app open a validated saved comparison even if the area picker’s release check failed. |
+| [P2](../evidence/sessions/20261220-072801-review-natrefresh-astra-2.md) | Tapping nearby Dewas and then Change area while Dewas loads can close the picker, save Dewas and return to Today without confirmation. | Cancel the pending nearby selection when the farmer opens Change area. |
+| [P3](../evidence/sessions/20261220-072801-review-natrefresh-astra-2.md) | With only a Ujjain comparison saved, opening Change area → Reported prices offline lists states whose prices cannot be opened. | List only states with validated saved price pages offline. Show the no-saved-prices message when the list is empty. |
 
 ## Launch checklist
 
