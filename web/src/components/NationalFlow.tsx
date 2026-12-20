@@ -74,7 +74,11 @@ export default function NationalFlow(props: NationalProps) {
   const [locating, setLocating] = useState(false)
   const [showExclusions, setShowExclusions] = useState(false)
   const active = useRef(0)
-  const areaRefresh = useRef<{ token: number; pending: Promise<V2Entry | undefined> }>(undefined)
+  const releaseCheck = useRef<{
+    kind: 'comparison' | 'area'
+    token: number
+    pending: Promise<V2Entry | undefined>
+  }>(undefined)
   const locationRequest = useRef(0)
   const locationFix = useRef<LocationFix | null>(null)
   const retry = useRef<() => void>(undefined)
@@ -130,7 +134,8 @@ export default function NationalFlow(props: NationalProps) {
   const read = () => readerRequest.current ??= loadV2Comparison()
 
   async function open(seed?: V2Entry) {
-    if (seed && pickerCache.current?.entry.pointer === seed.pointer) return pickerCache.current
+    const cached = pickerCache.current
+    if (seed && cached?.entry.pointer === seed.pointer && !cached.sessionFailed) return cached
     const reader = await read()
     const picker = await reader.openPicker(seed)
     pickerCache.current = picker
@@ -157,11 +162,9 @@ export default function NationalFlow(props: NationalProps) {
     setFailed(undefined)
     void action(token).catch(() => {
       if (token !== active.current) return
-      // A retired shard may have left this picker waiting on a rejected release check.
-      pickerCache.current = undefined
       setFailed({ nearby })
     }).finally(() => {
-      if (areaRefresh.current?.token === token) areaRefresh.current = undefined
+      if (releaseCheck.current?.token === token) releaseCheck.current = undefined
       if (token === active.current) {
         setRefreshing(false)
         setBusy(false)
@@ -269,7 +272,7 @@ export default function NationalFlow(props: NationalProps) {
             },
           })
           // Choosing a state can supersede this render, but must share its release check.
-          areaRefresh.current = { token, pending: loading.then(
+          releaseCheck.current = { kind: 'comparison', token, pending: loading.then(
             (result) => result.saved ? undefined : result.comparison.entry, () => undefined) }
           const result = await loading
           // Once a comparison is displayed, a refresh owns the data and the farmer owns navigation.
@@ -329,7 +332,7 @@ export default function NationalFlow(props: NationalProps) {
 
   function chooseState(stateId: string, districtId?: string) {
     move('state')
-    const check = areaRefresh.current
+    const check = releaseCheck.current
     const pending = !offline && check?.token === active.current ? check.pending : undefined
     run(async (token) => {
       const refreshed = await pending
@@ -351,7 +354,7 @@ export default function NationalFlow(props: NationalProps) {
     if (offline || refreshing) return
     run(async (token) => {
       const pending = open().then(({ entry }) => entry, () => undefined)
-      areaRefresh.current = { token, pending }
+      releaseCheck.current = { kind: 'area', token, pending }
       const entry = await pending
       const current = displayed.current
       if (token !== active.current || !current) return
@@ -462,7 +465,8 @@ export default function NationalFlow(props: NationalProps) {
     </div>}
     {snapshot && <div className="national-actions">
       <button className="button" onClick={() => {
-        if (busy || areaRefresh.current?.token === active.current) {
+        const check = releaseCheck.current
+        if (busy || (check?.kind === 'area' && check.token === active.current)) {
           active.current++
           setBusy(false)
           setRefreshing(false)

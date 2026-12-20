@@ -2245,3 +2245,65 @@ it('issue 9 shows an empty offline directory with only a comparison saved', asyn
   expect(host.querySelector('.national-options')).toBeNull()
   expect(requests()).toEqual([])
 })
+
+it('review 1 keeps the reconnect refresh running after Back to saved', async () => {
+  const latest = await refreshRace({ reconnect: true })
+  await click('Soybean')
+  await step(en.chooseCrop)
+  await click(en.backToSaved)
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  showCapture(predecessorCapture)
+  await latest.finish()
+  await until(() => showCapture(successorCapture))
+  expect(host.querySelector('.today .context-chips')?.textContent).toContain('Ujjain district')
+  expect(host.textContent).not.toContain('Cached as of')
+})
+
+it('review 2 retries Soybean with the verified state when that shard goes offline', async () => {
+  await pick()
+  files.set(quotePath, null)
+  await click('Soybean')
+  await until(() => expect(button(en.retry)).toBeTruthy())
+  files.delete(quotePath)
+  files.set(base + 'states/mp.json', null)
+  fetchFile.mockClear()
+  await click(en.retry)
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  expect(requests().filter((url) => url.endsWith(latestPath))).toHaveLength(1)
+  expect(requests()).toContainEqual(expect.stringContaining(quotePath))
+  expect(requests()).not.toContainEqual(expect.stringContaining('states/mp.json'))
+  expect(requests()).not.toContainEqual(expect.stringContaining('districts/mp-ujjain.json'))
+  expect(loadSettings()).toMatchObject(selection)
+})
+
+it('review 3 skips the Dewas cache write if Change area opens during a Web Lock wait', async () => {
+  await openWheatWithoutQuotes()
+  const key = '/selection/mp/mp-dewas/wheat'
+  const original = Object.getOwnPropertyDescriptor(navigator, 'locks')
+  let release!: () => void
+  const lock = new Promise<void>((resolve) => { release = resolve })
+  let waiting = false
+  const locks = {
+    async request(path: string, write: () => Promise<boolean>) {
+      if (path.endsWith(key)) {
+        waiting = true
+        await lock
+      }
+      return write()
+    },
+  }
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: locks })
+  try {
+    await click('Dewas')
+    await until(() => expect(waiting).toBe(true))
+    await click('Ujjain, ' + en.changeArea)
+    await step(en.chooseState)
+  } finally {
+    await act(async () => release())
+    if (original) Object.defineProperty(navigator, 'locks', original)
+    else Reflect.deleteProperty(navigator, 'locks')
+  }
+  expect([...cache.keys()].some((path) => path.endsWith(key))).toBe(false)
+  expect(loadSettings()).toMatchObject({ ...selection, cropId: 'wheat' })
+  expect(host.querySelector('main h1')?.textContent).toBe(en.chooseState)
+})
