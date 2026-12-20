@@ -7,7 +7,7 @@ export const hiScreens: ScreenMessages = {
   unverifiedMarket: "मंडी का प्रकार जाँचा नहीं गया",
   nationalCompare: "मंडी भाव की तुलना करें",
   reportedPages: "भाव के पन्ने",
-  savedPageUnavailable: "यह पन्ना सहेजा नहीं गया है। इसे डाउनलोड करने के लिए इंटरनेट से जुड़ें।",
+  savedPageUnavailable: "इस बार के भावों का यह पन्ना बिना इंटरनेट के नहीं खुल सकता।",
   awaitingFinal: "अंतिम रिपोर्ट का इंतज़ार है",
   feedUnchanged: "रिपोर्ट में बदलाव नहीं",
   dailyFeed: "दैनिक रिपोर्ट",

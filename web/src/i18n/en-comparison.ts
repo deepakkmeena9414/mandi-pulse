@@ -44,6 +44,7 @@ export const enComparison = {
   nationalFeeUnknown: "Fee unknown",
   exampleAsOf: "Example rate · {date}",
   nearbyDistricts: "Check nearby districts",
+  districtNotSaved: "Prices for {district} weren’t saved for offline use.",
   lastQuoteUnknown: "Last local quote date unavailable.",
   feeOnGross: "Fee on gross price",
   nearestBest: "Your nearest mandi pays best",

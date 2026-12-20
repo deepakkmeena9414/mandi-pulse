@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { fill } from '../i18n/fill'
 import type { District, Quote, ReleaseBundle } from '../lib/contracts'
 import type { V2SelectionSnapshot } from '../lib/published-v2'
 import { CoverageDate } from './NationalDated'
@@ -43,10 +44,11 @@ function comparisonView({ comparison }: V2SelectionSnapshot) {
 }
 
 export function NationalToday({ snapshot, currentDate, now, format, t, settings, route, offline, update,
-  pending, retry, changeArea, changeCrop, chooseDistrict, selectCrop, openGross }: NationalProps & {
+  pending, retry, missingDistrict, changeArea, changeCrop, chooseDistrict, selectCrop, openGross }: NationalProps & {
     snapshot: V2SelectionSnapshot
     pending: boolean
     retry?: () => void
+    missingDistrict?: string
     changeArea: () => void
     changeCrop: () => void
     chooseDistrict: (id: string) => void
@@ -101,6 +103,7 @@ export function NationalToday({ snapshot, currentDate, now, format, t, settings,
     {pending && <p className="sr-only" role="status">{t.loading}</p>}
     {snapshot.cacheUnavailable && <p className="notice" role="status">{t.offlineStorage}</p>}
     {(snapshot.saved || failedAttempt || retry) && <div className="notice refresh-notice" role="status">
+      {missingDistrict && <p>{fill(t.districtNotSaved, { district: missingDistrict })}</p>}
       <p>{snapshot.saved ? snapshot.error && !offline && snapshot.error.code !== 'unavailable' ? t.invalidSaved : t.savedQuotes : t.updateFailed}</p>
       {retry && !offline && <button className="button" onClick={retry}>{t.retry}</button>}
     </div>}

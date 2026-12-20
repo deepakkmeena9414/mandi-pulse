@@ -113,21 +113,19 @@ MP-45 can use signed-off JSON fixtures before MP-42/43 merge. MP-42 owns the com
 | Cached pilot shell or out-of-order deploy fetches retired or mismatched files | Release owner retains v1 bridge, v2 served predecessor and paired shell assets, checks release IDs and rehearses offline/rollback. |
 | Deadline arrives before unit review, trust track, low-end handset or operations evidence | RC reviewer records the exact failed gate and coverage. Owner can submit the working pilot with accurate scope. Do not announce national readiness from a preview or a calendar date. |
 
-## Known issues · national refresh (18 Dec 2026)
+## Resolved · national refresh (20 Dec 2026)
 
-The maintainer deferred fixes beyond PR #49 for five issues found in eight review rounds. On 20 Dec 2026, the maintainer extended the list to nine issues after a ninth review. National v2 is not live. The live site still runs the pilot.
+All nine findings from the [18 December review](../evidence/sessions/20261218-153450-review-natrefresh-astra.md) and the [20 December review](../evidence/sessions/20261220-072801-review-natrefresh-astra-2.md) are fixed in national v2. The pilot remains live. The [offline regression tests](../web/src/NationalFlow.test.tsx) cover each fix.
 
-| Severity | What the farmer sees | Intended fix |
-|---|---|---|
-| [P2](../evidence/sessions/20261218-153450-review-natrefresh-astra.md) | Choosing Madhya Pradesh under Change area while reconnecting can leave the old district list on screen after the update succeeds. | Wait for the reconnect check, then show the new list or label the dated fallback if the check fails. |
-| [P2](../evidence/sessions/20261218-153450-review-natrefresh-astra.md) | Opening Tur under reported prices while reconnecting can leave older prices on screen without a saved-data warning after the update. | Refresh Tur from the new release or label the old prices as saved until replaced. |
-| [P2](../evidence/sessions/20261218-153450-review-natrefresh-astra.md) | If page 1 of Tur prices was saved from an older release and page 2 from a newer one, reopening Tur offline from the crop list can say page 2 wasn’t saved. | Open the latest validated release first and keep pages from different releases separate. |
-| [P2](../evidence/sessions/20261218-153450-review-natrefresh-astra.md) | Switching from Soybean to Wheat offline in Ujjain can show updated Wheat prices on reconnect but revert to Soybean on reload. | Remember the offline choice and save it once the same state, district and crop are verified online. |
-| [P3](../evidence/sessions/20261218-153450-review-natrefresh-astra.md) | Tapping unsaved Dewas offline from Ujjain’s no-quotes screen leaves only a generic saved-quotes notice. | Keep the current comparison visible and explain that Dewas wasn’t saved for offline use. |
-| [P2](../evidence/sessions/20261220-072801-review-natrefresh-astra-2.md) | If Ujjain Soybean fails to load and the next release drops Soybean, tapping Retry can save the old quote as live. | Recheck the current release on Retry and label any older quote as saved. |
-| [P2](../evidence/sessions/20261220-072801-review-natrefresh-astra-2.md) | If Dewas is unavailable and the release check fails, returning to Ujjain Soybean and switching to Wheat offline can show no saved prices even when both crops were downloaded. | Let the app open a validated saved comparison even if the area picker’s release check failed. |
-| [P2](../evidence/sessions/20261220-072801-review-natrefresh-astra-2.md) | Tapping nearby Dewas and then Change area while Dewas loads can close the picker, save Dewas and return to Today without confirmation. | Cancel the pending nearby selection when the farmer opens Change area. |
-| [P3](../evidence/sessions/20261220-072801-review-natrefresh-astra-2.md) | With only a Ujjain comparison saved, opening Change area → Reported prices offline lists states whose prices cannot be opened. | List only states with validated saved price pages offline. Show the no-saved-prices message when the list is empty. |
+1. `issue 1 waits for reconnect before listing districts`
+2. `issue 2 refreshes Tur opened during reconnect`
+3. `issue 3 opens the newest saved Tur release first and keeps pages separate`
+4. `issue 4 remembers offline Wheat after online verification`
+5. `issue 5 explains unsaved Dewas without leaving Ujjain`
+6. `issue 6 rechecks the release on Retry when Soybean disappears`
+7. `issue 7 opens saved Wheat after the Dewas release check fails`
+8. `issue 8 cancels pending Dewas when Change area opens`
+9. `issue 9 shows an empty offline directory with only a comparison saved`
 
 ## Launch checklist
 

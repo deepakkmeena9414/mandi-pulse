@@ -342,6 +342,7 @@ async function stageSelection(selection: V2Selection, read: Transport,
 /** A cold load or refresh of a saved selection. Reconnect uses one pointer check. */
 export async function loadSelection(selection: V2Selection, options: {
   reconnect?: boolean
+  isActive?: () => boolean
   showSaved?: (snapshot: V2SelectionSnapshot) => void
 } = {}, read: Transport = request, confirm?: (retry: boolean) => Promise<PointerCheck>): Promise<V2SelectionSnapshot> {
   const key = selectionId(selection)
@@ -354,9 +355,11 @@ export async function loadSelection(selection: V2Selection, options: {
   async function attempt(retry = false): Promise<V2SelectionSnapshot> {
     for (;;) {
       const checked = await (confirm ? confirm(retry) : readPointerAndHealth())
+      if (options.isActive && !options.isActive()) throw new check.V2LoadError('unavailable', key)
       try {
         const { comparison, documents } = await stageSelection(selection, read, checked, cache)
         if (!confirm || checked === livePointer) {
+          if (options.isActive && !options.isActive()) throw new check.V2LoadError('unavailable', key)
           return { comparison, saved: false, cacheUnavailable: !(await commit(key, comparison, documents)) }
         }
       } catch (error) {
@@ -441,7 +444,7 @@ export async function openPicker(from?: V2Entry) {
       const selected = state.releaseId === retiredRelease ? await readState(entry, state.stateId, read) : state
       return readDistrict(entry, selected, districtId, read)
     }),
-    async confirm(selection: V2Selection, reuse: boolean) {
+    async confirm(selection: V2Selection, reuse: boolean, isActive?: () => boolean) {
       const { entry, read } = await current
       let checked: PointerCheck | undefined
       const verify = async (retry: boolean) => {
@@ -451,7 +454,7 @@ export async function openPicker(from?: V2Entry) {
       }
       const missing = (error: unknown) => error instanceof check.V2LoadError && error.code === 'scope' &&
         ['states', 'districts', 'comparison'].includes(error.path)
-      const result = await loadSelection(selection, {}, read, verify).catch((error: unknown) => {
+      const result = await loadSelection(selection, { isActive }, read, verify).catch((error: unknown) => {
         if (!missing(error)) throw error
       })
       if (result && !missing(result.error)) return result
