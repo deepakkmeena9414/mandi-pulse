@@ -35,11 +35,13 @@ const nationalEnabled = import.meta.env.MODE === 'national'
 
 const Welcome = lazy(() => import('./components/Welcome'))
 const About = lazy(() => import('./components/About').then(({ About }) => ({ default: About })))
-const Health = lazy(() => import('./components/Health').then(({ Health }) => ({ default: Health })))
-const Onboarding = lazy(() => import('./components/Onboarding').then(({ Onboarding }) => ({ default: Onboarding })))
 const SettingsScreen = lazy(() => import('./components/SettingsScreen').then(({ SettingsScreen }) => ({ default: SettingsScreen })))
-const Alerts = lazy(() => import('./components/Alerts').then(({ Alerts }) => ({ default: Alerts })))
-const VoiceOverlay = lazy(() => import('./components/VoiceOverlay').then(({ VoiceOverlay }) => ({ default: VoiceOverlay })))
+
+// Let the national build discard these pilot-only lazy registrations and their preload lists.
+const Health = /* @__PURE__ */ lazy(() => import('./components/Health').then(({ Health }) => ({ default: Health })))
+const Onboarding = /* @__PURE__ */ lazy(() => import('./components/Onboarding').then(({ Onboarding }) => ({ default: Onboarding })))
+const Alerts = /* @__PURE__ */ lazy(() => import('./components/Alerts').then(({ Alerts }) => ({ default: Alerts })))
+const VoiceOverlay = /* @__PURE__ */ lazy(() => import('./components/VoiceOverlay').then(({ VoiceOverlay }) => ({ default: VoiceOverlay })))
 
 const pickerRetryKey = 'mandiPulsePickerRetry'
 
@@ -113,7 +115,7 @@ function LocalizedApp() {
   const switchingArea = areaDraft !== null
   const key = useCatalogueDefault ? 'first-open'
     : requested.cropId && requested.districtId ? `${requested.districtId}/${requested.cropId}` : 'catalogue'
-  const selectedData = data?.key === key ? data : lastComparison?.key === key ? lastComparison : null
+  const selectedData = nationalEnabled ? null : data?.key === key ? data : lastComparison?.key === key ? lastComparison : null
   const release = selectedData?.status === 'ready' ? selectedData.release : null
   const preferred = !nationalEnabled && release ? firstOpenSelection(release.catalogue) : undefined
   const { cropId, districtId } = useCatalogueDefault && preferred ? preferred : requested
@@ -494,7 +496,7 @@ function LocalizedApp() {
             now={now} t={t} choose={(language) => update({ language })} start={completeWelcome} />
         </Suspense>}
       </main>
-      {!welcome && <BottomNav route={route} speak={speak} hideSpeech={nationalEnabled} speechDisabled={nationalEnabled || (isPublic && !speechCatalogue)} t={t} />}
+      {!welcome && <BottomNav route={route} speak={nationalEnabled ? undefined : speak} speechDisabled={nationalEnabled || (isPublic && !speechCatalogue)} t={t} />}
       {languageMenu && <DetailSheet title={t.chooseLanguage} onClose={() => setLanguageMenu(false)} t={t}>
         <div className="stack compact language-menu">
           <LanguageGrid language={settings.language} choose={(language) => {

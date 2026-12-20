@@ -33,15 +33,17 @@ const nationalBuild = import.meta.env.MODE === 'national'
 
 const NationalTrip = lazy(() => import('./NationalTrip'))
 const NationalMandi = lazy(() => import('./NationalMandi'))
-const Receipt = lazy(() => import('./Receipt').then(({ Receipt }) => ({ default: Receipt })))
-const TripEditor = lazy(() => import('./TripEditor').then(({ TripEditor }) => ({ default: TripEditor })))
-const MandiDetail = lazy(() => import('./MandiDetail').then(({ MandiDetail }) => ({ default: MandiDetail })))
+
+// These lazy registrations are only used by the pilot comparison.
+const Receipt = /* @__PURE__ */ lazy(() => import('./Receipt').then(({ Receipt }) => ({ default: Receipt })))
+const TripEditor = /* @__PURE__ */ lazy(() => import('./TripEditor').then(({ TripEditor }) => ({ default: TripEditor })))
+const MandiDetail = /* @__PURE__ */ lazy(() => import('./MandiDetail').then(({ MandiDetail }) => ({ default: MandiDetail })))
+const Sparkline = /* @__PURE__ */ lazy(() => import('./Sparkline'))
 
 const MarketMap = lazy(() => import('./MarketMap').then(({ ComparisonMap }) => ({ default: ComparisonMap })))
 const Alerts = lazy(() => import('./Alerts').then(({ Alerts }) => ({ default: Alerts })))
 const CompactMap = lazy(() => import('./MarketMap').then(({ CompactMap }) => ({ default: CompactMap })))
 const VoicePractice = lazy(() => import('./VoicePractice'))
-const Sparkline = lazy(() => import('./Sparkline'))
 
 interface Props {
   release: ReleaseBundle
