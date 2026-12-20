@@ -17,6 +17,7 @@ import type { V2Entry } from '../lib/published-v2'
 import { CoverageDate, ObservationDate } from './NationalDated'
 import type { DatedProps } from './NationalDated'
 import type { Messages } from '../i18n/en'
+import { fill } from '../i18n/fill'
 import { SeparatedText, TextSep } from './Sep'
 import { NationalChoices } from './NationalChoices'
 
@@ -34,6 +35,27 @@ type Remembered = { route: string; result: Result }
 type CropScope = { route: string; entry: V2Entry; index: V2GrossIndex; saved?: boolean; scopedPage: boolean }
 type RetryCheck = { route: string; kind: 'explicit' | 'follow-up' | 'paused' }
 type Directory = Awaited<ReturnType<Reader['listSavedGross']>>
+
+function savedCropChoices(crops: Directory, language: Language, format: DatedProps['format'], t: Messages) {
+  // Compare the labels a farmer sees. Different captures can round to the same minute.
+  const counts = new Map<string, number>()
+  const labels = crops.map(({ crop, entry }) => {
+    const capture = format.timestamp(entry.pointer.fetchedAt)
+    const label = crop.names[language] + capture
+    const copy = (counts.get(label) ?? 0) + 1
+    counts.set(label, copy)
+    return { capture, label, copy }
+  })
+  return crops.map(({ crop, key, partId }, i) => {
+    const { capture, label, copy } = labels[i]!
+    let note = `${t.capture} · ${capture} IST`
+    if (counts.get(label)! > 1) {
+      const page = partId ? crop.parts.findIndex(({ id }) => id === partId) + 1 : 1
+      note += ' · ' + fill(t.savedPriceCopy, { copy: format.number(copy), page: format.number(page) })
+    }
+    return { ...crop, id: key, aliases: [crop.sourceLabel], note }
+  })
+}
 
 function grossRoute(stateId?: string, cropId?: string, partId?: string) {
   return '#/reported' + [stateId, cropId, partId].filter(Boolean).map((id) => '/' + id).join('')
@@ -150,8 +172,8 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
         if (!active) return
         const part = stateId && cropId && index ? await reader.loadGross(current, stateId, cropId, partId) : undefined
         if (!active) return
-        if (pageScope && !part) { await recover(); return }
-        if (scope && part && index) cropScope.current = { ...scope, entry: current, index, saved }
+        // A validated catalogue or index can remove coverage. Only a failed read needs recovery.
+        if (scope) cropScope.current = part && index ? { ...scope, entry: current, index, saved } : undefined
         show({ entry: current, index, part, saved, retry })
       }
 
@@ -230,9 +252,7 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
       : !stateId ? <NationalChoices key="states" choices={states.map(({ id, names, sourceLabels }) => ({ id, names, aliases: sourceLabels }))}
         {...{ t, format, language }} limit={36} releaseId={result?.entry.pointer.releaseId}
         searchLabel={t.searchStates} choose={(id) => { window.location.hash = grossRoute(id) }} />
-      : savedCrops ? <NationalChoices key={stateId} choices={savedCrops.map(({ crop, entry, key }) => ({
-        ...crop, id: key, aliases: [crop.sourceLabel], note: `${t.capture} · ${format.timestamp(entry.pointer.fetchedAt)} IST`,
-      }))}
+      : savedCrops ? <NationalChoices key={stateId} choices={savedCropChoices(savedCrops, language, format, t)}
         {...{ t, format, language }} categories searchLabel={t.searchCrop} choose={(id) => {
           const { entry, index, crop, partId } = savedCrops.find(({ key }) => key === id)!
           cropScope.current = { route: grossRoute(stateId, crop.id), entry, index, saved: true, scopedPage: true }

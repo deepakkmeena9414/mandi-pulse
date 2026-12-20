@@ -46,6 +46,8 @@ type DisplayedRelease = Readonly<{
   comparison?: V2SelectionSnapshot
 }>
 
+type CheckedArea = Pick<DisplayedRelease, 'entry' | 'state' | 'district'>
+
 function initialSelection(settings: Settings) {
   const { districtId, cropId } = settings
   return { stateId: restoredStateId(districtId, settings.stateId), districtId, cropId }
@@ -77,7 +79,7 @@ export default function NationalFlow(props: NationalProps) {
   const releaseCheck = useRef<{
     kind: 'comparison' | 'area'
     token: number
-    pending: Promise<V2Entry | undefined>
+    pending: Promise<CheckedArea | undefined>
   }>(undefined)
   const locationRequest = useRef(0)
   const locationFix = useRef<LocationFix | null>(null)
@@ -234,9 +236,10 @@ export default function NationalFlow(props: NationalProps) {
       comparison: current.comparison && { ...current.comparison, saved: true } })
   }
 
-  async function pickState(picker: Picker, stateId: string, token: number, districtId?: string | null, cropId?: string | null) {
+  async function pickState(picker: Picker, stateId: string, token: number, districtId?: string | null,
+    cropId?: string | null, refreshed?: CheckedArea) {
     const current = displayed.current
-    const known = current && {
+    const known = refreshed?.state?.stateId === stateId ? refreshed : current && {
       state: current.state?.stateId === stateId ? current.state : current.comparison?.comparison.state,
       district: current.district?.districtId === districtId ? current.district : current.comparison?.comparison.district,
     }
@@ -273,7 +276,7 @@ export default function NationalFlow(props: NationalProps) {
           })
           // Choosing a state can supersede this render, but must share its release check.
           releaseCheck.current = { kind: 'comparison', token, pending: loading.then(
-            (result) => result.saved ? undefined : result.comparison.entry, () => undefined) }
+            (result) => result.saved ? undefined : result.comparison, () => undefined) }
           const result = await loading
           // Once a comparison is displayed, a refresh owns the data and the farmer owns navigation.
           const next = result.saved && previous ? { ...previous, saved: true, error: result.error } : result
@@ -337,10 +340,10 @@ export default function NationalFlow(props: NationalProps) {
     run(async (token) => {
       const refreshed = await pending
       if (token !== active.current) return
-      if (pending && refreshed?.pointer.releaseId !== displayed.current?.entry.pointer.releaseId) keepSaved()
-      const picker = await open(refreshed ?? displayed.current?.entry)
+      if (pending && refreshed?.entry.pointer.releaseId !== displayed.current?.entry.pointer.releaseId) keepSaved()
+      const picker = await open(refreshed?.entry ?? displayed.current?.entry)
       if (token !== active.current) return
-      await pickState(picker, stateId, token, districtId ?? recovery?.districtId, recovery?.cropId)
+      await pickState(picker, stateId, token, districtId ?? recovery?.districtId, recovery?.cropId, refreshed)
     })
   }
 
@@ -353,9 +356,9 @@ export default function NationalFlow(props: NationalProps) {
     }
     if (offline || refreshing) return
     run(async (token) => {
-      const pending = open().then(({ entry }) => entry, () => undefined)
+      const pending = open().catch(() => undefined)
       releaseCheck.current = { kind: 'area', token, pending }
-      const entry = await pending
+      const entry = (await pending)?.entry
       const current = displayed.current
       if (token !== active.current || !current) return
       if (!entry) { keepSaved(); return }

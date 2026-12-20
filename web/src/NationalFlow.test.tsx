@@ -2114,7 +2114,7 @@ it('issue 2 refreshes Tur opened during reconnect', async () => {
   expect(host.textContent).not.toContain('Cached as of')
 })
 
-it('issue 3 opens the newest saved Tur release first and keeps pages separate', async () => {
+async function openSavedTurReleases(promoteRelease: () => void) {
   giveTurTwoPages()
   history.replaceState(null, '', '/#/reported/mp/tur')
   await open()
@@ -2122,7 +2122,7 @@ it('issue 3 opens the newest saved Tur release first and keeps pages separate', 
   await act(async () => root.unmount())
   root = createRoot(host)
   vi.setSystemTime(new Date('2026-12-07T00:01:00Z'))
-  publishSuccessor()
+  promoteRelease()
   for (const path of ['gross/mp/index.json', 'gross/mp/tur/002.json']) {
     files.set(successorBase + path, files.get(base + path)!.replaceAll('a'.repeat(64), 'b'.repeat(64)))
   }
@@ -2133,6 +2133,10 @@ it('issue 3 opens the newest saved Tur release first and keeps pages separate', 
   fetchFile.mockClear()
   await click(en.back)
   await until(() => expect(button('Tur')).toBeTruthy())
+}
+
+it('issue 3 opens the newest saved Tur release first and keeps pages separate', async () => {
+  await openSavedTurReleases(publishSuccessor)
   await click('Tur')
   await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
   showCapture(successorCapture)
@@ -2306,4 +2310,66 @@ it('review 3 skips the Dewas cache write if Change area opens during a Web Lock 
   expect([...cache.keys()].some((path) => path.endsWith(key))).toBe(false)
   expect(loadSettings()).toMatchObject({ ...selection, cropId: 'wheat' })
   expect(host.querySelector('main h1')?.textContent).toBe(en.chooseState)
+})
+
+it('second review 1 reuses the successor state downloaded during reconnect', async () => {
+  const latest = await refreshRace({ reconnect: true })
+  const quote = delayNext(successorBase + 'quotes/mp/soybean.json')
+  await click('Ujjain, ' + en.changeArea)
+  await step(en.chooseState)
+  await click('Madhya Pradesh')
+  await latest.finish()
+  await quote.started()
+  const statePath = successorBase + 'states/mp.json'
+  files.set(statePath, null)
+  await quote.finish()
+  await step(en.chooseDistrict)
+  showCapture(successorCapture)
+  expect(button('Ujjain district')).toBeTruthy()
+  expect(requests().filter((url) => url.endsWith(statePath))).toHaveLength(1)
+})
+
+it('second review 2 shows the new no-reports notice when saved Tur loses gross coverage', async () => {
+  history.replaceState(null, '', '#/reported/mp/tur')
+  await open()
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  await setOnline(false)
+  await click(en.back)
+  await until(() => expect(button('Tur')).toBeTruthy())
+  await click('Tur')
+  await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+  showCapture(predecessorCapture)
+  expect(host.textContent).toContain('Cached as of')
+
+  publishSuccessor()
+  const path = successorBase + 'catalogue.json'
+  const catalogue = JSON.parse(files.get(path)!) as V2Catalogue
+  put(path, { ...catalogue, states: catalogue.states.map((state) => state.id === 'mp'
+    ? { ...state, hasGross: false } : state) })
+  await setOnline(true)
+  await until(() => expect(host.textContent).toContain(en.noStateReports))
+  showCapture(successorCapture)
+  expect(host.querySelector('.national-gross article')).toBeNull()
+  expect(host.textContent).not.toContain(en.updateFailed)
+  expect(host.textContent).not.toContain(en.retry)
+  expect(host.textContent).not.toContain('Cached as of')
+})
+
+it('second review 3 distinguishes saved Tur pages with matching capture labels in both languages', async () => {
+  await openSavedTurReleases(() => promote({}))
+  const checkButtons = (page: string) => {
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('.national-options button')]
+    expect(buttons).toHaveLength(2)
+    for (const [i, button] of buttons.entries()) {
+      const label = page + ' ' + (2 - i)
+      expect(button.textContent).toContain(label)
+      expect(button.getAttribute('aria-label') ?? button.textContent).toContain(label)
+      expect(button.querySelector('small')?.closest('[aria-hidden=true]')).toBeNull()
+    }
+  }
+  checkButtons('Page')
+  await click(en.languageGlyph)
+  await click('हिन्दीHindi')
+  await until(() => checkButtons('पन्ना'))
+  expect(requests()).toEqual([])
 })
