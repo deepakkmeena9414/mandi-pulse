@@ -84,6 +84,8 @@ See the [distance decision](docs/adr/0003-distances.md), [fee decision](docs/adr
 
 ## Built with Codex
 
+[Codex Evidence Pack](evidence/EVIDENCE_PACK.md)
+
 | Stage | Work and evidence |
 |---|---|
 | Understand | Probed and profiled the source; [findings](docs/01-understand.md). |
