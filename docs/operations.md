@@ -1,5 +1,7 @@
 # Mandi Pulse operations
 
+Regenerate the [Codex Evidence Pack](../evidence/EVIDENCE_PACK.md) from the repository root with `python3 scripts/evidence/build_pack.py` after the logger closes.
+
 ## Owner setup
 
 1. Enable repository Actions. Deploy the Mumbai proxy and set the Actions repository variables `AWS_CAPTURE_ROLE_ARN` and `CAPTURE_PROXY_URL` before merging the capture workflow into `main`. [AWS deployment](../infra/aws/README.md#deploy)

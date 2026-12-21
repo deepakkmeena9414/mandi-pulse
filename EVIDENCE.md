@@ -1,11 +1,14 @@
 # Mandi Pulse · Codex evidence
 
+[Codex Evidence Pack](evidence/EVIDENCE_PACK.md)
+
 The token column follows the ledger order **input / cached input / output / reasoning**. Preserve the four counters separately. Link each stage to the work a judge can inspect. Empty cells await a completed run. [Run ledger](evidence/ledger.csv)
 
 Session summaries are the model’s final messages as recorded; local checkout paths are rewritten to repository-relative links and the home directory to `~`, and the wording is not edited.
 
 | Stage | Codex surface/capability | Model | Effort | Why | Artifacts | Tokens |
 |---|---|---|---|---|---|---|
+| Document · 21 Dec 2026 · single-file evidence pack | Codex workspace session · `doc-evidence-pack` | gpt-6.3-astra | medium | Compile and check a compact offline record of every ledger entry and review file. | [Session summary](evidence/sessions/20261221-184423-doc-evidence-pack.md) | see ledger |
 | Document · 21 Dec 2026 · national refresh known issues | Codex workspace session · `doc-known-issues-final` | gpt-6.3-astra | low | Record the five fixes and two deferred issues in the national plan. | [Session summary](evidence/sessions/20261221-115522-doc-known-issues-final.md) | see ledger |
 | Review · 21 Dec 2026 · same-release refresh (Astra) | `codex review` of the same-release refresh | gpt-6.3-astra | high | Check the capture time and saved warnings after duplicate delivery and an offline restart. | [Review record](evidence/sessions/20261221-115522-review-known-issues-astra-6.md) | No ledger row for the review command |
 | Fix · 21 Dec 2026 · same-release refresh and district cache | Codex workspace session · `fix-known-issues-final-2` | gpt-6.3-astra | high | Apply delayed comparisons for the same release while preserving the latest check and retain verified district files for offline navigation. | [Session summary](evidence/sessions/20261221-113131-fix-known-issues-final-2.md) | see ledger |
