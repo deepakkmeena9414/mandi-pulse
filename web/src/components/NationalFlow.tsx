@@ -63,10 +63,12 @@ export default function NationalFlow(props: NationalProps) {
   const [display, setDisplay] = useState<DisplayedRelease>()
   const displayed = useRef<DisplayedRelease>(undefined)
   // Back to saved may restore an older entry while its reconnect write is still pending.
-  const newestVerification = useRef(0)
+  const newestVerification = useRef<V2Entry>(undefined)
   // Async location and detail reads see the new release as soon as it is queued for display.
   const publish = useCallback((next: DisplayedRelease) => {
-    newestVerification.current = Math.max(newestVerification.current, verificationOrder(next.entry))
+    for (const entry of [next.entry, next.comparison?.comparison.entry]) {
+      if (verificationOrder(entry) > verificationOrder(newestVerification.current)) newestVerification.current = entry
+    }
     displayed.current = next
     setDisplay(next)
   }, [])
@@ -277,8 +279,13 @@ export default function NationalFlow(props: NationalProps) {
           error: error instanceof reader.V2LoadError ? error : new reader.V2LoadError('invalid', 'comparison') }
       })
       if (comparisonRefresh.current !== task) return
-      if (!result.saved && verificationOrder(result.comparison.entry) < newestVerification.current) return
-      const next = result.saved && previous ? { ...previous, saved: true, error: result.error } : result
+      let next = result.saved && previous ? { ...previous, saved: true, error: result.error } : result
+      const newest = newestVerification.current
+      if (!next.saved && newest && verificationOrder(next.comparison.entry) < verificationOrder(newest)) {
+        if (next.comparison.entry.pointer.releaseId !== newest.pointer.releaseId) return
+        // Duplicate delivery can finish the immutable comparison after a later health check.
+        next = { ...next, comparison: { ...next.comparison, entry: newest } }
+      }
       const changed = selection.stateId !== settings.stateId || selection.districtId !== settings.districtId ||
         selection.cropId !== settings.cropId
       ready(next, changed && Boolean(reconnect || settings.stateId), !previous)

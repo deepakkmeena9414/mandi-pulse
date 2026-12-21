@@ -407,18 +407,13 @@ export async function loadSelection(selection: V2Selection, options: {
 
 type KnownArea = { state?: V2State; district?: V2District }
 
-async function browseArea(entry: V2Entry, read: Transport, stateId: string, districtId?: string | null,
-  known?: KnownArea) {
+async function browseArea(entry: V2Entry, read: Transport, stateId: string, districtId?: string | null) {
   const info = entry.catalogue.states.find(({ id }) => id === stateId)
   if (!info) return { entry, state: undefined, district: undefined, step: 'state' } as const
-  const { releaseId } = entry.pointer
-  const state = known?.state?.releaseId === releaseId && known.state.stateId === stateId
-    ? known.state : await readState(entry, stateId, read)
+  const state = await readState(entry, stateId, read)
   const hasReports = info.hasComparison || info.hasGross
   const district = hasReports && districtId && state.districts.some(({ id }) => id === districtId)
-    ? known?.district?.releaseId === releaseId && known.district.stateId === stateId && known.district.districtId === districtId
-      ? known.district : await readDistrict(entry, state, districtId, read)
-    : undefined
+    ? await readDistrict(entry, state, districtId, read) : undefined
   return { entry, state, district, step: district ? 'crop' : hasReports && state.districts.length ? 'district' : 'coverage' } as const
 }
 
@@ -465,31 +460,22 @@ export async function openPicker(from?: V2Entry) {
     get sessionFailed() { return sessionFailed },
     loadState: (stateId: string) => run(({ entry, read }) => readState(entry, stateId, read)),
     loadArea: (stateId: string, districtId?: string | null, known?: KnownArea) =>
-      run(({ entry, read }) => browseArea(entry, read, stateId, districtId, known)),
+      run(({ entry, read, seed }) => {
+        seed(known)
+        return browseArea(entry, read, stateId, districtId)
+      }),
     loadDistrict: (state: V2State, districtId: string) => run(async ({ entry, read }) => {
       // Keep the choice from an old screen and revalidate its state in the new release.
       const selected = state.releaseId === retiredRelease ? await readState(entry, state.stateId, read) : state
       return readDistrict(entry, selected, districtId, read)
     }),
     async confirm(selection: V2Selection, reuse: boolean, isActive?: () => boolean, area?: KnownArea) {
-      const { entry, read: fetchDocument } = await current
-      const { pointer } = entry
-      const { state, district } = area ?? {}
-      // A refreshed picker can show verified documents from the comparison. Reuse only
-      // their exact immutable paths, including when confirmation checks a different pointer.
-      const read: Transport = async (path, limit) => {
-        if (path === pointer.cataloguePath) return entry.catalogue
-        if (state?.releaseId === pointer.releaseId && path === statePath(pointer, state.stateId)) {
-          return stateDocuments.get(state) ?? state
-        }
-        if (district?.releaseId === pointer.releaseId && path === districtPath(pointer, district.districtId)) {
-          return district
-        }
-        return fetchDocument(path, limit)
-      }
+      const { entry, read, seed } = await current
+      seed(area)
       let checked: PointerCheck | undefined
       const verify = async (retry: boolean) => {
-        checked = !retry && reuse && navigator.onLine && !pendingPointer && livePointer?.pointer === entry.pointer
+        if (!navigator.onLine) throw new check.V2LoadError('unavailable', latestPath)
+        checked = !retry && reuse && !pendingPointer && livePointer?.pointer === entry.pointer
           ? livePointer : await readPointerAndHealth()
         return checked
       }
@@ -500,8 +486,8 @@ export async function openPicker(from?: V2Entry) {
       })
       if (result && !missing(result.error)) return result
       if (!checked) throw new check.V2LoadError('unavailable', latestPath)
-      const { health, checkedAt } = checked
-      const successor = entryFrom(checked.pointer, await readCatalogue(checked.pointer, read), health, checkedAt)
+      const { pointer, health, checkedAt } = checked
+      const successor = entryFrom(pointer, await readCatalogue(pointer, read), health, checkedAt)
       return { area: await browseArea(successor, read, selection.stateId, selection.districtId) }
     },
     async select(selection: V2Selection): Promise<V2SelectionSnapshot> {
@@ -525,16 +511,25 @@ async function preparePicker(from?: V2Entry) {
     const cached = documents.get(path)
     if (cached) return cached
     const pending = request(path, limit).catch((error: unknown) => {
-      documents.delete(path)
+      if (documents.get(path) === pending) documents.delete(path)
       throw error
     })
     documents.set(path, pending)
     return pending
   }
-  if (from) return { entry: from, health: from.health, read }
-  const { pointer, health, checkedAt } = await readPointerAndHealth()
-  const entry = entryFrom(pointer, await readCatalogue(pointer, read), health, checkedAt)
-  return { entry, health, read }
+  const { pointer, health, checkedAt } = from ?? await readPointerAndHealth()
+  const entry = from ?? entryFrom(pointer, await readCatalogue(pointer, read), health, checkedAt)
+  if (from) documents.set(pointer.cataloguePath, Promise.resolve(from.catalogue))
+  // Keep supplied shards available after navigating away, under their immutable release paths.
+  function seed({ state, district }: KnownArea = {}) {
+    if (state?.releaseId === pointer.releaseId) {
+      documents.set(statePath(pointer, state.stateId), Promise.resolve(stateDocuments.get(state) ?? state))
+    }
+    if (district?.releaseId === pointer.releaseId) {
+      documents.set(districtPath(pointer, district.districtId), Promise.resolve(district))
+    }
+  }
+  return { entry, health, read, seed }
 }
 
 export async function resource<T>(path: string, limit: number, scope: DocumentScope, validate: (value: unknown) => T) {
