@@ -145,3 +145,4 @@ time,stage,model,effort,rationale,input_tokens,cached_input_tokens,output_tokens
 20261220-154205,fix-known-issues-review-3,gpt-6.3-astra,high,Fix the third review findings with one refresh owner,20374057,20163784,38815,10697,0,01a29298-b52b-7251-ad4e-e48a8f8a6abc,20261220-154205-fix-known-issues-review-3.jsonl
 20261221-110252,fix-known-issues-final,gpt-6.3-astra,high,Fix the final review regressions with a release-order guard,6777298,6657127,15912,5781,0,01a29716-a340-7032-950e-77984be67593,20261221-110252-fix-known-issues-final.jsonl
 20261221-113131,fix-known-issues-final-2,gpt-6.3-astra,high,Fix the two regressions in the release-order guard,10656399,10507492,22652,7460,0,01a29716-a340-7032-950e-77984be67593,20261221-113131-fix-known-issues-final-2.jsonl
+20261221-115522,doc-known-issues-final,gpt-6.3-astra,low,Docs-only deferral of two metadata edge cases,109396,93695,963,0,0,01a29746-b30d-7b12-bd01-687977556200,20261221-115522-doc-known-issues-final.jsonl

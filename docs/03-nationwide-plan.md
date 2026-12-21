@@ -127,6 +127,17 @@ All nine findings from the [18 December review](../evidence/sessions/20261218-15
 8. `issue 8 cancels pending Dewas when Change area opens`
 9. `issue 9 shows an empty offline directory with only a comparison saved`
 
+The 21 Dec follow-up also fixed the three regressions from the [review of #64](../evidence/sessions/20261221-110252-review-known-issues-astra-4.md) and the two from the [review of the release-order guard](../evidence/sessions/20261221-113131-review-known-issues-astra-5.md).
+
+## Known issues · national refresh (21 Dec 2026)
+
+The maintainer deferred both fixes. They affect only “last checked” details in national v2, which is not live.
+
+| Severity | What the farmer sees | Intended fix |
+|---|---|---|
+| [P2](../evidence/sessions/20261221-115522-review-known-issues-astra-6.md) | If the app fetches the same release twice at different times, the comparison can show the capture time from the wrong manifest. | Check that the manifests agree before combining their details. If they disagree, keep the verified comparison and show a warning. |
+| [P2](../evidence/sessions/20261221-115522-review-known-issues-astra-6.md) | If a comparison for the same release arrives late and the app accepts it, reopening offline can show an older “last checked” time or lose a newer warning that a capture failed. | Save the latest check and warning together with the comparison in one atomic snapshot. Test by closing the app completely and reopening it offline. |
+
 ## Launch checklist
 
 - [ ] All 36 state/UT entries present. Reconcile every observed exact label across both sources and the rolling archive to its unit disposition, evidence and review scope. Report per-state counts for eligible commodities, gross-only/unlocated markets, withheld units, field-validated routes and unknown fees. No top-N admission cutoff.
