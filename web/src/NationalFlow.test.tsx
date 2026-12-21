@@ -2518,3 +2518,142 @@ it('third review 5 uses the newest saved state name and aliases in the offline d
   await search('New MP alias')
   expect(button('Madhya Pradesh (MP)')).toBeTruthy()
 })
+
+// Keep the clock fixed so a second verification cannot win by wall time alone.
+async function duringSoybeanCommit(browse: () => Promise<void>) {
+  await pick()
+  await click('Soybean')
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  await setOnline(false)
+  const original = Object.getOwnPropertyDescriptor(navigator, 'locks')
+  let release!: () => void
+  const lock = new Promise<void>((resolve) => { release = resolve })
+  let waiting = false
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+    async request(path: string, write: () => Promise<boolean>) {
+      if (path.endsWith('/selection/mp/mp-ujjain/soybean')) {
+        waiting = true
+        await lock
+      }
+      return write()
+    },
+  } })
+  try {
+    await setOnline(true)
+    await until(() => expect(waiting).toBe(true))
+    await browse()
+  } finally {
+    await act(async () => release())
+    if (original) Object.defineProperty(navigator, 'locks', original)
+    else Reflect.deleteProperty(navigator, 'locks')
+  }
+}
+
+it('final review 1 keeps parked Soybean saved after Wheat confirms a newer release', async () => {
+  await duringSoybeanCommit(async () => {
+    publishSuccessor()
+    await click('Soybean')
+    await step(en.chooseCrop)
+    await click('Wheat')
+    await until(() => expect(button('Buckwheat')).toBeTruthy())
+    showCapture(successorCapture)
+  })
+  showCapture(successorCapture)
+  await click(en.backToSaved)
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  showCapture(predecessorCapture)
+  expect(host.textContent).toContain(en.savedQuotes)
+  expect(host.textContent).toContain('Cached as of')
+})
+
+it('final review 2 keeps live Tur on its newer verification when the parent commit finishes', async () => {
+  await duringSoybeanCommit(async () => {
+    publishSingleTurPage()
+    await navigate('#/reported/mp')
+    await until(() => expect(button('Tur')).toBeTruthy())
+    await setOnline(false)
+    await setOnline(true)
+    await until(() => showCapture(successorCapture))
+    await click('Tur')
+    await until(() => expect(host.querySelector('.national-gross article')).toBeTruthy())
+    showCapture(successorCapture)
+  })
+  showCapture(successorCapture)
+  expect(host.querySelector('.national-gross article')).toBeTruthy()
+  expect(host.textContent).not.toContain('Cached as of')
+})
+
+it('final review 3 confirms Wheat without downloading verified picker files again after reconnect', async () => {
+  giveWheatQuotes()
+  await duringSoybeanCommit(chooseMpDuringRefresh)
+  await step(en.chooseDistrict)
+  files.set(base + 'districts/mp-ujjain.json', null)
+  fetchFile.mockClear()
+  await click('Ujjain')
+  await step(en.chooseCrop)
+  await click('Wheat')
+  expect(requests().map((url) => url.split(base).at(-1))).toEqual(['quotes/mp/wheat.json'])
+  await until(() => expect(loadSettings()).toMatchObject({ ...selection, cropId: 'wheat' }))
+  expect(host.querySelector('.today .hero')).toBeTruthy()
+  expect(host.textContent).not.toContain('Cached as of')
+})
+
+it('final review round 2 accepts duplicate delivery of the successor and keeps the later check', async () => {
+  const latest = await refreshRace({ reconnect: true })
+  const quotes = delayNext(successorBase + 'quotes/mp/soybean.json')
+  await latest.finish()
+  await quotes.started()
+
+  // The same immutable release can come with a later health report and check time.
+  const checkedAt = '2026-12-07T00:02:00Z'
+  vi.setSystemTime(new Date(checkedAt))
+  const health = JSON.parse(files.get(stableHealth)!) as V2Health
+  put(stableHealth, { ...health, feeds: health.feeds.map((feed) => feed.source === 'daily'
+    ? { ...feed, checkedAt: '2026-12-06T10:01:00Z' } : feed) })
+  await click('Soybean')
+  await step(en.chooseCrop)
+  await click('Wheat')
+  await until(() => expect(button('Buckwheat')).toBeTruthy())
+  showCapture(successorCapture)
+  expect(host.textContent).toContain('checked 15:31 IST')
+  fetchFile.mockClear()
+  await quotes.finish()
+  expect(button('Buckwheat')).toBeTruthy()
+  await click(en.backToSaved)
+  await until(() => expect(host.querySelector('.today .hero')).toBeTruthy())
+  showCapture(successorCapture)
+  expect(host.querySelector('.today .context-chips')?.textContent).toContain('Soybean')
+  expect(host.textContent).toContain('checked 15:31 IST')
+  expect(host.textContent).not.toContain(en.savedQuotes)
+  await setOnline(false)
+  expect(host.textContent).toContain('Cached as of ' + formatters('en').timestamp(checkedAt))
+  expect(requests()).toEqual([])
+})
+
+it('final review round 2 reopens Ujjain Wheat offline after choosing Dewas Soybean', async () => {
+  await saveBothCrops()
+  await click('Soybean')
+  await step(en.chooseCrop)
+  await click(en.back)
+  await step(en.chooseDistrict)
+  await click('Dewas')
+  await step(en.chooseCrop)
+  await click('Soybean')
+  await until(() => expect(loadSettings().districtId).toBe('mp-dewas'))
+
+  await setOnline(false)
+  fetchFile.mockClear()
+  await click('Soybean')
+  await step(en.chooseCrop)
+  await click(en.back)
+  await step(en.chooseDistrict)
+  await click('Ujjain')
+  expect(requests()).toEqual([])
+  await step(en.chooseCrop)
+  await click('Wheat')
+  await until(() => expect(host.querySelector('.today .context-chips')?.textContent).toContain('Wheat'))
+  expect(host.querySelector('.today .context-chips')?.textContent).toContain('Ujjain')
+  expect(host.querySelector('.today .hero')).toBeTruthy()
+  expect(host.textContent).toContain(en.savedQuotes)
+  expect(requests()).toEqual([])
+})
