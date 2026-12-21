@@ -4,6 +4,7 @@ import { fill } from '../i18n/fill'
 import type { Formatters } from '../lib/format'
 import type { Manifest, V2District, V2State } from '../lib/contracts'
 import { loadV2Comparison } from '../lib/v2-reader'
+import { verificationOrder } from '../lib/v2-comparison'
 import type { V2Entry, V2Selection, V2SelectionSnapshot } from '../lib/published-v2'
 import type { DistrictChoice, DistrictSuggestion, LocationFailure, LocationFix } from '../lib/resolve-district'
 import type { Settings } from '../lib/settings'
@@ -61,8 +62,11 @@ export default function NationalFlow(props: NationalProps) {
   const [step, setStep] = useState<Step>('state')
   const [display, setDisplay] = useState<DisplayedRelease>()
   const displayed = useRef<DisplayedRelease>(undefined)
+  // Back to saved may restore an older entry while its reconnect write is still pending.
+  const newestVerification = useRef(0)
   // Async location and detail reads see the new release as soon as it is queued for display.
   const publish = useCallback((next: DisplayedRelease) => {
+    newestVerification.current = Math.max(newestVerification.current, verificationOrder(next.entry))
     displayed.current = next
     setDisplay(next)
   }, [])
@@ -200,13 +204,14 @@ export default function NationalFlow(props: NationalProps) {
     }, false, nearby ? value.districtId : undefined)
   }
 
-  async function confirm(picker: Picker, value: V2Selection, token: number, reuse = true) {
+  async function confirm(picker: Picker, value: V2Selection, token: number, reuse = true,
+    area: Pick<DisplayedRelease, 'state' | 'district'> | undefined = displayed.current) {
     if (token !== active.current) return
     try {
       const current = displayed.current
       const result = await picker.confirm(value,
         reuse && !offline && !current?.saved && !refreshing && picker.entry.pointer === current?.entry.pointer,
-        () => token === active.current)
+        () => token === active.current, area)
       if (token !== active.current) return
       if ('area' in result) {
         const { step, ...area } = result.area
@@ -245,7 +250,7 @@ export default function NationalFlow(props: NationalProps) {
     if (token !== active.current) return
     setShowExclusions(false)
     if (district && cropId && state?.crops.some(({ id }) => id === cropId)) {
-      await confirm(picker, { stateId, districtId: district.districtId, cropId }, token)
+      await confirm(picker, { stateId, districtId: district.districtId, cropId }, token, true, { state, district })
     } else {
       const saved = offline || Boolean(current?.saved && current.entry.pointer === entry.pointer)
       publish({ entry, saved, state, district, comparison: displayed.current?.comparison })
@@ -272,6 +277,7 @@ export default function NationalFlow(props: NationalProps) {
           error: error instanceof reader.V2LoadError ? error : new reader.V2LoadError('invalid', 'comparison') }
       })
       if (comparisonRefresh.current !== task) return
+      if (!result.saved && verificationOrder(result.comparison.entry) < newestVerification.current) return
       const next = result.saved && previous ? { ...previous, saved: true, error: result.error } : result
       const changed = selection.stateId !== settings.stateId || selection.districtId !== settings.districtId ||
         selection.cropId !== settings.cropId

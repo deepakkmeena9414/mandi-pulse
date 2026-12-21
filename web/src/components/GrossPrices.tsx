@@ -13,6 +13,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Language, V2GrossIndex } from '../lib/contracts'
 import { loadV2Comparison, loadV2Details } from '../lib/v2-reader'
+import { verificationOrder } from '../lib/v2-comparison'
 import type { V2Entry } from '../lib/published-v2'
 import { CoverageDate, ObservationDate } from './NationalDated'
 import type { DatedProps } from './NationalDated'
@@ -73,14 +74,15 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
 }) {
   const [, stateId, cropId, partId] = /^#\/reported(?:\/([a-z0-9_-]+)(?:\/([a-z0-9_-]+)(?:\/([a-z0-9_-]+))?)?)?$/.exec(route) ?? []
   const [load, setLoad] = useState<{
-    route: string; value: Result | Directory | 'error'; from?: V2Entry; directoryEntry?: V2Entry
+    route: string; value: Result | Directory | 'error'; directoryEntry?: V2Entry
   }>()
   const [attempt, setAttempt] = useState(0)
   const value = load?.route === route ? load.value : undefined
   const directory = Array.isArray(value) ? value : undefined
   const result = value === 'error' || Array.isArray(value) ? undefined : value
   const dated = directory ? load?.directoryEntry : result?.entry ?? (offline ? undefined : entry)
-  const superseded = result && load?.from !== entry && result.entry.pointer.releaseId !== entry?.pointer.releaseId
+  const superseded = result && verificationOrder(entry) > verificationOrder(result.entry) &&
+    result.entry.pointer.releaseId !== entry?.pointer.releaseId
   const latest = useRef<{ from?: V2Entry; entry?: V2Entry; saved: boolean }>(undefined)
   const lastGood = useRef<{ index?: Remembered; other?: Remembered }>({})
   const cropScope = useRef<CropScope>(undefined)
@@ -105,7 +107,7 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
     cropScope.current = scope
     const slot = stateId && !cropId ? 'index' : 'other'
     const save = (value: Result | Directory | 'error', directoryEntry?: V2Entry) => {
-      if (active) setLoad({ route, value, from: entry, directoryEntry })
+      if (active) setLoad({ route, value, directoryEntry })
     }
     void Promise.all([loadV2Comparison(), loadV2Details()]).then(async ([comparison, reader]) => {
       if (!active) return
@@ -137,9 +139,11 @@ export default function GrossPrices({ route, entry, saved, language, offline, cu
       async function recover() {
         if (!(await fromCache(!offline)) && !showUnavailablePage(!offline)) save('error')
       }
-      const previous = latest.current?.from === entry ? latest.current : undefined
+      // The parent can finish an older cache write after our own reconnect check.
+      const previous = latest.current?.from === entry || verificationOrder(latest.current?.entry) > verificationOrder(entry)
+        ? latest.current : undefined
       const catalogueEntry = previous?.entry ?? entry
-      // Only a dated fallback is pinned. A live crop follows a parent reconnect.
+      // Only a dated fallback is pinned. A live crop follows the newest verified catalogue.
       let current = scope?.saved ? scope.entry : catalogueEntry ?? scope?.entry
       if (offline && !cropId) {
         const directory = await reader.listSavedGross()

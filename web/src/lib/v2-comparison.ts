@@ -200,6 +200,11 @@ async function fetchPointerAndHealth() {
 type PointerCheck = Awaited<ReturnType<typeof fetchPointerAndHealth>>
 let pendingPointer: Promise<PointerCheck> | undefined
 let livePointer: PointerCheck | undefined
+// Shared checks have one order, even if their shards or cache writes finish out of order.
+// Saved pointers have no live verification. Wall time can tie and a rollback can have an older capture.
+let sequence = 0
+const verifications = new WeakMap<V2Manifest, number>()
+export const verificationOrder = (entry?: V2Entry) => entry ? verifications.get(entry.pointer) ?? 0 : 0
 
 if (typeof window !== 'undefined') {
   let online = navigator.onLine
@@ -217,7 +222,10 @@ function readPointerAndHealth(): Promise<PointerCheck> {
   if (pendingPointer) return pendingPointer
   livePointer = undefined
   const pending = fetchPointerAndHealth().then((verified) => {
-    if (pendingPointer === pending) return livePointer = verified
+    if (pendingPointer === pending) {
+      verifications.set(verified.pointer, ++sequence)
+      return livePointer = verified
+    }
     if (navigator.onLine) return readPointerAndHealth()
     throw new check.V2LoadError('unavailable', latestPath)
   }).finally(() => {
@@ -246,19 +254,27 @@ export function assertState(entry: V2Entry, state: V2State) {
   return knownState(entry, state.stateId)
 }
 
+// Preserve the packed wire representation for the next selection's offline snapshot.
+const stateDocuments = new WeakMap<V2State, unknown>()
+const statePath = (pointer: V2Manifest, id: string) => `${pointer.basePath}states/${id}.json`
+const districtPath = (pointer: V2Manifest, id: string) => `${pointer.basePath}districts/${id}.json`
+
 async function readState(entry: V2Entry, stateId: string, read: Transport) {
   knownState(entry, stateId)
   const { pointer } = entry
-  const path = `${pointer.basePath}states/${stateId}.json`
-  return verify(await read(path, v2RawLimits.state), path, { ...pointerScope(pointer), stateId },
+  const path = statePath(pointer, stateId)
+  const document = await read(path, v2RawLimits.state)
+  const state = verify(document, path, { ...pointerScope(pointer), stateId },
     (value) => check.state(value, pointer, stateId))
+  if (state !== document) stateDocuments.set(state, document)
+  return state
 }
 
 async function readDistrict(entry: V2Entry, state: V2State, districtId: string, read: Transport) {
   const stateInfo = assertState(entry, state)
   if (!state.districts.some(({ id }) => id === districtId)) throw new check.V2LoadError('scope', 'districts')
   const { pointer } = entry
-  const path = `${pointer.basePath}districts/${districtId}.json`
+  const path = districtPath(pointer, districtId)
   return verify(await read(path, v2RawLimits.district), path, { ...pointerScope(pointer), stateId: state.stateId, districtId },
     (value) => check.district(value, pointer, state, districtId, stateInfo.sourceLabels))
 }
@@ -389,8 +405,10 @@ export async function loadSelection(selection: V2Selection, options: {
   }
 }
 
+type KnownArea = { state?: V2State; district?: V2District }
+
 async function browseArea(entry: V2Entry, read: Transport, stateId: string, districtId?: string | null,
-  known?: { state?: V2State; district?: V2District }) {
+  known?: KnownArea) {
   const info = entry.catalogue.states.find(({ id }) => id === stateId)
   if (!info) return { entry, state: undefined, district: undefined, step: 'state' } as const
   const { releaseId } = entry.pointer
@@ -446,15 +464,29 @@ export async function openPicker(from?: V2Entry) {
     get entry() { return entry! },
     get sessionFailed() { return sessionFailed },
     loadState: (stateId: string) => run(({ entry, read }) => readState(entry, stateId, read)),
-    loadArea: (stateId: string, districtId?: string | null, known?: { state?: V2State; district?: V2District }) =>
+    loadArea: (stateId: string, districtId?: string | null, known?: KnownArea) =>
       run(({ entry, read }) => browseArea(entry, read, stateId, districtId, known)),
     loadDistrict: (state: V2State, districtId: string) => run(async ({ entry, read }) => {
       // Keep the choice from an old screen and revalidate its state in the new release.
       const selected = state.releaseId === retiredRelease ? await readState(entry, state.stateId, read) : state
       return readDistrict(entry, selected, districtId, read)
     }),
-    async confirm(selection: V2Selection, reuse: boolean, isActive?: () => boolean) {
-      const { entry, read } = await current
+    async confirm(selection: V2Selection, reuse: boolean, isActive?: () => boolean, area?: KnownArea) {
+      const { entry, read: fetchDocument } = await current
+      const { pointer } = entry
+      const { state, district } = area ?? {}
+      // A refreshed picker can show verified documents from the comparison. Reuse only
+      // their exact immutable paths, including when confirmation checks a different pointer.
+      const read: Transport = async (path, limit) => {
+        if (path === pointer.cataloguePath) return entry.catalogue
+        if (state?.releaseId === pointer.releaseId && path === statePath(pointer, state.stateId)) {
+          return stateDocuments.get(state) ?? state
+        }
+        if (district?.releaseId === pointer.releaseId && path === districtPath(pointer, district.districtId)) {
+          return district
+        }
+        return fetchDocument(path, limit)
+      }
       let checked: PointerCheck | undefined
       const verify = async (retry: boolean) => {
         checked = !retry && reuse && navigator.onLine && !pendingPointer && livePointer?.pointer === entry.pointer
@@ -468,8 +500,8 @@ export async function openPicker(from?: V2Entry) {
       })
       if (result && !missing(result.error)) return result
       if (!checked) throw new check.V2LoadError('unavailable', latestPath)
-      const { pointer, health, checkedAt } = checked
-      const successor = entryFrom(pointer, await readCatalogue(pointer, read), health, checkedAt)
+      const { health, checkedAt } = checked
+      const successor = entryFrom(checked.pointer, await readCatalogue(checked.pointer, read), health, checkedAt)
       return { area: await browseArea(successor, read, selection.stateId, selection.districtId) }
     },
     async select(selection: V2Selection): Promise<V2SelectionSnapshot> {
